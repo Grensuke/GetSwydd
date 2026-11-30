@@ -4,6 +4,7 @@ import asyncio
 from typing import Annotated
 
 import typer
+import uvicorn
 from sqlalchemy import text
 
 from app.core.config import get_settings
@@ -12,6 +13,22 @@ from app.db.session import get_engine
 
 cli = typer.Typer(name="getswydd", help="GetSwydd operator CLI.", no_args_is_help=True)
 logger = get_logger(__name__)
+
+
+@cli.command()
+def serve(
+    host: Annotated[str, typer.Option(help="Bind host")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Bind port")] = 8000,
+    reload: Annotated[bool, typer.Option(help="Enable auto-reload")] = True,
+) -> None:
+    """Run FastAPI dev server with Windows-compatible SelectorEventLoop."""
+    uvicorn.run(
+        "app.main:app",
+        host=host,
+        port=port,
+        reload=reload,
+        loop="app.core.loop:selector_loop_factory",
+    )
 
 
 @cli.command()

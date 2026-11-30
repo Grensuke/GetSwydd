@@ -21,6 +21,7 @@ def test_settings_defaults_match_architecture() -> None:
     assert settings.embedding_model == "gemini-embedding-001"
     assert settings.embedding_dim == 1536
     assert settings.gemini_tier == "free"
+    assert settings.match_rerank_top_n == 10
     assert settings.allowed_origins == ["http://localhost:3000"]
 
 

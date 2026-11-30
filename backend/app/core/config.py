@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     """Typed application settings validated at startup."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
@@ -70,7 +70,7 @@ class Settings(BaseSettings):
     max_upload_mb: int = 5
 
     # Email / SMTP
-    smtp_host: str = "mailpit"
+    smtp_host: str = "localhost"
     smtp_port: int = 1025
     smtp_user: str = ""
     smtp_password: SecretStr = SecretStr("")
@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     adzuna_app_key: SecretStr = SecretStr("")
     daily_run_cron: str = "0 6 * * *"
     strong_match_threshold: int = 75
+    match_rerank_top_n: int = 10
     deadline_reminder_days: str = "3,1"
 
     # Frontend Internal
