@@ -78,3 +78,12 @@
   - **Gemini (`3.5-flash-lite` / `3.8-flash`):** Do **not** pass `temperature=0` (ignored on 3.5+ Flash-Lite and discouraged on Gemini 3 reasoning models); configure `thinking_level` (`"minimal" | "low" | "medium" | "high"`, default `GEMINI_THINKING_LEVEL=low`) and rely on schema validation, evidence checks, caching, and evals for output consistency.
 - **Why:** Verified official provider documentation confirms Groq honors `temperature=0` + `reasoning_effort`, whereas Gemini 3.5+ ignores `temperature`/`top_p`/`top_k` in favor of `thinking_level`.
 - **Alternatives rejected:** Uniform `temperature=0` across providers (misleading no-op or degraded reasoning on Gemini 3+).
+
+### ADR-011: Native App Dev Loop + Postgres/Mailpit-Only Compose + `MATCH_RERANK_TOP_N`
+- **Date:** 2026-12-01
+- **Decision:**
+  1. In development, `docker-compose.yml` runs **only `postgres` (`pgvector/pgvector:pg16`) and `mailpit`**. FastAPI backend (`uv run ...`), worker (`uv run ...`), and Next.js frontend (`npm run dev`) run natively on the host for instant reload and clean debugging. Full all-services Docker Compose lives optionally in `docker-compose.deploy.yml` for deployment.
+  2. Configure `MATCH_RERANK_TOP_N` (default `10` on Groq free tier; `30` on paid tier) to match Groq's `8,000 TPM / 200,000 TPD` free quota cleanly.
+- **Why:** Native host dev avoids multi-minute Docker image rebuilds on every code edit while keeping Postgres+pgvector and Mailpit reproducible. Lowering default `MATCH_RERANK_TOP_N` from `30` to `10` lets Groq free tier serve ~11–13 active users/day (~1,200 tokens/re-rank after daily enrichment budget) instead of 3–4.
+- **Alternatives rejected:** Running backend/frontend inside Docker Compose watch loops during rapid M1–M8 iteration; hardcoding `top_n=30`.
+
