@@ -1,8 +1,8 @@
-.PHONY: up down logs migrate test lint ui-check eval seed run-daily
+.PHONY: up down logs migrate dev-backend dev-worker dev-frontend test lint ui-check eval seed run-daily
 
 up:
 	@if [ ! -f .env ]; then cp .env.example .env; fi
-	docker compose up -d --build
+	docker compose up -d
 
 down:
 	docker compose down
@@ -11,7 +11,16 @@ logs:
 	docker compose logs -f
 
 migrate:
-	docker compose exec backend alembic upgrade head
+	cd backend && uv run alembic upgrade head
+
+dev-backend:
+	cd backend && uv run uvicorn app.main:app --reload --loop app.core.loop:selector_loop_factory --host 127.0.0.1 --port 8000
+
+dev-worker:
+	cd backend && uv run python -m app.scheduler.worker
+
+dev-frontend:
+	cd frontend && npm run dev
 
 test:
 	cd backend && uv run pytest -v
