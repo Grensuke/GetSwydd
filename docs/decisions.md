@@ -1,0 +1,80 @@
+# GetSwydd — Architecture & Product Decision Log
+
+> **Format:** Record every opinionated choice made beyond locked brief decisions: what was chosen, why, date, and alternatives rejected. Re-check before locking new designs.
+
+---
+
+### ADR-001: Pin APScheduler 3.11.x over 4.0 alpha
+- **Date:** 2026-11-30
+- **Decision:** Use `apscheduler>=3.11,<4.0` (`AsyncIOScheduler` with `zoneinfo("Asia/Kolkata")`) and manage distributed run safety using PostgreSQL `pg_try_advisory_lock` + `pipeline_runs`.
+- **Why:** APScheduler 4.0 is still in alpha pre-release (`4.0.0a6`) with breaking API changes. Section 18 requires boring, stable, well-documented dependencies.
+- **Alternatives rejected:** APScheduler `4.0.0a6` (unstable alpha); Celery/RQ + Redis (violates Phase 1 no-Redis simplicity).
+
+### ADR-002: Embedding Dimensionality (1536) & Legacy Gemini Defaults *(Partially Superseded by ADR-009)*
+- **Date:** 2026-11-30
+- **Decision:** Use `EMBEDDING_MODEL=gemini-embedding-001` with `EMBEDDING_DIM=1536` (MRL) and fallback chat models `gemini-3.5-flash-lite` (fast) / `gemini-3.8-flash` (strong). *(Primary chat/structured LLM provider choice superseded by ADR-009: Groq primary, Gemini fallback.)*
+- **Why:** `gemini-2.5-flash` deprecates/auto-routes on `2026-12-01`. `gemini-embedding-001` MRL at `1536` cuts storage in half vs `3072` AND fits within pgvector's `2,000`-dim HNSW limit.
+- **Alternatives rejected:** `3072` dims (exceeds pgvector HNSW `vector` limit); `768` dims (slightly lower retrieval fidelity).
+
+### ADR-003: pgvector HNSW Index over IVFFlat
+- **Date:** 2026-11-30
+- **Decision:** Use `hnsw` index with `vector_cosine_ops` (`m=16, ef_construction=64`) on `profiles.embedding` and `jobs.embedding`.
+- **Why:** HNSW indexes can be created cleanly on empty tables in Alembic migrations, require no periodic re-clustering as daily jobs churn, and provide superior speed/recall for 1k–100k rows.
+- **Alternatives rejected:** IVFFlat (requires populated rows before index build and degrades on shifting data distributions).
+
+### ADR-004: Initial Three Job Sources — Adzuna (India), Greenhouse, Lever + ManualCsvSource
+- **Date:** 2026-11-30
+- **Decision:** Implement `adzuna` (`in` endpoint), `greenhouse` (curated India/remote tech slugs), and `lever` (curated India/remote tech slugs) as the three automated sources in M5, alongside `manual_csv` for campus placements and manually copied postings. Keep `himalayas` documented as a ready #4 swap/addition.
+- **Why:** Combines broad Indian market coverage (Adzuna) with high-signal, full-description direct ATS feeds from companies hiring interns/freshers in India (Greenhouse + Lever), with zero scraping and clear ToS compliance.
+- **Alternatives rejected:** Arbeitnow (EU/Germany-focused, low India relevance); Remotive (24h public delay, senior remote skew); Jooble (ToS forbids persistent DB storage); Internshala/Unstop scraping (prohibited).
+
+### ADR-005: Next.js 16 `proxy.ts`, First-Party Rewrites, and Cookie + Custom-Header CSRF Auth
+- **Date:** 2026-11-30
+- **Decision:**
+  1. Proxy `/api/v1/*` via `next.config.ts` `rewrites()` to `BACKEND_INTERNAL_URL` so browser requests remain same-origin.
+  2. Use Next.js 16's `src/proxy.ts` convention (replacing deprecated `middleware.ts`) to guard `(app)` and `(auth)` routes.
+  3. Store short-lived JWT access token (`15m`) + refresh token (`7d`) in `HttpOnly`, `SameSite=Lax`, `Secure` (controlled by `COOKIE_SECURE`) cookies, with `POST /api/v1/auth/refresh` for silent renewal.
+  4. Enforce CSRF protection via custom header `X-Requested-With: GetSwydd` (plus `Origin` allowlist verification when `Origin` is present) on **every** state-changing `/api/v1/*` endpoint (`POST`, `PUT`, `PATCH`, `DELETE`), **including** `/auth/login`, `/auth/signup`, `/auth/forgot-password`, and `/auth/reset-password`.
+- **Why:** All frontend submissions use our typed `openapi-fetch` JSON/multipart client rather than native HTML `<form>` posts. Requiring `X-Requested-With: GetSwydd` blocks cross-site login/signup CSRF and state-mutation CSRF uniformly without extra CSRF-token round-trips.
+- **Alternatives rejected:** Exempting `/auth/login` from CSRF checks (leaves login-CSRF open); storing JWT in `localStorage` (XSS vulnerable); Next.js Server Actions calling FastAPI (brief locks single typed REST API surface).
+
+### ADR-006: Password Hashing with `pwdlib[argon2]`
+- **Date:** 2026-11-30
+- **Decision:** Use `pwdlib[argon2]` (`argon2-cffi` backend) instead of `passlib`.
+- **Why:** `passlib` is unmaintained and breaks on Python 3.13 (`crypt` module removed in 3.13). `pwdlib` is the modern FastAPI-recommended Argon2id wrapper compatible with Python 3.12/3.13.
+- **Alternatives rejected:** `passlib` (broken on Python 3.13).
+
+### ADR-007: Normalized `user_job_status` + `resumes` / `profiles` Constraints
+- **Date:** 2026-11-30
+- **Decision:** Enforce partial unique index `UNIQUE (user_id) WHERE is_active = true` on `profiles` and `resumes`, and composite unique `(user_id, job_id)` on `user_job_status`. Perform immediate hard cascade delete in `DELETE /api/v1/me` (plus storage file deletion) so Section 12 deletion is atomic and verifiable.
+- **Why:** Partial unique indexes guarantee at PostgreSQL level that a user never ends up with two active profiles simultaneously during concurrent confirm/reupload requests. Immediate hard delete in `DELETE /api/v1/me` gives immediate DPDP-aligned deletion guarantees.
+- **Alternatives rejected:** Application-only active-profile uniqueness checks (race-prone); deferred soft-delete purge for MVP (adds operational failure mode).
+
+### ADR-008: Visual Design & Brand Decisions
+- **Date:** 2026-11-30
+- **Decision:**
+  - **Brand mark:** Geometric "G + upward spark/compass needle" monogram paired with `GetSwydd` wordmark in Geist Sans 600 (`-0.03em` tracking) and Brand Indigo (`#4F46E5` light / `#818CF8` dark).
+  - **OKLCH tokens:** Define all colors in OKLCH in `frontend/src/styles/tokens.css` calibrated to Section 15.2, with accessible darker light-mode badge text tokens (`--success-text: #047857`, `--warning-text: #B45309`, `--danger-text: #BE123C`) while retaining `#059669` / `#D97706` / `#E11D48` for icons, FitRing strokes, and borders.
+  - **Company avatars:** Deterministic 2-letter monogram rounded-square (`8px` radius) seeded by company name hash.
+  - **Fit ring:** 44px/56px SVG radial progress ring with Geist Mono score centered (`tabular-nums`), paired with text label (`Apply soon`, `Good fit`, `Worth a look`).
+- **Why:** Matches Section 15.2 and guarantees WCAG 2.2 AA contrast (`>= 4.84:1` on all light badges, `6.51:1` on dark solid accent buttons) and zero broken external logo assets.
+
+### ADR-009: Groq Primary LLM + Gemini Fallback, Embeddings & Privacy Gate (`GEMINI_TIER`)
+- **Date:** 2026-11-30
+- **Supersedes:** Provider-selection portion of ADR-002.
+- **Decision:**
+  1. **Primary structured/chat LLM:** Groq (`LLM_PRIMARY_PROVIDER=groq`) using official `AsyncGroq` SDK and production `gpt-oss` models (`LLM_PRIMARY_MODEL_FAST=openai/gpt-oss-20b`, `LLM_PRIMARY_MODEL_STRONG=openai/gpt-oss-120b`, finalized via M3 evals) with `response_format={"type": "json_schema", "json_schema": {..., "strict": True}}` via a dedicated Pydantic-to-strict-JSON-Schema helper (all properties in `required`, optional fields as nullable unions, `additionalProperties: false` on every object). Never combine streaming or tool calls with structured outputs.
+  2. **Fallback & non-Groq capabilities:** Gemini (`LLM_FALLBACK_PROVIDER=gemini`, empty `""` disables fallback) using `gemini-3.5-flash-lite` (fast) / `gemini-3.8-flash` (strong), plus `gemini-embedding-001` (`1536` dims) for all embeddings and Gemini multimodal input for scanned PDFs (Groq has no embedding endpoints and accepts images only, not raw PDFs).
+  3. **Fallback & retry rules:** Fall back to Gemini **only** on HTTP `429` after backoff, `5xx`, timeouts, or unavailable model — **never** on Pydantic validation or evidence-check failures (those use the 2-retry error-feedback loop on the active provider, then fail the item).
+  4. **Rate/budget controls & caching:** Per-provider async RPM + TPM limiters with pre-call token estimation (critical for Groq free tier's `8,000 TPM` / `200,000 TPD` / `30 RPM` / `1,000 RPD` cap) and per-provider `MAX_CALLS_PER_RUN` / `DAILY_BUDGET_USD`. Match/enrichment cache keys include `provider` and `model`; embeddings store `embedding_model` and `dimension`.
+  5. **Privacy gate (`GEMINI_TIER=free|paid`):** While `GEMINI_TIER=free`, `GeminiClient` refuses (and the router will not fall back on) any call containing real user data (including embeddings and multimodal PDF extraction); only synthetic fixtures or explicitly flagged owner-only dev data may reach free-tier Gemini.
+- **Why:** Groq provides ultra-fast inference (`~500–1000 tok/s`), constrained-decoding `strict: true` JSON Schema, and a processor DPA with no model training on customer data, while Gemini remains essential for `1536`-dim MRL embeddings, raw PDF multimodal OCR fallback, and resilient API outage fallback once on the paid tier.
+- **Alternatives rejected:** Gemini-only (less favorable free-tier data training terms and slower throughput); Groq-only without Gemini (impossible because Groq lacks embedding models and raw PDF input).
+
+### ADR-010: Per-Provider Temperature and Reasoning Controls
+- **Date:** 2026-11-30
+- **Decision:**
+  - **Groq (`gpt-oss`):** Explicitly pass `temperature=0` (honored on `gpt-oss` models) and `reasoning_effort` (`"low"` by default for fast structured calls, configurable via `LLM_PRIMARY_REASONING_EFFORT` to `"low" | "medium" | "high"`).
+  - **Gemini (`3.5-flash-lite` / `3.8-flash`):** Do **not** pass `temperature=0` (ignored on 3.5+ Flash-Lite and discouraged on Gemini 3 reasoning models); configure `thinking_level` (`"minimal" | "low" | "medium" | "high"`, default `GEMINI_THINKING_LEVEL=low`) and rely on schema validation, evidence checks, caching, and evals for output consistency.
+- **Why:** Verified official provider documentation confirms Groq honors `temperature=0` + `reasoning_effort`, whereas Gemini 3.5+ ignores `temperature`/`top_p`/`top_k` in favor of `thinking_level`.
+- **Alternatives rejected:** Uniform `temperature=0` across providers (misleading no-op or degraded reasoning on Gemini 3+).

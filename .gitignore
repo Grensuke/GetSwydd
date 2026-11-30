@@ -1,0 +1,35 @@
+# Environments & secrets
+.env
+.env.*
+!.env.example
+
+# Python / uv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+playwright-report/
+test-results/
+
+# Local storage & private resumes (NEVER commit real user data)
+storage/
+data/private/
+*.pdf
+*.docx
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

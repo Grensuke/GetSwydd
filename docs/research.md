@@ -1,0 +1,163 @@
+# GetSwydd — Verified Technical Research Log
+
+> **Standing rule:** Never invent APIs, model IDs, or package versions. Every library, model, and service below was checked against current official documentation or PyPI/npm registries on **2026-11-30**.
+
+---
+
+## 1. Primary LLM Provider: Groq (`console.groq.com/docs`)
+
+Verified Date: **2026-11-30**
+Official Docs:
+- Models: https://console.groq.com/docs/models
+- Rate Limits: https://console.groq.com/docs/rate-limits
+- Structured Outputs: https://console.groq.com/docs/structured-outputs
+- Reasoning: https://console.groq.com/docs/reasoning
+- Privacy / Data Controls / DPA: https://console.groq.com/docs/your-data | https://groq.com/privacy-policy/ | https://groq.com/services-agreement/
+
+### 1.1 Production Model IDs & Capabilities
+- **`openai/gpt-oss-120b`** (Production): 120B total MoE (5.1B active), `131,072` context window, `65,536` max completion tokens, ~500 tok/s, Developer pricing `$0.15 / 1M` input, `$0.60 / 1M` output. Supports strict `json_schema` (`strict: true`), `temperature`, and `reasoning_effort` (`"low"`, `"medium"`, `"high"`).
+- **`openai/gpt-oss-20b`** (Production): 20B total MoE (3.6B active), `131,072` context window, `65,536` max completion tokens, ~1,000 tok/s, Developer pricing `$0.075 / 1M` input, `$0.30 / 1M` output. Supports strict `json_schema` (`strict: true`), `temperature`, and `reasoning_effort` (`"low"`, `"medium"`, `"high"`).
+- **Embeddings on Groq:** **None.** Confirmed against `console.groq.com/docs/models` and API reference: Groq does **not** host embedding models or an `/openai/v1/embeddings` endpoint. Embeddings remain on Gemini (`gemini-embedding-001`, 1536 dims).
+- **Vision / Multimodal on Groq:** Groq supports image inputs (URL/base64, up to 20 MB per request) on vision models (e.g., Qwen/Llama vision variants), **not** raw PDF file inputs. Therefore, scanned-PDF multimodal fallback remains on Gemini (gated by `GEMINI_TIER=paid` for real user data).
+
+### 1.2 Free-Plan Rate Limits (`console.groq.com/docs/rate-limits`)
+| Model ID | RPM | RPD | TPM | TPD |
+|---|---:|---:|---:|---:|
+| `openai/gpt-oss-120b` | 30 | 1,000 | 8,000 | 200,000 |
+| `openai/gpt-oss-20b` | 30 | 1,000 | 8,000 | 200,000 |
+
+- **Scope & Operational Impact:** Limits are **organization-wide**; whichever cap hits first triggers HTTP `429`. `8,000 TPM` is tight (roughly 1–2 medium-sized extraction/judging calls per minute), so GetSwydd must:
+  1. Estimate input+output tokens before each call and enforce an async per-provider **TPM + RPM token-bucket limiter**.
+  2. Keep system prompts and job/profile context compact, and set `reasoning_effort="low"` by default for extraction/judging so chain-of-thought tokens do not exhaust the 8K TPM budget.
+  3. Default `LLM_PRIMARY_MODEL_FAST=openai/gpt-oss-20b` and `LLM_PRIMARY_MODEL_STRONG=openai/gpt-oss-120b` (candidate defaults validated by the M3 eval set).
+
+### 1.3 SDK, Call Signature, Strict JSON Schema & Temperature Rules
+- **Packages:** `groq` (`1.7.0` on PyPI, install: `uv add groq`) for direct `AsyncGroq` structured calls; `langchain-groq` (`1.2.1` on PyPI) available if needed for M10 stretch agent tools.
+- **Verified Structured-Output Signature (`AsyncGroq`):**
+  ```python
+  from groq import AsyncGroq
+
+  client = AsyncGroq(api_key=settings.groq_api_key.get_secret_value(), timeout=30.0)
+  response = await client.chat.completions.create(
+      model=settings.llm_primary_model_fast,
+      messages=[
+          {"role": "system", "content": system_prompt},
+          {"role": "user", "content": user_content},
+      ],
+      temperature=0,              # honored on gpt-oss models (0.0–2.0)
+      reasoning_effort="low",     # 'low' | 'medium' (default) | 'high' on gpt-oss
+      response_format={
+          "type": "json_schema",
+          "json_schema": {
+              "name": "resume_profile",
+              "strict": True,     # constrained decoding; requires custom strict schema helper
+              "schema": strict_schema,
+          },
+      },
+  )
+  ```
+- **Strict-Mode Schema Rules (Groq):**
+  1. Every object in `schema` (and nested `$defs`) must set `"additionalProperties": false`.
+  2. Every property in `properties` must be listed in `"required"`.
+  3. Optional Pydantic fields (`str | None`) must be represented as nullable unions (`"anyOf": [{"type": "string"}, {"type": "null"}]` or `["string", "null"]`) without defaults if rejected by strict validator.
+  4. **Never combine streaming or tool calling (`tools`) with `response_format` structured outputs.**
+  5. Keep Pydantic validation, evidence checks, and the 2-retry-with-error-feedback loop on top of `strict=True`, because schema compliance guarantees valid JSON shape, **not** truthful content.
+
+---
+
+## 2. Fallback LLM & Embeddings Provider: Google Gemini (`ai.google.dev`)
+
+Verified Date: **2026-11-30**
+Official Docs:
+- Models: https://ai.google.dev/gemini-api/docs/models
+- Rate Limits: https://ai.google.dev/gemini-api/docs/rate-limits
+- Pricing: https://ai.google.dev/gemini-api/docs/pricing
+- LangChain Google GenAI: https://python.langchain.com/docs/integrations/chat/google_generative_ai/ | PyPI: https://pypi.org/project/langchain-google-genai/
+
+### 2.1 Model IDs & Lifecycle Findings
+- **Deprecation notice:** `gemini-2.5-flash` and `gemini-2.5-pro` are legacy/deprecated (with `gemini-2.5-flash` scheduled to auto-route to `gemini-3.5-flash-lite` starting **2026-12-01**).
+- **Fallback chat/structured models:**
+  - `LLM_FALLBACK_MODEL_FAST=gemini-3.5-flash-lite` (low-latency, cost-effective multimodal model; migration target for `gemini-2.5-flash`).
+  - `LLM_FALLBACK_MODEL_STRONG=gemini-3.8-flash` (high-capability 1M-context reasoning Flash model; or Gemini 4 line via config).
+- **Embeddings model (sole embedding provider):**
+  - `EMBEDDING_MODEL=gemini-embedding-001` with `EMBEDDING_DIM=1536` via Matryoshka Representation Learning (MRL; supports 128–3072 dims, max `2,048` input tokens). Chosen at `1536` so vectors fit natively inside pgvector's `2,000`-dim HNSW `vector` index cap.
+
+### 2.2 Temperature & `thinking_level` Behavioral Differences vs. Groq
+- **Important Gemini 3.5+ API rule:** On `gemini-3.5-flash-lite` and later Gemini 3.x models, legacy sampling controls (`temperature`, `top_p`, `top_k`) are **silently ignored** (and Google recommends leaving temperature at default `1.0` on Gemini 3 reasoning models because forcing `< 1.0` degrades reasoning).
+- **Contrast with Groq:** Groq `gpt-oss` models **honor `temperature=0`** and use `reasoning_effort` (`low|medium|high`). Gemini uses **`thinking_level`** (`minimal|low|medium|high`) and ignores `temperature`.
+- **Implementation rule:** `GeminiClient` must **not** pass `temperature=0`. Instead, pass `thinking_level=settings.gemini_thinking_level` (default `"low"`) on `ChatGoogleGenerativeAI` (`langchain-google-genai` `4.5.3`) and rely on `with_structured_output(schema=..., method="json_schema", include_raw=True)`, Pydantic validation, evidence checks, caching, and the eval set.
+
+### 2.3 Free-Tier Quotas & Privacy Gate (`GEMINI_TIER`)
+- **Embedding Free Tier (`gemini-embedding-001`):** `100 RPM`, `30,000 TPM`, `1,000 RPD`.
+- **Privacy trade-off:** AI Studio Free Tier prompts/outputs may be reviewed by humans and used by Google for product improvement.
+- **Code Gate:** Config `GEMINI_TIER=free|paid` (default `free`). While `GEMINI_TIER=free`, `GeminiClient` (for fallback chat, multimodal PDF extraction, AND embeddings) **refuses any request tagged with real user data** (allowing only synthetic test fixtures or explicitly marked owner-only local dev runs), and the router skips Gemini fallback on real user requests.
+
+---
+
+## 3. Backend Python Stack (Python 3.12+ / Local 3.13.7)
+
+Verified Date: **2026-11-30**
+
+| Package | Verified Latest Stable | Install Command (`uv add`) | Purpose & Notes |
+|---|---|---|---|
+| `fastapi` | `0.165.0` | `uv add "fastapi[standard]"` | REST API framework + OpenAPI schema generation |
+| `pydantic` | `2.14.4` | `uv add pydantic` | Core schemas, structured LLM contracts |
+| `pydantic-settings` | `2.16.3` | `uv add pydantic-settings` | Env var loading & validation |
+| `sqlalchemy` | `2.1.9` (or `2.0.58`) | `uv add "sqlalchemy[asyncio]"` | Async ORM (`2.0` style `Mapped[]` / `mapped_column`) |
+| `alembic` | `1.20.1` | `uv add alembic` | Reversible DB migrations |
+| `psycopg` | `3.3.9` | `uv add "psycopg[binary,pool]"` | Async PostgreSQL driver (`postgresql+psycopg://`) |
+| `pgvector` | `0.5.1` | `uv add pgvector` | SQLAlchemy `Vector(1536)` column & cosine distance ops |
+| `pdfplumber` | `0.11.10` | `uv add pdfplumber` | Primary PDF text & table extraction |
+| `python-docx` | `1.2.0` | `uv add python-docx` | DOCX paragraph & table extraction |
+| `httpx` | `0.28.1` *(1.0 is `.dev`)* | `uv add httpx` | Async HTTP client for job sources (15s timeout) |
+| `tenacity` | `9.2.1` | `uv add tenacity` | Retries with exponential backoff + jitter |
+| `typer` | `0.29.3` | `uv add typer` | Operator CLI (`python -m app.cli`) |
+| `groq` | `1.7.0` | `uv add groq` | Primary LLM SDK (`AsyncGroq`, strict `json_schema`) |
+| `langchain` | `1.4.7` | `uv add langchain` | Core abstractions & M10 agent foundation |
+| `langchain-google-genai` | `4.5.3` | `uv add langchain-google-genai` | Gemini fallback chat, multimodal PDF, & embeddings |
+| `langchain-groq` | `1.2.1` | `uv add langchain-groq` | Optional LangChain Groq adapter (M10 stretch agent) |
+| `apscheduler` | `3.11.3` *(3.x stable)* | `uv add "apscheduler>=3.11,<4.0"` | **Pinned to 3.x!** (4.0 is still `4.0.0a6` alpha) |
+| `aiosmtplib` | `5.1.3` | `uv add aiosmtplib` | Async SMTP email delivery (Mailpit in dev) |
+| `pwdlib` + `argon2-cffi` | `0.4.2` / `25.1.0` | `uv add "pwdlib[argon2]"` | Argon2id password hashing (replaces broken `passlib`) |
+| `slowapi` | `0.1.10` | `uv add slowapi` | In-process rate limiting for auth & `/matches/refresh` |
+| `pytest` | `9.0.2+` | `uv add --dev pytest` | Test runner |
+| `pytest-asyncio` | `1.5.0` | `uv add --dev pytest-asyncio` | Async test execution |
+| `respx` | `0.23.1` | `uv add --dev respx` | `httpx` HTTP mocking in unit/integration tests |
+| `ruff` | `0.17.4` | `uv add --dev ruff` | Linter & formatter |
+| `mypy` | `2.4.1` | `uv add --dev mypy` | Static type checking |
+
+---
+
+## 4. Frontend Stack (Next.js + TypeScript)
+
+Verified Date: **2026-11-30** (`Node v24.8.0`, `npm 11.6.0` verified locally).
+
+| Package | Verified Latest Stable | Install / CLI | Notes |
+|---|---|---|---|
+| `next` | `16.4+` | `npx create-next-app@latest` | App Router, `next.config.ts`, `output: "standalone"` |
+| `react` / `react-dom` | `19.3+` | bundled with Next 16 | Server Components + Client Components |
+| `tailwindcss` | `4.3+` | `@tailwindcss/postcss` | **CSS-first config (`@theme` in CSS, no `tailwind.config.js`)** |
+| `shadcn/ui` | `shadcn` CLI v4 | `npx shadcn@latest init` | Native Tailwind v4 + React 19 |
+| `motion` | `13.2+` | `npm i motion` | Import from `"motion/react"` (replaces `framer-motion`) |
+| `@tanstack/react-query` | `5.108+` | `npm i @tanstack/react-query` | Server state + optimistic updates |
+| `react-hook-form` | `7.92+` | `npm i react-hook-form` | Form state management |
+| `zod` | `4.x` | `npm i zod` | Schema validation (`z.email()` top-level in v4) |
+| `@hookform/resolvers` | `5.0+` | `npm i @hookform/resolvers@latest` | **Must be v5.0+ for Zod v4 compatibility** |
+| `openapi-typescript` | `7.13+` | `npm i -D openapi-typescript` | Static TS types from FastAPI `/openapi.json` |
+| `openapi-fetch` | `0.13+` | `npm i openapi-fetch` | Typed fetch wrapper |
+| `@playwright/test` | `1.65+` | `npm i -D @playwright/test` | E2E & responsive screenshot verification |
+| `@axe-core/playwright` | latest | `npm i -D @axe-core/playwright` | Automated WCAG 2.2 AA accessibility checks |
+
+### 4.1 Next.js 16 Specifics Affecting Brief
+1. **`src/proxy.ts` replaces `middleware.ts`** (`export function proxy(request: NextRequest)`).
+2. **`next/font/google` supports `Geist` and `Geist_Mono` natively.**
+3. **Rewrites + Cookie Auth:** `next.config.ts` rewrites `/api/v1/:path*` to `${BACKEND_INTERNAL_URL}/api/v1/:path*` so cookies stay first-party; Server Components forward `Cookie` explicitly to `BACKEND_INTERNAL_URL`.
+
+---
+
+## 5. PostgreSQL + pgvector & Local Tooling
+
+- **Docker & Compose (Verified Locally 2026-11-30):** `Docker version 29.8.0`, `Docker Compose version v5.5.1` installed.
+- **Image:** `pgvector/pgvector:pg16`.
+- **Index Type:** **HNSW** (`USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)`), buildable on empty tables and well suited for `1536`-dim vectors (within pgvector's `2,000`-dim `vector` limit).
+- **`uv` Local Setup (Windows PowerShell):** Not yet installed; install via `winget install --id=astral-sh.uv -e` or `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"` (optional for host dev since containers also run `uv`).
