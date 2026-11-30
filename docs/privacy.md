@@ -43,7 +43,8 @@ GetSwydd sends resume and profile data to external LLM APIs strictly for parsing
   - **`GEMINI_TIER=paid` (Linked Billing Account):** Prompts and responses are not used by Google to improve its models/products under Paid Services terms.
 - **Technical Safeguard Enforced in Code:**
   - While `GEMINI_TIER=free`, `GeminiClient` **refuses** (and the LLM router will **not** fall back on) **any request tied to a real user's data** — including embeddings, multimodal PDF extraction, and fallback chat calls. Only synthetic fixtures (`is_synthetic=True`) or explicitly flagged owner-dev requests (`is_owner_dev=True`) may hit free-tier Gemini.
-  - Before any real external student uses GetSwydd, `GEMINI_TIER` must be upgraded to `paid` (or embeddings swapped to a self-hosted/paid privacy-preserving embedding provider).
+  - **M3 Evaluation Rule for Friends' Resumes:** Until `GEMINI_TIER=paid`, any resume in `data/private/` that is not Hero's own or synthetic goes through **Groq only** (extraction evaluations), with **zero Gemini calls and zero embeddings**.
+  - Before any real external student uses GetSwydd, `GEMINI_TIER` must be upgraded to `paid` (or embeddings switched to an approved local CPU-friendly open-source embedding model evaluated in M3).
 
 ---
 
@@ -58,5 +59,5 @@ GetSwydd sends resume and profile data to external LLM APIs strictly for parsing
 ## 4. Open Legal & Operational Questions (Before Public Launch)
 
 1. Confirm in GroqCloud Console whether **Zero Data Retention (ZDR)** is selectable on the Free Plan or requires switching to the Developer (Pay-as-you-go) plan.
-2. Upgrade Google AI Studio project to a billing-linked Paid Tier (`GEMINI_TIER=paid`) before onboarding any external students (including friends' test resumes if processed via Gemini embeddings).
+2. Upgrade Google AI Studio project to a billing-linked Paid Tier (`GEMINI_TIER=paid`) — or switch embeddings to an approved local open-source model evaluated in M3 — before any real external user data (including friends' resumes if embedded) goes to Gemini.
 3. Review DPDP Act 2023 applicability (Grievance Officer contact email, age verification/18+ attestation for Indian college students, and formal Terms of Service / Privacy Policy review) prior to any public deployment beyond personal/portfolio testing.

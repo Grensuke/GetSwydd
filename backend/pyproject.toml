@@ -1,0 +1,56 @@
+[project]
+name = "getswydd-backend"
+version = "0.1.0"
+description = "GetSwydd Phase 1 FastAPI backend and worker"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "alembic>=1.20,<2.0",
+    "fastapi[standard]>=0.165,<1.0",
+    "groq>=1.7,<2.0",
+    "httpx>=0.28.1,<0.29",
+    "langchain>=1.4,<2.0",
+    "langchain-google-genai>=4.5,<5.0",
+    "pgvector>=0.5,<0.6",
+    "psycopg[binary,pool]>=3.3,<4.0",
+    "pydantic>=2.14,<3.0",
+    "pydantic-settings>=2.16,<3.0",
+    "sqlalchemy[asyncio]>=2.0.40,<3.0",
+    "tenacity>=8.2.3,<10.0",
+    "typer>=0.29,<1.0",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.14",
+    "pytest>=9.0",
+    "pytest-asyncio>=1.5",
+    "respx>=0.23",
+    "ruff>=0.17",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC"]
+ignore = ["B008"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_ignores = true
+disallow_untyped_defs = true
+plugins = ["pydantic.mypy"]
+exclude = ["alembic/"]
+
+[[tool.mypy.overrides]]
+module = ["pgvector.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]

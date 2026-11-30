@@ -21,6 +21,8 @@ out/
 dist/
 playwright-report/
 test-results/
+*.tsbuildinfo
+frontend/next-env.d.ts
 
 # Local storage & private resumes (NEVER commit real user data)
 storage/

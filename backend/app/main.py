@@ -1,0 +1,67 @@
+"""FastAPI application entrypoint."""
+
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.health import router as health_router
+from app.core.config import get_settings
+from app.core.errors import register_exception_handlers
+from app.core.logging import configure_logging, get_logger, request_id_ctx
+from app.db.session import get_engine
+
+logger = get_logger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Initialize logging on startup and dispose DB engine on shutdown."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    logger.info("GetSwydd backend starting", extra={"extra_fields": {"env": settings.app_env}})
+    yield
+    await get_engine().dispose()
+    logger.info("GetSwydd backend stopped")
+
+
+def create_app() -> FastAPI:
+    """Construct and configure the FastAPI application."""
+    settings = get_settings()
+    app = FastAPI(
+        title="GetSwydd API",
+        version="0.1.0",
+        docs_url="/api/docs" if settings.app_env != "production" else None,
+        openapi_url="/api/v1/openapi.json" if settings.app_env != "production" else None,
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.allowed_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Requested-With"],
+    )
+
+    @app.middleware("http")
+    async def attach_request_id(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        req_id = request.headers.get("X-Request-ID") or str(uuid4())
+        token = request_id_ctx.set(req_id)
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = req_id
+            return response
+        finally:
+            request_id_ctx.reset(token)
+
+    register_exception_handlers(app)
+    app.include_router(health_router, prefix="/api/v1")
+    return app
+
+
+app = create_app()

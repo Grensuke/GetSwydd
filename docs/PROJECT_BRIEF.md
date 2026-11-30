@@ -141,7 +141,7 @@ Design principles:
 | Frontend | **Next.js (App Router) + React + TypeScript (strict) + Tailwind CSS + shadcn/ui (Radix) + Motion + TanStack Query + React Hook Form + Zod + lucide-react + sonner** (details in Section 15) | SSR/streaming and great performance, a first-class landing page, and a rich, polished UI; mobile-first because students use phones |
 | Testing | **pytest**, pytest-asyncio, `respx` (mock HTTP), frontend **Vitest + Testing Library**, **Playwright** for end-to-end, screenshot and `axe` accessibility tests | |
 | Quality | **ruff** (lint and format), **mypy** or pyright on the backend, **eslint + prettier** on the frontend, **pre-commit** | |
-| Infra (dev) | **Docker Compose**: `postgres` (with pgvector), `mailpit`, `backend`, `worker`, `frontend` | One command to run everything |
+| Infra (dev) | **Docker Compose**: `postgres` (with pgvector) and `mailpit` only; **backend, worker, and frontend run natively** (`uv run ...`, `npm run dev`) | Fast hot-reload in dev without container rebuilds; all-services Compose optional for deployment |
 | CI | **GitHub Actions**: lint, type-check, unit tests on every push | |
 | Persistent agent memory (stretch M10) | `langgraph-checkpoint-postgres` so chat threads survive restarts | In my course I used `InMemorySaver`, which is lost on restart |
 
@@ -322,7 +322,7 @@ For each new or changed job, run one structured-output call (`JobEnrichment`) to
 
 ### 10D. Matching and ranking (per user, after ingestion)
 1. **Hard filters (deterministic):** active job; deadline not passed (or unknown); opportunity type matches preferences; location or remote matches; graduation-year eligibility satisfied when stated; minimum stipend/salary respected when stated; not already `dismissed` or `applied`.
-2. **Candidate scoring:** `skill_overlap_score` (weighted overlap between the profile's canonical skills and the job's required/preferred skills; required skills weigh more) and `semantic_score` (pgvector cosine similarity between profile and job). Initial candidate score: `0.5 * skill_overlap + 0.5 * semantic`. Keep the top N (default 30) per user per run.
+2. **Candidate scoring:** `skill_overlap_score` (weighted overlap between the profile's canonical skills and the job's required/preferred skills; required skills weigh more) and `semantic_score` (pgvector cosine similarity between profile and job). Initial candidate score: `0.5 * skill_overlap + 0.5 * semantic`. Keep the top `MATCH_RERANK_TOP_N` (default `10` on Groq free tier, `30` on paid tier) per user per run.
 3. **LLM re-rank:** for those top N, a structured-output call (`MatchJudgement`; Groq primary with `temperature=0` + `reasoning_effort`, Gemini fallback with `thinking_level` if permitted) returns `fit_score` (0-100), matched skills, missing skills, 2-4 short reasons, red flags (e.g. "requires final-year, you graduate in 2029"), and an `apply_priority`. Cache by `(profile_id, job_id, job.content_hash, provider, model)` so it is never repeated needlessly. The LLM sees only the confirmed profile and the job text, never other users' data.
 4. **Final score:** `0.4 * candidate_score + 0.6 * llm_fit`, normalized to 0-100. Weights live in config and are tuned using the labeled evaluation set. Store every component in `matches` so any ranking can be explained and debugged.
 5. **Priority labels (deterministic):** `apply_soon` = final score at least `STRONG_MATCH_THRESHOLD` AND deadline within 7 days; `good_fit` = at least the threshold; otherwise `ok`.

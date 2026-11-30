@@ -1,0 +1,43 @@
+.PHONY: up down logs migrate dev-backend dev-worker dev-frontend test lint ui-check eval seed run-daily
+
+up:
+	@if [ ! -f .env ]; then cp .env.example .env; fi
+	docker compose up -d
+
+down:
+	docker compose down
+
+logs:
+	docker compose logs -f
+
+migrate:
+	cd backend && uv run alembic upgrade head
+
+dev-backend:
+	cd backend && uv run uvicorn app.main:app --reload --loop app.core.loop:selector_loop_factory --host 127.0.0.1 --port 8000
+
+dev-worker:
+	cd backend && uv run python -m app.scheduler.worker
+
+dev-frontend:
+	cd frontend && npm run dev
+
+test:
+	cd backend && uv run pytest -v
+	cd frontend && npm test
+
+lint:
+	cd backend && uv run ruff check app tests && uv run mypy app tests
+	cd frontend && npm run lint && npm run typecheck
+
+ui-check:
+	cd frontend && npm run test:ui
+
+eval:
+	@echo "Evaluation harness added in M3/M6/M7"
+
+seed:
+	@echo "Demo seed command added in M5/M7"
+
+run-daily:
+	@echo "Daily pipeline CLI added in M8"
