@@ -54,18 +54,18 @@ export function StyleguideClient() {
     <TooltipProvider>
       <div className="min-h-screen bg-bg text-text">
         <header className="sticky top-0 z-30 border-b border-border bg-surface">
-          <div className="mx-auto flex h-[68px] max-w-[1120px] items-center justify-between gap-4 px-4 sm:px-6">
-            <div className="flex items-center gap-3">
+          <div className="mx-auto flex h-[68px] max-w-[1120px] items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <BrandWordmark />
-              <Badge variant="accent">Styleguide</Badge>
+              <Badge variant="accent" className="hidden sm:inline-flex">Styleguide</Badge>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => toast.success("Profile saved — matching runs next at 06:00 IST.")}
               >
-                Trigger Toast
+                Toast
               </Button>
               <ThemeToggle />
             </div>
@@ -181,7 +181,12 @@ export function StyleguideClient() {
                     We couldn&apos;t read that PDF — it looks password-protected. Upload an unlocked PDF or DOCX under 5 MB.
                   </p>
                 </div>
-                <Input disabled value="Disabled input" readOnly />
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="sg-disabled" className="text-[14px] font-medium">
+                    Disabled Input
+                  </label>
+                  <Input id="sg-disabled" disabled value="Disabled input" readOnly />
+                </div>
               </CardContent>
             </Card>
           </section>
@@ -272,7 +277,7 @@ export function StyleguideClient() {
               Loading, Empty, Error &amp; Success States
             </h2>
             <Tabs defaultValue="loading">
-              <TabsList>
+              <TabsList className="max-w-full flex-wrap">
                 <TabsTrigger value="loading">Loading Skeleton</TabsTrigger>
                 <TabsTrigger value="empty">Empty State</TabsTrigger>
                 <TabsTrigger value="status">Error &amp; Success</TabsTrigger>
