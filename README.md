@@ -9,7 +9,7 @@ AI-assisted internship and job discovery platform built for students in India. U
 ### Prerequisites
 - **Docker** & **Docker Compose** (`postgres` with `pgvector` + `mailpit`)
 - **Python 3.12+** & **`uv`** (`winget install --id=astral-sh.uv -e` on Windows, or `curl -LsSf https://astral.sh/uv/install.sh | sh` on macOS/Linux)
-- **Node.js 22+** & **npm**
+- **Node.js 24+** (`npm 11+`, required by `frontend/package-lock.json`; see `.nvmrc`) & **npm**
 
 ### 1. Configure Environment & Start Backing Services
 ```bash
