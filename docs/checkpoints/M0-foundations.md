@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-01
 **Branch:** `feat/m0-foundations`
-**Status:** Ready for Hero's approval before tagging `m0-approved` and starting M1
+**Status:** Approved (`m0-approved`)
 
 ---
 
@@ -46,7 +46,61 @@
 | Backend Tests | `pytest -v` | **Passed** (8/8 tests in 0.11s) |
 | Frontend Lint & Types | `npm run lint && npm run typecheck` | **Passed** (0 ESLint errors; 0 TypeScript errors) |
 | Frontend Unit Tests | `npm test` | **Passed** (3/3 Vitest tests) |
-| Visual & A11y QA Gate | `npm run test:ui` (Playwright + `@axe-core/playwright` vs `npm run dev`) | **Passed** (6/6 across `375px`, `768px`, `1280px` in light & dark mode; 0 horizontal overflow; 0 WCAG 2.2 AA violations; 0 console/hydration errors) |
+| Frontend Build | `cd frontend && $env:ENABLE_STYLEGUIDE="true"; npm run build` | **Passed** (Next.js 16.4.6 Turbopack static prerender; see output below) |
+| Visual & A11y QA Gate | `cd frontend && npm run test:ui` (Playwright + `@axe-core/playwright` vs `npm run dev`) | **Passed** (6/6 across `375px`, `768px`, `1280px` in light & dark mode; 0 overflow; 0 axe violations; see output below) |
+
+### Actual Command Outputs (Run on Local Machine, 2026-12-01)
+
+#### `npm run build`
+```text
+> getswydd-frontend@0.1.0 build
+> next build
+
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 256ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 3.6s
+  Running TypeScript ...
+  Finished TypeScript in 7.6s ...
+  Collecting page data using 6 workers ...
+  Generating static pages using 6 workers (0/5) ...
+  Generating static pages using 6 workers (1/5)
+  Generating static pages using 6 workers (2/5)
+  Generating static pages using 6 workers (3/5)
+✓ Generating static pages using 6 workers (5/5) in 1219ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /icon.svg
+└ ○ /styleguide
+
+○  (Static)  prerendered as static content
+```
+
+#### `npm run test:ui`
+```text
+> getswydd-frontend@0.1.0 test:ui
+> playwright test
+
+Running 6 tests using 6 workers
+
+  ok 5 [chromium] › tests\visual\styleguide.spec.ts:13:7 › Styleguide visual and accessibility gate › /styleguide renders cleanly at 375px in light mode (8.2s)
+  ok 3 [chromium] › tests\visual\styleguide.spec.ts:13:7 › Styleguide visual and accessibility gate › /styleguide renders cleanly at 375px in dark mode (8.2s)
+  ok 1 [chromium] › tests\visual\styleguide.spec.ts:13:7 › Styleguide visual and accessibility gate › /styleguide renders cleanly at 1280px in light mode (8.3s)
+  ok 4 [chromium] › tests\visual\styleguide.spec.ts:13:7 › Styleguide visual and accessibility gate › /styleguide renders cleanly at 1280px in dark mode (8.2s)
+  ok 6 [chromium] › tests\visual\styleguide.spec.ts:13:7 › Styleguide visual and accessibility gate › /styleguide renders cleanly at 768px in dark mode (8.3s)
+  ok 2 [chromium] › tests\visual\styleguide.spec.ts:13:7 › Styleguide visual and accessibility gate › /styleguide renders cleanly at 768px in light mode (8.5s)
+
+  6 passed (11.4s)
+```
+
+#### `pytest -v` (with `path_separator = os` in `alembic.ini`)
+```text
+8 passed in 0.12s (0 warnings)
+```
 
 ### Visual Walkthrough Captures (Verified in Browser)
 - Light Desktop (`1280px`): `frontend/test-results/styleguide-light-desktop-1280.png`
@@ -69,8 +123,6 @@
 ## 4. Known Issues & Next Milestone Dependencies
 
 - **Known issues:**
-  - `alembic` prints a minor `prepend_sys_path` config separator notice during mocked test runs (`backend/tests/integration/test_health.py`). Harmless; will tidy in M1.
   - Global `uv` is optional if using `backend\.venv\Scripts\uv.exe`, or install globally via `winget install --id=astral-sh.uv -e`.
 - **M1 depends on:**
-  - Hero's approval of this M0 checkpoint (including `/styleguide` and the draft consent notice in `docs/privacy.md`).
-  - Once approved, we will tag `m0-approved`, branch `feat/m1-auth-and-shell`, and present the detailed M1 plan for approval before writing M1 code.
+  - Approved & tagged as `m0-approved`; ready for detailed M1 plan approval before writing M1 code.
