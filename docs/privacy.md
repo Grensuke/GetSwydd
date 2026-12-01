@@ -11,9 +11,9 @@ Last Updated: **2026-11-30**
 | Data Category | Examples | Purpose | Storage Location | Retention |
 |---|---|---|---|---|
 | Account & Auth | Email, Argon2id password hash, full name, timezone, `consent_version`, `consent_at` | Authentication, verification emails, timezone-aware digests, consent audit | PostgreSQL `users`, `auth_tokens` | Until account deletion (`DELETE /api/v1/me`) |
-| Resume Files | Uploaded PDF / DOCX (max 5 MB), SHA-256, random UUID `storage_key` | Text extraction & re-parsing | Private `StorageBackend` volume (never web root) | Unconfirmed resumes purged after configurable retention (`UNCONFIRMED_RESUME_RETENTION_DAYS`); active/confirmed kept until deleted by user or account deletion |
+| Resume Files | Uploaded PDF / DOCX (max 5 MB), SHA-256, random UUID `storage_key` | Text extraction & re-parsing | Private `StorageBackend` volume (never web root) | Unconfirmed resumes purged after **30 days** (`UNCONFIRMED_RESUME_RETENTION_DAYS=30`); active/confirmed kept until deleted by user or account deletion |
 | Extracted Profile & Skills | Extracted text, structured education/experience/projects, normalized skills + evidence snippets, 1536-dim profile embedding | Matching & ranking against jobs | PostgreSQL `profiles`, `profile_skills` | Until replaced/deleted by user or account deletion |
-| Preferences & Actions | Desired roles, locations, remote flag, min stipend/salary, grad year, notification settings, saved/applied/dismissed status | Filtering, ranking, reminder rules | PostgreSQL `preferences`, `user_job_status`, `notifications` | Until account deletion (old notifications/inactive matches purged per retention config) |
+| Preferences & Actions | Desired roles, locations, remote flag, min stipend/salary, grad year, notification settings, saved/applied/dismissed status | Filtering, ranking, reminder rules | PostgreSQL `preferences`, `user_job_status`, `notifications` | Inactive matches & old notifications purged after **90 days** (`OLD_MATCH_RETENTION_DAYS=90`); preferences kept until account deletion |
 | Operational Telemetry | `llm_calls` (provider, model, tokens, latency, success), `pipeline_runs`, `audit_events` (IDs/event names only) | Cost/quota monitoring, debugging | PostgreSQL, structured JSON logs | **Zero PII:** never logs resume text, email, phone, or names |
 
 ### Explicitly Forbidden Fields (Dropped at Parse Time)
@@ -48,11 +48,11 @@ GetSwydd sends resume and profile data to external LLM APIs strictly for parsing
 
 ---
 
-## 3. Draft Signup Consent Notice (For Hero's M1 Approval)
+## 3. Signup Consent Notice (`consent_version = "2026-12-01-v2"`)
 
-> **Draft plain-language checkbox copy shown at `/signup`:**
+> **Plain-language checkbox copy shown at `/signup`:**
 >
-> *"I agree to GetSwydd extracting my skills, education, projects, and work experience from my uploaded resume to match me with internships and jobs. I understand that my resume text is processed via third-party AI APIs (**Groq** for parsing/matching, and **Google Gemini** for embeddings, scanned PDFs, and fallback processing), while my contact details are excluded from job-matching prompts. GetSwydd never stores government IDs, date of birth, gender, religion, or photos, and I can export or permanently delete all my data anytime from Settings."*
+> *"I agree to GetSwydd extracting my skills, education, projects, and work experience from my uploaded resume to match me with internships and jobs. I understand that my resume text is processed via third-party AI APIs (**Groq** for parsing/matching, and **Google Gemini** for embeddings, scanned PDFs, and fallback processing), while my contact details are excluded from job-matching prompts. GetSwydd never stores government IDs, date of birth, gender, religion, or photos. Unconfirmed resumes are kept for up to 30 days, inactive matches and notifications for up to 90 days, and confirmed profiles until deleted. Note: this pre-M9 build is for owner/development testing only (no external users); self-serve JSON export and account deletion will be added in M9 (until then, contact the operator for deletion)."*
 
 ---
 

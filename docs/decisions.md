@@ -87,3 +87,27 @@
 - **Why:** Native host dev avoids multi-minute Docker image rebuilds on every code edit while keeping Postgres+pgvector and Mailpit reproducible. Lowering default `MATCH_RERANK_TOP_N` from `30` to `10` lets Groq free tier serve ~11–13 active users/day (~1,200 tokens/re-rank after daily enrichment budget) instead of 3–4.
 - **Alternatives rejected:** Running backend/frontend inside Docker Compose watch loops during rapid M1–M8 iteration; hardcoding `top_n=30`.
 
+### ADR-012: Login Uniformity & Signup `409` Enumeration Trade-off
+- **Date:** 2026-12-01
+- **Decision:** On `POST /api/v1/auth/login`, unknown emails run a dummy Argon2id verification against a precomputed hash and return the identical `401 INVALID_CREDENTIALS` (`"Invalid email or password."`) as wrong passwords (unless an existing account is locked via `locked_until`). On `POST /api/v1/auth/signup`, duplicate emails return `409 EMAIL_EXISTS` (`"An account with this email already exists. Try logging in or resetting your password."`).
+- **Why:** Login endpoints must resist timing side-channels and email probing. By contrast, returning a generic `200`/`201` on student signup creates confusing onboarding UX when someone forgets they already registered; `409` is mitigated via IP rate limiting and non-actionable unverified accounts.
+- **Alternatives rejected:** Returning `201` silently on duplicate signup (confusing UX); omitting dummy Argon2id verification on login (timing side-channel).
+
+### ADR-013: M1 Auth, Rate-Limit, Email, and Checkbox Package Choices
+- **Date:** 2026-12-01
+- **Decision:**
+  - `pyjwt` (`2.15.1`): HS256 access-token signing/verification (modern, actively maintained, typed).
+  - `slowapi` (`0.1.10`): Route-level rate limiting on auth & refresh endpoints (in-memory for Phase 1 single-process backend, no Redis required).
+  - `aiosmtplib` (`5.1.3`): Async SMTP email delivery for verification and password reset (Mailpit in dev).
+  - `tzdata`: Explicitly declared in `pyproject.toml` so `ZoneInfo("Asia/Kolkata")` works reliably on Windows and slim Linux containers.
+  - `@radix-ui/react-checkbox`: Accessible consent checkbox primitive on `/signup`, restyled to `tokens.css`.
+- **Why:** Boring, well-maintained libraries matching Section 6/18 with minimal dependency weight.
+- **Alternatives rejected:** `python-jose` (unmaintained); `fastapi-limiter` (requires Redis).
+
+### ADR-014: Path-Scoped `refresh_token` (`/api/v1/auth`) + `/api/v1/auth/session` Silent Refresh
+- **Date:** 2026-12-01
+- **Decision:** Scope `refresh_token` (`HttpOnly`, `SameSite=Lax`) strictly to `Path="/api/v1/auth"`, paired with a non-secret `has_session=1` (`Path="/"`) flag cookie and a Next.js App Router Route Handler at `GET /api/v1/auth/session`. When `access_token` (`Path="/"`) is missing/expired and `has_session=1`, `src/proxy.ts` redirects to `/api/v1/auth/session?next=<safePath>`, which forwards the browser's `Path="/api/v1/auth"` `refresh_token` to FastAPI `POST /api/v1/auth/refresh`, forwards all `Set-Cookie` headers via `headers.getSetCookie()`, and redirects to the validated destination.
+- **Why:** Next.js Server Components cannot set `Set-Cookie` headers, and a `Path="/api/v1/auth"` cookie is only sent by browsers to `/api/v1/auth/*` URLs. Next.js 16 `afterFiles` rewrites run *after* non-dynamic App Router Route Handlers, letting `/api/v1/auth/session` handle silent refresh cleanly while all other `/api/v1/*` requests proxy to FastAPI.
+- **Alternatives rejected:** Scoping `refresh_token` to `Path="/"` (sends refresh secret on every page/asset request); bouncing expired users directly to `/login` when their `refresh_token` is still valid.
+
+

@@ -213,7 +213,7 @@ getswydd/
 
 ## 8. Data model (PostgreSQL; propose exact DDL in the plan; use UUID primary keys, `created_at`/`updated_at`, and indexes on every foreign key and query path)
 
-- **users**: id, email (unique), password_hash, full_name, timezone, consent_version, consent_at, is_active, deleted_at.
+- **users**: id, email (unique), password_hash, full_name, timezone, consent_version, consent_at, is_active.
 - **resumes**: id, user_id, original_filename, mime_type, storage_key, file_sha256, size_bytes, extracted_text, extraction_method (`pdfplumber` | `docx` | `multimodal`), status (`uploaded` | `parsing` | `parsed` | `needs_review` | `confirmed` | `failed`), error, version_number, is_active, uploaded_at. Unique on `(user_id, file_sha256)` to avoid duplicate uploads.
 - **profiles**: id, user_id, resume_id, version_number, profile_json (the validated `ResumeProfile`), embedding vector, embedding_model, confirmed_by_user (bool), confirmed_at. One active profile per user; keep history.
 - **skills** (canonical taxonomy): id, canonical_name (unique), category, aliases (text[]).
