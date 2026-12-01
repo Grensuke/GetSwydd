@@ -3,8 +3,10 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr, computed_field
+from pydantic import Field, SecretStr, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_INSECURE_JWT_SECRET = "change-me-in-local-env-at-least-32-chars"
 
 
 class Settings(BaseSettings):
@@ -25,15 +27,30 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = "postgresql+psycopg://getswydd:getswydd@localhost:5432/getswydd"
+    test_database_url: str = "postgresql+psycopg://getswydd:getswydd@localhost:5432/getswydd_test"
     db_pool_size: int = 5
     db_max_overflow: int = 10
 
-    # Auth & Cookies
-    jwt_secret: SecretStr = SecretStr("change-me-in-local-env-at-least-32-chars")
+    # Auth, Cookies & Security
+    jwt_secret: SecretStr = SecretStr(DEFAULT_INSECURE_JWT_SECRET)
     cookie_secure: bool = False
     access_token_minutes: int = 15
     refresh_token_days: int = 7
+    refresh_grace_seconds: int = 15
+    login_max_failures: int = 5
+    login_lockout_minutes: int = 15
+    verify_token_hours: int = 24
+    reset_token_minutes: int = 60
+    resend_cooldown_seconds: int = 60
+    resend_window_minutes: int = 15
+    resend_max_per_window: int = 3
+    consent_version: str = "2026-12-01-v2"
     allowed_origins_raw: str = Field(default="http://localhost:3000", alias="ALLOWED_ORIGINS")
+    trusted_proxy_ips_raw: str = Field(default="127.0.0.1,::1", alias="TRUSTED_PROXY_IPS")
+
+    # Data Retention
+    unconfirmed_resume_retention_days: int = 30
+    old_match_retention_days: int = 90
 
     # LLM Providers (Groq primary, Gemini fallback & embeddings)
     groq_api_key: SecretStr = SecretStr("")
@@ -92,6 +109,32 @@ class Settings(BaseSettings):
     def allowed_origins(self) -> list[str]:
         """Parse comma-separated CORS/Origin allowlist."""
         return [o.strip() for o in self.allowed_origins_raw.split(",") if o.strip()]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def trusted_proxy_ips(self) -> set[str]:
+        """Parse comma-separated trusted reverse-proxy IPs."""
+        return {ip.strip() for ip in self.trusted_proxy_ips_raw.split(",") if ip.strip()}
+
+    def assert_production_security(self) -> None:
+        """Refuse to boot in production with insecure JWT or cookie settings."""
+        if self.app_env == "production":
+            secret = self.jwt_secret.get_secret_value()
+            if secret == DEFAULT_INSECURE_JWT_SECRET or len(secret) < 32:
+                raise ValueError(
+                    "Production startup blocked: JWT_SECRET must be at least 32 characters "
+                    "and not the default placeholder."
+                )
+            if not self.cookie_secure:
+                raise ValueError(
+                    "Production startup blocked: COOKIE_SECURE must be true in production."
+                )
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> "Settings":
+        """Run production security checks during Settings validation."""
+        self.assert_production_security()
+        return self
 
 
 @lru_cache
