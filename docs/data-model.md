@@ -58,7 +58,7 @@
 - `original_filename` `VARCHAR(255) NOT NULL` (sanitized basename for display only)
 - `mime_type` `VARCHAR(128) NOT NULL` (normalized from validated extension/magic bytes)
 - `storage_key` `VARCHAR(255) NOT NULL UNIQUE` (`resumes/<uuid4>.pdf|docx`, never user filename)
-- `file_sha256` `CHAR(64) NOT NULL`
+- `file_sha256` `VARCHAR(64) NOT NULL`
 - `size_bytes` `INTEGER NOT NULL CHECK (size_bytes > 0)`
 - `extracted_text` `TEXT NULL` (Verhoeff-validated Aadhaar, 16-digit VID, PAN, and keyword-anchored Passport masked before write; capped at `MAX_EXTRACTED_CHARS`)
 - `extraction_method` `VARCHAR(32) NULL CHECK (extraction_method IN ('pdfplumber', 'docx', 'multimodal'))`
@@ -73,4 +73,4 @@
   - `uq_resumes_user_sha256` on `(user_id, file_sha256)`
   - `uq_resumes_user_version` on `(user_id, version_number)`
   - Partial unique index `uq_resumes_one_active_per_user` on `(user_id) WHERE is_active = TRUE`
-  - Query index `ix_resumes_user_uploaded` on `(user_id, uploaded_at DESC)`
+  - Query index `ix_resumes_user_uploaded` on `(user_id, uploaded_at)` *(queries apply explicit `ORDER BY uploaded_at DESC, version_number DESC`)*
