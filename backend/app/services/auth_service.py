@@ -58,6 +58,11 @@ class EmailResendLimiter:
             )
         bucket.append(now)
 
+    def record_send(self, email: str) -> None:
+        """Record an initial verification email send (e.g., at signup)."""
+        key = hash_token(email.strip().lower())
+        self._hits[key].append(time.monotonic())
+
     def reset(self) -> None:
         """Clear recorded hits (used in unit/integration tests)."""
         self._hits.clear()
@@ -152,6 +157,7 @@ class AuthService:
             meta_json={"consent_version": self.settings.consent_version},
         )
         await self.repo.session.commit()
+        resend_email_limiter.record_send(normalized_email)
         return SignupResult(
             user=_to_public(user),
             access_token=access_token,
