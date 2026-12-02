@@ -1,5 +1,6 @@
 """SQLAlchemy ORM models."""
 
+from app.db.models.preference import Preference
 from app.db.models.profile import (
     LLMBudgetReservation,
     LLMCall,
@@ -17,6 +18,7 @@ __all__ = [
     "LLMBudgetReservation",
     "LLMCall",
     "LLMDailyBudget",
+    "Preference",
     "Profile",
     "ProfileSkill",
     "Resume",
