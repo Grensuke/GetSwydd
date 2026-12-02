@@ -55,7 +55,7 @@ plugins = ["pydantic.mypy"]
 exclude = ["alembic/"]
 
 [[tool.mypy.overrides]]
-module = ["pgvector.*"]
+module = ["docx.*", "pdfminer.*", "pdfplumber.*", "pgvector.*", "reportlab.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

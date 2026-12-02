@@ -1,0 +1,341 @@
+"""PostgreSQL integration tests for M2 resume upload, extraction, reactivation, and IDOR."""
+
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+import pytest
+from app.core.config import get_settings
+from app.core.rate_limit import limiter
+from app.db.models.resume import Resume
+from app.db.repositories.resume_repo import ResumeRepository
+from app.services.resume_service import process_resume_extraction, recover_stuck_resumes_on_startup
+from app.storage.local import LocalDiskStorage
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from tests.fixtures.resume_builders import (
+    build_docx_with_header_and_table,
+    build_encrypted_pdf,
+    build_fake_pdf_from_text,
+    build_scanned_image_pdf,
+    build_single_column_pdf,
+)
+
+CSRF = {"X-Requested-With": "GetSwydd"}
+
+
+async def _signup(client: AsyncClient, email: str, name: str = "Aarav Sharma") -> UUID:
+    res = await client.post(
+        "/api/v1/auth/signup",
+        headers=CSRF,
+        json={
+            "email": email,
+            "password": "StrongPassword123!",
+            "full_name": name,
+            "consent_accepted": True,
+        },
+    )
+    assert res.status_code == 201
+    return UUID(res.json()["user"]["id"])
+
+
+async def test_upload_extract_reactivate_failed_isolation_and_delete(
+    pg_client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Full lifecycle: upload PDF, failed upload preserves active, reactivate old, delete."""
+    user_id = await _signup(pg_client, "aarav.m2@example.edu")
+    pdf_bytes = build_single_column_pdf()
+
+    # Upload accepting arbitrary application/octet-stream MIME when magic + ext match
+    up1 = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("../../Aarav Resume.pdf", pdf_bytes, "application/octet-stream")},
+    )
+    assert up1.status_code == 201
+    v1_data = up1.json()
+    assert v1_data["original_filename"] == "Aarav Resume.pdf"
+    assert v1_data["mime_type"] == "application/pdf"
+    assert v1_data["version_number"] == 1
+    assert v1_data["status"] == "uploaded"
+
+    detail1 = await pg_client.get(f"/api/v1/resumes/{v1_data['id']}")
+    assert detail1.status_code == 200
+    assert detail1.json()["status"] == "parsed"
+    assert detail1.json()["is_active"] is True
+    assert "AARAV SHARMA" in detail1.json()["extracted_text"]
+
+    # Active duplicate returns 409 DUPLICATE_ACTIVE_RESUME
+    dup_active = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("Aarav Resume.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert dup_active.status_code == 409
+    assert dup_active.json()["error"]["code"] == "DUPLICATE_ACTIVE_RESUME"
+
+    # Encrypted PDF fails extraction and MUST NOT deactivate v1
+    up_enc = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("locked.pdf", build_encrypted_pdf(), "application/pdf")},
+    )
+    assert up_enc.status_code == 201
+    v2_data = up_enc.json()
+    v2_detail = (await pg_client.get(f"/api/v1/resumes/{v2_data['id']}")).json()
+    assert v2_detail["status"] == "failed"
+    assert v2_detail["error_code"] == "RESUME_ENCRYPTED"
+    assert v2_detail["is_active"] is False
+
+    # Scanned image PDF fails with standardized RESUME_SCANNED_NEEDS_OCR and preserves v1 active
+    up_scan = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("scan.pdf", build_scanned_image_pdf(), "application/pdf")},
+    )
+    assert up_scan.status_code == 201
+    scan_detail = (await pg_client.get(f"/api/v1/resumes/{up_scan.json()['id']}")).json()
+    assert scan_detail["status"] == "failed"
+    assert scan_detail["error_code"] == "RESUME_SCANNED_NEEDS_OCR"
+
+    v1_still_active = await pg_client.get(f"/api/v1/resumes/{v1_data['id']}")
+    assert v1_still_active.json()["is_active"] is True
+
+    # Valid DOCX upload becomes v4 active and flips v1 inactive
+    docx_bytes = build_docx_with_header_and_table()
+    up_docx = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={
+            "file": (
+                "priya.docx",
+                docx_bytes,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert up_docx.status_code == 201
+    v4_data = up_docx.json()
+    v4_detail = (await pg_client.get(f"/api/v1/resumes/{v4_data['id']}")).json()
+    assert v4_detail["status"] == "parsed"
+    assert v4_detail["is_active"] is True
+
+    # Re-uploading v1 offers reactivation (409 DUPLICATE_INACTIVE_RESUME) -> reactivate endpoint
+    dup_inactive = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("Aarav Resume.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert dup_inactive.status_code == 409
+    err_body = dup_inactive.json()["error"]
+    assert err_body["code"] == "DUPLICATE_INACTIVE_RESUME"
+    assert err_body["details"]["existing_resume_id"] == v1_data["id"]
+    assert err_body["details"]["can_reactivate"] is True
+
+    reactivate = await pg_client.post(
+        f"/api/v1/resumes/{v1_data['id']}/reactivate",
+        headers=CSRF,
+    )
+    assert reactivate.status_code == 200
+    assert reactivate.json()["is_active"] is True
+
+    # Verify storage key on disk never uses user filename
+    row = (
+        await db_session.execute(select(Resume).where(Resume.id == UUID(v1_data["id"])))
+    ).scalar_one()
+    assert "Aarav" not in row.storage_key
+    assert row.user_id == user_id
+
+    # Deleting active v1 removes DB row & storage blob, promoting v4 back to active
+    delete_res = await pg_client.delete(f"/api/v1/resumes/{v1_data['id']}", headers=CSRF)
+    assert delete_res.status_code == 200
+    v4_after = await pg_client.get(f"/api/v1/resumes/{v4_data['id']}")
+    assert v4_after.json()["is_active"] is True
+
+
+async def test_upload_rejects_oversized_before_parse_and_magic_spoof(
+    pg_client: AsyncClient,
+) -> None:
+    """ASGI upload guard rejects >5 MB payloads (413) and magic-byte mismatches (422)."""
+    await _signup(pg_client, "limits.m2@example.edu")
+
+    # Magic-byte spoof (.pdf extension, plain text bytes)
+    spoof = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("fake.pdf", build_fake_pdf_from_text(), "application/pdf")},
+    )
+    assert spoof.status_code == 422
+    assert spoof.json()["error"]["code"] == "INVALID_FILE_TYPE"
+
+    # Oversized > 5 MB + overhead triggers 413 FILE_TOO_LARGE from ASGI middleware
+    oversized = b"%PDF-1.4\n" + (b"0" * (5 * 1024 * 1024 + 400_000))
+    too_big = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("huge.pdf", oversized, "application/pdf")},
+    )
+    assert too_big.status_code == 413
+    assert too_big.json()["error"]["code"] == "FILE_TOO_LARGE"
+
+    # Chunked generator without Content-Length triggers streaming ASGI 413
+    async def _chunk_gen() -> AsyncIterator[bytes]:
+        yield (
+            b"--bound\r\n"
+            b'Content-Disposition: form-data; name="file"; filename="stream.pdf"\r\n'
+            b"Content-Type: application/pdf\r\n\r\n%PDF-1.4\n"
+        )
+        chunk = b"X" * 1_048_576
+        for _ in range(6):
+            yield chunk
+        yield b"\r\n--bound--\r\n"
+
+    stream_big = await pg_client.post(
+        "/api/v1/resumes",
+        headers={**CSRF, "Content-Type": "multipart/form-data; boundary=bound"},
+        content=_chunk_gen(),
+    )
+    assert stream_big.status_code == 413
+    assert stream_big.json()["error"]["code"] == "FILE_TOO_LARGE"
+
+
+async def test_idor_isolation_and_max_resumes_per_user(
+    pg_client: AsyncClient,
+    monkeypatch: object,
+) -> None:
+    """User B cannot access/mutate User A's resume, and max_resumes_per_user is enforced."""
+    del monkeypatch
+    # User A uploads resume
+    await _signup(pg_client, "usera.m2@example.edu", "User A")
+    up = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("usera.pdf", build_single_column_pdf(), "application/pdf")},
+    )
+    assert up.status_code == 201
+    resume_id = up.json()["id"]
+
+    # Switch session to User B
+    await pg_client.post("/api/v1/auth/logout", headers=CSRF)
+    await _signup(pg_client, "userb.m2@example.edu", "User B")
+
+    assert (await pg_client.get(f"/api/v1/resumes/{resume_id}")).status_code == 404
+    assert (
+        await pg_client.post(f"/api/v1/resumes/{resume_id}/reparse", headers=CSRF)
+    ).status_code == 404
+    assert (
+        await pg_client.post(f"/api/v1/resumes/{resume_id}/reactivate", headers=CSRF)
+    ).status_code == 404
+    assert (await pg_client.delete(f"/api/v1/resumes/{resume_id}", headers=CSRF)).status_code == 404
+
+    # Enforce MAX_RESUMES_PER_USER=10 (reset per-minute upload burst limiter first)
+    limiter.reset()
+    settings = get_settings()
+    base_pdf = build_single_column_pdf()
+    for idx in range(settings.max_resumes_per_user):
+        if idx == 9:
+            limiter.reset()
+        variant = base_pdf + f"\n% unique-variant-{idx}\n".encode()
+        res = await pg_client.post(
+            "/api/v1/resumes",
+            headers=CSRF,
+            files={"file": (f"cv-{idx}.pdf", variant, "application/pdf")},
+        )
+        assert res.status_code == 201
+
+    limiter.reset()
+    over_cap = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("cv-11.pdf", base_pdf + b"\n% over-limit\n", "application/pdf")},
+    )
+    assert over_cap.status_code == 422
+    assert over_cap.json()["error"]["code"] == "MAX_RESUMES_EXCEEDED"
+
+
+async def test_startup_recovery_and_extraction_timeout(
+    pg_client: AsyncClient,
+    db_session: AsyncSession,
+    tmp_path: object,
+) -> None:
+    """Startup fails stale rows (> timeout+60s) and extraction marks timeouts cleanly."""
+    del tmp_path
+    user_id = await _signup(pg_client, "recovery.m2@example.edu")
+    bind = db_session.bind
+    assert isinstance(bind, AsyncEngine)
+    session_factory = async_sessionmaker(bind=bind, expire_on_commit=False, autoflush=False)
+    settings = get_settings()
+    now = datetime.now(UTC)
+
+    stale_row = Resume(
+        user_id=user_id,
+        original_filename="stale.pdf",
+        mime_type="application/pdf",
+        storage_key="resumes/stale-key.pdf",
+        file_sha256="a" * 64,
+        size_bytes=1234,
+        status="parsing",
+        version_number=1,
+        is_active=False,
+        uploaded_at=now - timedelta(minutes=10),
+        updated_at=now - timedelta(seconds=settings.resume_extraction_timeout_seconds + 90),
+    )
+    fresh_row = Resume(
+        user_id=user_id,
+        original_filename="fresh.pdf",
+        mime_type="application/pdf",
+        storage_key="resumes/fresh-key.pdf",
+        file_sha256="b" * 64,
+        size_bytes=1234,
+        status="parsing",
+        version_number=2,
+        is_active=False,
+        uploaded_at=now,
+        updated_at=now,
+    )
+    db_session.add_all([stale_row, fresh_row])
+    await db_session.commit()
+    stale_id = stale_row.id
+    fresh_id = fresh_row.id
+
+    recovered = await recover_stuck_resumes_on_startup(session_factory, settings=settings)
+    assert recovered == 1
+
+    repo = ResumeRepository(db_session)
+    db_session.expire_all()
+    stale_after = await repo.get_by_id_internal(stale_id)
+    fresh_after = await repo.get_by_id_internal(fresh_id)
+    assert stale_after is not None and stale_after.status == "failed"
+    assert stale_after.error_code == "RESUME_INTERRUPTED"
+    assert fresh_after is not None and fresh_after.status == "parsing"
+
+    # Extraction timeout test
+    storage = LocalDiskStorage(settings.storage_path)
+    await storage.save("resumes/fresh-key.pdf", build_single_column_pdf())
+    tight_settings = settings.model_copy(update={"resume_extraction_timeout_seconds": 0.0001})
+
+    async def _slow_extract(*_args: object, **_kwargs: object) -> object:
+        import asyncio
+
+        await asyncio.sleep(0.2)
+        return None
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.resume_service.extract_resume_text", _slow_extract)
+        try:
+            await process_resume_extraction(
+                resume_id=fresh_id,
+                session_factory=session_factory,
+                storage=storage,
+                settings=tight_settings,
+            )
+        finally:
+            await storage.delete("resumes/fresh-key.pdf")
+
+    db_session.expire_all()
+    timed_out = await repo.get_by_id_internal(fresh_id)
+    assert timed_out is not None
+    assert timed_out.status == "failed"
+    assert timed_out.error_code == "RESUME_EXTRACTION_TIMEOUT"
