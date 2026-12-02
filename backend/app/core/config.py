@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr = SecretStr("")
     gemini_api_key: SecretStr = SecretStr("")
     gemini_tier: Literal["free", "paid"] = "free"
+    owner_user_emails_raw: str = Field(default="", alias="OWNER_USER_EMAILS")
 
     llm_primary_provider: Literal["groq", "gemini", "fake"] = "groq"
     llm_fallback_provider: Literal["gemini", "groq", ""] = "gemini"
@@ -90,7 +91,16 @@ class Settings(BaseSettings):
     max_extracted_chars: int = 50_000
     max_extracted_links: int = 30
     max_extracted_link_chars: int = 300
-    resume_extraction_timeout_seconds: float = 30.0
+    extraction_max_workers: int = 2
+    resume_local_extract_timeout_seconds: float = 15.0
+    resume_multimodal_timeout_seconds: float = 25.0
+    llm_parse_timeout_seconds: float = 30.0
+    embedding_timeout_seconds: float = 15.0
+    llm_chars_per_token_estimate: float = 3.5
+    llm_max_input_tokens_resume_parse: int = 4500
+    llm_max_output_tokens_resume_parse: int = 2000
+    llm_max_reasoning_tokens_estimate: int = 1000
+    skill_fuzzy_threshold: float = 90.0
     max_resumes_per_user: int = 10
     min_extracted_chars: int = 200
     min_extracted_alpha_ratio: float = 0.65
@@ -124,6 +134,16 @@ class Settings(BaseSettings):
     def trusted_proxy_ips(self) -> set[str]:
         """Parse comma-separated trusted reverse-proxy IPs."""
         return {ip.strip() for ip in self.trusted_proxy_ips_raw.split(",") if ip.strip()}
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def owner_user_emails(self) -> set[str]:
+        """Parse comma-separated owner email addresses (used only in non-production)."""
+        return {
+            email.strip().lower()
+            for email in self.owner_user_emails_raw.split(",")
+            if email.strip()
+        }
 
     def assert_production_security(self) -> None:
         """Refuse to boot in production with insecure JWT or cookie settings."""

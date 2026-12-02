@@ -1,6 +1,5 @@
 """Resume upload, validation, extraction lifecycle, reactivation, and deletion service."""
 
-import asyncio
 import hashlib
 import re
 from datetime import UTC, datetime
@@ -8,6 +7,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Literal, cast
 from uuid import UUID, uuid4
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
@@ -16,7 +16,9 @@ from app.core.config import Settings
 from app.core.errors import AppError, ConflictError, NotFoundError, ValidationDomainError
 from app.core.logging import get_logger
 from app.db.models.resume import Resume
+from app.db.models.user import User
 from app.db.repositories.resume_repo import ResumeRepository
+from app.llm.privacy import resolve_privacy_context
 from app.resume.extract_text import (
     MultimodalExtractor,
     ResumeExtractionError,
@@ -391,31 +393,25 @@ async def process_resume_extraction(
             resume.error_message = None
             await session.commit()
 
+            user_email = (
+                await session.execute(select(User.email).where(User.id == resume.user_id))
+            ).scalar_one_or_none()
+            privacy_ctx = resolve_privacy_context(
+                user_email,
+                is_synthetic=False,
+                settings=settings,
+            )
+
             kind: Literal["pdf", "docx"] = "pdf" if resume.mime_type == _PDF_MIME else "docx"
             try:
                 raw_bytes = await storage.open(resume.storage_key)
-                result = await asyncio.wait_for(
-                    extract_resume_text(
-                        raw_bytes,
-                        kind=kind,
-                        settings=settings,
-                        multimodal_extractor=multimodal_extractor,
-                    ),
-                    timeout=settings.resume_extraction_timeout_seconds,
+                result = await extract_resume_text(
+                    raw_bytes,
+                    kind=kind,
+                    settings=settings,
+                    multimodal_extractor=multimodal_extractor,
+                    privacy_ctx=privacy_ctx,
                 )
-            except TimeoutError:
-                resume.status = "failed"
-                resume.error_code = "RESUME_EXTRACTION_TIMEOUT"
-                resume.error_message = (
-                    "Text extraction timed out. Click Re-parse or upload a simpler PDF."
-                )
-                await repo.add_audit_event(
-                    user_id=resume.user_id,
-                    event="resume_extract_failed",
-                    meta_json={"resume_id": str(resume_id), "error_code": resume.error_code},
-                )
-                await session.commit()
-                return
             except ResumeExtractionError as exc:
                 resume.status = "failed"
                 resume.error_code = exc.error_code

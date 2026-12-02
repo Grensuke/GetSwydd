@@ -1,13 +1,19 @@
 """PDF (pdfplumber) and DOCX (python-docx) text and hyperlink extraction."""
 
 import asyncio
+import base64
 import io
+import json
 import re
+import subprocess
+import sys
 import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit, urlunsplit
+from weakref import WeakKeyDictionary
 from xml.etree import ElementTree
 
 import docx
@@ -22,6 +28,8 @@ from pdfminer.psparser import PSEOF
 from pdfplumber.utils.exceptions import PdfminerException
 
 from app.core.config import Settings
+from app.core.errors import PrivacyGateError
+from app.llm.privacy import LLMPrivacyContext
 from app.resume.pii_mask import mask_sensitive_ids
 
 ExtractionMethod = Literal["pdfplumber", "docx", "multimodal"]
@@ -127,7 +135,12 @@ class ExtractionResult:
 class MultimodalExtractor(Protocol):
     """Fallback interface for OCR/multimodal PDF extraction (wired to Gemini in M3)."""
 
-    async def extract_pdf(self, pdf_bytes: bytes) -> str | None:
+    async def extract_pdf(
+        self,
+        pdf_bytes: bytes,
+        *,
+        privacy_ctx: LLMPrivacyContext,
+    ) -> str | None:
         """Extract plain text from scanned/image PDFs, or return None if unavailable."""
         ...
 
@@ -135,9 +148,14 @@ class MultimodalExtractor(Protocol):
 class DisabledMultimodalExtractor:
     """Default M2 extractor returning None until M3 enables Gemini multimodal fallback."""
 
-    async def extract_pdf(self, pdf_bytes: bytes) -> str | None:
-        """Signal that live multimodal extraction is deferred to M3."""
-        del pdf_bytes
+    async def extract_pdf(
+        self,
+        pdf_bytes: bytes,
+        *,
+        privacy_ctx: LLMPrivacyContext,
+    ) -> str | None:
+        """Signal that live multimodal extraction is disabled."""
+        del pdf_bytes, privacy_ctx
         return None
 
 
@@ -727,24 +745,117 @@ def _cap_text(text: str, max_chars: int) -> tuple[str, bool]:
     return text[:max_chars].rstrip(), True
 
 
+_SUBPROC_MODULE = "app.resume._extract_subproc"
+_BACKEND_ROOT = Path(__file__).resolve().parents[2]
+_LOOP_SEMAPHORES: WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]] = (
+    WeakKeyDictionary()
+)
+
+
+def _get_extraction_semaphore(max_workers: int) -> asyncio.Semaphore:
+    limit = max(1, max_workers)
+    loop = asyncio.get_running_loop()
+    cached = _LOOP_SEMAPHORES.get(loop)
+    if cached is not None and cached[0] == limit:
+        return cached[1]
+    sem = asyncio.Semaphore(limit)
+    _LOOP_SEMAPHORES[loop] = (limit, sem)
+    return sem
+
+
+def _invoke_extraction_subproc_sync(
+    *,
+    kind: Literal["pdf", "docx"],
+    file_bytes: bytes,
+    max_pdf_pages: int,
+    max_links: int,
+    max_link_chars: int,
+    timeout_seconds: float,
+    module_name: str = _SUBPROC_MODULE,
+) -> tuple[str, str, tuple[ExtractedHyperlink, ...]]:
+    payload = json.dumps(
+        {
+            "kind": kind,
+            "b64": base64.b64encode(file_bytes).decode("ascii"),
+            "max_pdf_pages": max_pdf_pages,
+            "max_links": max_links,
+            "max_link_chars": max_link_chars,
+        }
+    ).encode("utf-8")
+
+    proc = subprocess.Popen(
+        [sys.executable, "-m", module_name],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=str(_BACKEND_ROOT),
+    )
+    try:
+        stdout_bytes, _stderr_bytes = proc.communicate(input=payload, timeout=timeout_seconds)
+    except subprocess.TimeoutExpired as exc:
+        proc.kill()
+        proc.communicate()
+        raise ResumeExtractionError(
+            "RESUME_EXTRACTION_TIMEOUT",
+            "Text extraction timed out. Click Re-parse or upload a simpler PDF.",
+        ) from exc
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.communicate()
+        raise
+    finally:
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            if pipe is not None and not pipe.closed:
+                pipe.close()
+
+    if proc.returncode != 0:
+        raise ResumeExtractionError(
+            "RESUME_EXTRACT_ERROR",
+            "We could not read this file cleanly. Please export a fresh copy and try again.",
+        )
+
+    parsed: dict[str, Any] = json.loads(stdout_bytes.decode("utf-8"))
+    if not parsed.get("ok"):
+        raise ResumeExtractionError(
+            str(parsed.get("error_code") or "RESUME_EXTRACT_ERROR"),
+            str(parsed.get("message") or "Could not extract text from this file."),
+        )
+    links = tuple(
+        ExtractedHyperlink(
+            url=str(item["url"]),
+            label=item.get("label"),
+            is_contact=bool(item.get("is_contact", False)),
+        )
+        for item in parsed.get("links", [])
+    )
+    return str(parsed["plain_text"]), str(parsed["decorated_text"]), links
+
+
 async def extract_resume_text(
     file_bytes: bytes,
     *,
     kind: Literal["pdf", "docx"],
     settings: Settings,
     multimodal_extractor: MultimodalExtractor | None = None,
+    privacy_ctx: LLMPrivacyContext | None = None,
 ) -> ExtractionResult:
     """Extract, validate, mask sensitive IDs, extract safe links, and cap resume text."""
-    method: ExtractionMethod
-    links: tuple[ExtractedHyperlink, ...] = ()
-    if kind == "pdf":
+    effective_privacy = privacy_ctx or LLMPrivacyContext(is_real_user_data=True, is_owner_dev=False)
+    sem = _get_extraction_semaphore(settings.extraction_max_workers)
+    async with sem:
         plain_text, decorated_text, links = await asyncio.to_thread(
-            _extract_pdf_sync,
-            file_bytes,
+            _invoke_extraction_subproc_sync,
+            kind=kind,
+            file_bytes=file_bytes,
             max_pdf_pages=settings.max_pdf_pages,
             max_links=settings.max_extracted_links,
             max_link_chars=settings.max_extracted_link_chars,
+            timeout_seconds=settings.resume_local_extract_timeout_seconds,
         )
+
+    method: ExtractionMethod
+    if kind == "pdf":
         method = "pdfplumber"
         if is_extraction_garbled_or_short(
             plain_text,
@@ -752,7 +863,23 @@ async def extract_resume_text(
             min_alpha_ratio=settings.min_extracted_alpha_ratio,
         ):
             fallback = multimodal_extractor or DisabledMultimodalExtractor()
-            fallback_text = await fallback.extract_pdf(file_bytes)
+            try:
+                fallback_text = await asyncio.wait_for(
+                    fallback.extract_pdf(file_bytes, privacy_ctx=effective_privacy),
+                    timeout=settings.resume_multimodal_timeout_seconds,
+                )
+            except TimeoutError as exc:
+                raise ResumeExtractionError(
+                    "RESUME_OCR_TIMEOUT",
+                    "Scanned-PDF OCR timed out. Please export a text-selectable PDF or DOCX.",
+                ) from exc
+            except PrivacyGateError as exc:
+                raise ResumeExtractionError(
+                    "RESUME_SCANNED_NEEDS_OCR",
+                    "This PDF looks like a scanned image, and OCR fallback is disabled for "
+                    "non-owner resumes on the free Gemini tier. "
+                    "Please export a text-selectable PDF or DOCX.",
+                ) from exc
             if fallback_text and not is_extraction_garbled_or_short(
                 fallback_text,
                 min_chars=settings.min_extracted_chars,
@@ -767,12 +894,6 @@ async def extract_resume_text(
                     "Please export a text-selectable PDF or upload a Word (.docx) resume.",
                 )
     else:
-        plain_text, decorated_text, links = await asyncio.to_thread(
-            _extract_docx_sync,
-            file_bytes,
-            max_links=settings.max_extracted_links,
-            max_link_chars=settings.max_extracted_link_chars,
-        )
         method = "docx"
         if is_extraction_garbled_or_short(
             plain_text,

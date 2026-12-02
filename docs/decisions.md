@@ -129,4 +129,15 @@
 - **Why:** Avoids native `libmagic` DLL issues on Windows and AGPL licensing constraints while preventing oversized payloads from exhausting server memory/temp storage before handler validation.
 - **Alternatives rejected:** Relying solely on `Content-Type` headers, reading multipart bodies in route handlers before rejecting oversized payloads, or installing `PyMuPDF`.
 
+### ADR-017: Isolated Per-Task `subprocess.Popen` Extraction Worker & Separate Stage Timeouts
+- **Date:** 2026-12-02
+- **Decision:**
+  1. Run synchronous PDF/DOCX extraction inside a per-task isolated `subprocess.Popen` worker (`python -m app.resume._extract_subproc`) invoked via `asyncio.to_thread()` and bounded by an event-loop `asyncio.Semaphore(EXTRACTION_MAX_WORKERS)`. On timeout or coroutine cancellation, kill and reap only that single child process (`proc.kill()` + `proc.communicate()`), leaving the semaphore and sibling extractions unaffected.
+  2. Replace the single shared 30s timeout with dedicated configurable timeout budgets: `RESUME_LOCAL_EXTRACT_TIMEOUT_SECONDS=15.0`, `RESUME_MULTIMODAL_TIMEOUT_SECONDS=25.0`, `LLM_PARSE_TIMEOUT_SECONDS=30.0`, and `EMBEDDING_TIMEOUT_SECONDS=15.0`.
+- **Why:**
+  - `asyncio.to_thread()` + `asyncio.wait_for()` cancels only the Python awaitable while leaving hung `pdfplumber` threads running until process exit.
+  - Terminating individual worker PIDs inside a shared `ProcessPoolExecutor` corrupts the pool (`BrokenProcessPool`) for concurrent/queued uploads.
+  - Empirically verified on Windows Python 3.13 with `app.core.loop:selector_loop_factory` (`psycopg` async requirement): `asyncio.create_subprocess_exec()` raises `NotImplementedError` under `SelectorEventLoop`, whereas `subprocess.Popen` inside `asyncio.to_thread()` works identically on Windows `SelectorEventLoop` and Linux.
+- **Alternatives rejected:** Killing PIDs in a shared `ProcessPoolExecutor` (breaks concurrent jobs), `asyncio.create_subprocess_exec` (`NotImplementedError` on Windows `SelectorEventLoop`), and `pebble.ProcessPool` (adds long-lived pool spawning under `uvicorn --reload` on Windows `spawn` without reducing per-task isolation).
+
 

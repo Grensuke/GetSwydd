@@ -55,9 +55,11 @@ def test_pii_masking_verhoeff_aadhaar_vid_pan_and_keyword_passport() -> None:
             "Contacts: 9876543210 8765432109",
             "Not Aadhaar checksum: 2345-6789-0123",
             "Roll No: B1234567",
+            "GitHub: https://github.com/abcde1234f",
             f"Aadhaar: {valid_aadhaar_dashed}",
             f"VID: {valid_vid_spaced}",
             "PAN Card: ABCDE1234F",
+            "pan no: wxyza5678m and standalone pqrst9012k",
             "Passport No: K1234567",
         ]
     )
@@ -70,11 +72,14 @@ def test_pii_masking_verhoeff_aadhaar_vid_pan_and_keyword_passport() -> None:
     assert "9876543210 8765432109" in masked
     assert "2345-6789-0123" in masked
     assert "Roll No: B1234567" in masked
+    assert "https://github.com/abcde1234f" in masked
     assert valid_aadhaar_dashed not in masked
     assert "[REDACTED_AADHAAR]" in masked
     assert valid_vid_spaced not in masked
     assert "[REDACTED_AADHAAR_VID]" in masked
     assert "ABCDE1234F" not in masked
+    assert "wxyza5678m" not in masked
+    assert "pqrst9012k" not in masked
     assert "[REDACTED_PAN]" in masked
     assert "K1234567" not in masked
     assert "Passport No: [REDACTED_PASSPORT]" in masked
@@ -158,9 +163,13 @@ async def test_scanned_pdf_and_multimodal_hook() -> None:
         await extract_resume_text(short_buf.getvalue(), kind="docx", settings=settings)
     assert docx_err.value.error_code == "RESUME_TOO_LITTLE_TEXT"
 
+    from app.llm.privacy import LLMPrivacyContext
+
     class _FakeMultimodal:
-        async def extract_pdf(self, pdf_bytes: bytes) -> str | None:
-            del pdf_bytes
+        async def extract_pdf(
+            self, pdf_bytes: bytes, *, privacy_ctx: LLMPrivacyContext
+        ) -> str | None:
+            del pdf_bytes, privacy_ctx
             return (
                 "Ananya Patel, final-year B.Tech Computer Science student at IIIT Hyderabad. "
                 "Built distributed Python FastAPI services, PostgreSQL analytics pipelines, "
@@ -169,7 +178,11 @@ async def test_scanned_pdf_and_multimodal_hook() -> None:
             )
 
     res = await extract_resume_text(
-        scanned, kind="pdf", settings=settings, multimodal_extractor=_FakeMultimodal()
+        scanned,
+        kind="pdf",
+        settings=settings,
+        multimodal_extractor=_FakeMultimodal(),
+        privacy_ctx=LLMPrivacyContext(is_real_user_data=False, is_owner_dev=False),
     )
     assert res.method == "multimodal"
     assert "IIIT Hyderabad" in res.text
@@ -317,3 +330,121 @@ async def test_pdf_and_docx_link_extraction_filters_caps_context_and_dedupe() ->
     # Repeated body line must stay count=2 (only header/footer duplicates collapse)
     assert docx_res.text.count("Developed production REST APIs using Python and FastAPI.") == 2
     assert docx_res.text.count("Bengaluru | Personal Site (https://priyaverma.dev)") == 1
+
+
+async def test_subprocess_timeout_kills_child_repeats_cleanly_and_isolates_concurrent_jobs(
+    tmp_path: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stuck extractions kill only their child PID; timeouts and healthy jobs keep working."""
+    from pathlib import Path
+
+    from app.resume.extract_text import _invoke_extraction_subproc_sync
+
+    assert isinstance(tmp_path, Path)
+    hang_script = tmp_path / "hang_subproc.py"
+    hang_script.write_text(
+        "import sys, time\nsys.stdin.buffer.read()\ntime.sleep(10)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+
+    tight = Settings(resume_local_extract_timeout_seconds=0.15, extraction_max_workers=2)
+
+    # 1. Repeated timeouts succeed cleanly without poisoning future calls
+    for _ in range(2):
+        with pytest.raises(ResumeExtractionError) as exc:
+            await asyncio.to_thread(
+                _invoke_extraction_subproc_sync,
+                kind="pdf",
+                file_bytes=b"%PDF-1.4\n",
+                max_pdf_pages=tight.max_pdf_pages,
+                max_links=tight.max_extracted_links,
+                max_link_chars=tight.max_extracted_link_chars,
+                timeout_seconds=tight.resume_local_extract_timeout_seconds,
+                module_name="hang_subproc",
+            )
+        assert exc.value.error_code == "RESUME_EXTRACTION_TIMEOUT"
+
+    # 2. Unrelated valid extraction running concurrently finishes cleanly despite a stuck sibling
+    healthy_task = asyncio.create_task(
+        extract_resume_text(build_single_column_pdf(), kind="pdf", settings=Settings())
+    )
+    with pytest.raises(ResumeExtractionError) as hung_exc:
+        await asyncio.to_thread(
+            _invoke_extraction_subproc_sync,
+            kind="pdf",
+            file_bytes=b"%PDF-1.4\n",
+            max_pdf_pages=tight.max_pdf_pages,
+            max_links=tight.max_extracted_links,
+            max_link_chars=tight.max_extracted_link_chars,
+            timeout_seconds=tight.resume_local_extract_timeout_seconds,
+            module_name="hang_subproc",
+        )
+    assert hung_exc.value.error_code == "RESUME_EXTRACTION_TIMEOUT"
+    healthy_res = await healthy_task
+    assert "AARAV SHARMA" in healthy_res.text
+
+
+async def test_multimodal_timeout_and_privacy_gate_contexts() -> None:
+    """Multimodal timeout uses separate budget and free-tier gate fails closed on real users."""
+    from app.core.errors import PrivacyGateError
+    from app.llm.privacy import (
+        LLMPrivacyContext,
+        assert_gemini_privacy_allowed,
+        resolve_privacy_context,
+    )
+
+    scanned = build_scanned_image_pdf()
+
+    class _SlowMultimodal:
+        async def extract_pdf(
+            self, pdf_bytes: bytes, *, privacy_ctx: LLMPrivacyContext
+        ) -> str | None:
+            del pdf_bytes, privacy_ctx
+            await asyncio.sleep(0.3)
+            return "too late"
+
+    ocr_timeout_settings = Settings(
+        resume_local_extract_timeout_seconds=10.0,
+        resume_multimodal_timeout_seconds=0.05,
+    )
+    with pytest.raises(ResumeExtractionError) as ocr_err:
+        await extract_resume_text(
+            scanned,
+            kind="pdf",
+            settings=ocr_timeout_settings,
+            multimodal_extractor=_SlowMultimodal(),
+            privacy_ctx=LLMPrivacyContext(is_real_user_data=False, is_owner_dev=False),
+        )
+    assert ocr_err.value.error_code == "RESUME_OCR_TIMEOUT"
+
+    dev_settings = Settings(
+        app_env="development",
+        gemini_tier="free",
+        OWNER_USER_EMAILS="hero@example.edu",
+    )
+    real_ctx = resolve_privacy_context("student@example.edu", settings=dev_settings)
+    assert real_ctx == LLMPrivacyContext(is_real_user_data=True, is_owner_dev=False)
+    with pytest.raises(PrivacyGateError):
+        assert_gemini_privacy_allowed(real_ctx, dev_settings)
+
+    owner_dev_ctx = resolve_privacy_context("HERO@example.edu", settings=dev_settings)
+    assert owner_dev_ctx == LLMPrivacyContext(is_real_user_data=True, is_owner_dev=True)
+    assert_gemini_privacy_allowed(owner_dev_ctx, dev_settings)
+
+    prod_settings = Settings(
+        app_env="production",
+        jwt_secret="p" * 48,
+        cookie_secure=True,
+        gemini_tier="free",
+        OWNER_USER_EMAILS="hero@example.edu",
+    )
+    prod_owner_ctx = resolve_privacy_context("hero@example.edu", settings=prod_settings)
+    assert prod_owner_ctx == LLMPrivacyContext(is_real_user_data=True, is_owner_dev=False)
+    with pytest.raises(PrivacyGateError):
+        assert_gemini_privacy_allowed(prod_owner_ctx, prod_settings)
+
+    syn_ctx = resolve_privacy_context(None, is_synthetic=True, settings=prod_settings)
+    assert syn_ctx == LLMPrivacyContext(is_real_user_data=False, is_owner_dev=False)
+    assert_gemini_privacy_allowed(syn_ctx, prod_settings)

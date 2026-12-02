@@ -20,7 +20,7 @@ Last Updated: **2026-12-02**
 
 ### Explicitly Forbidden Fields & Raw-Text Masking Boundary
 - GetSwydd **never extracts or stores**: date of birth, age, gender, religion, caste, marital status, nationality, photo, parents' details, or any government ID number (Aadhaar, Aadhaar VID, PAN, passport, etc.).
-- At text-extraction time (M2), deterministic scrubbers mask Verhoeff-validated 12-digit Aadhaar numbers, 16-digit Aadhaar VIDs, PAN patterns, and keyword-anchored passport numbers in `resumes.extracted_text`. **This masking applies to `extracted_text` only; the original uploaded PDF/DOCX binary file is stored unmodified inside private `StorageBackend`, and other raw extracted text remains in `resumes.extracted_text` until deleted.**
+- At text-extraction time (M2/M3), deterministic scrubbers mask Verhoeff-validated 12-digit Aadhaar numbers, 16-digit Aadhaar VIDs, case-insensitive PAN patterns (excluding URL paths/domains), and keyword-anchored passport numbers in `resumes.extracted_text`. **This masking applies to `extracted_text` only; the original uploaded PDF/DOCX binary file is stored unmodified inside private `StorageBackend`, and other raw extracted text remains in `resumes.extracted_text` until deleted.**
 
 ---
 
@@ -44,7 +44,7 @@ GetSwydd sends resume and profile data to external LLM APIs strictly for parsing
   - **`GEMINI_TIER=free` (AI Studio Free Tier):** Prompts and responses **may be reviewed by human reviewers and used by Google to improve products** (outside UK/EEA/CH).
   - **`GEMINI_TIER=paid` (Linked Billing Account):** Prompts and responses are not used by Google to improve its models/products under Paid Services terms.
 - **Technical Safeguard Enforced in Code:**
-  - While `GEMINI_TIER=free`, `GeminiClient` **refuses** (and the LLM router will **not** fall back on) **any request tied to a real user's data** — including embeddings, multimodal PDF extraction, and fallback chat calls. Only synthetic fixtures (`is_synthetic=True`) or explicitly flagged owner-dev requests (`is_owner_dev=True`) may hit free-tier Gemini.
+  - While `GEMINI_TIER=free`, `GeminiClient` **refuses** (and the LLM router will **not** fall back on) **any request tied to a real user's data** — including embeddings, multimodal PDF extraction (`LLMPrivacyContext`), and fallback chat calls. Only synthetic fixtures (`is_synthetic=True`, internal test/eval runners only) or backend-resolved owner-dev accounts (`OWNER_USER_EMAILS`, strictly disabled when `APP_ENV=production`) may hit free-tier Gemini.
   - **M3 Evaluation Rule for Friends' Resumes:** Until `GEMINI_TIER=paid`, any resume in `data/private/` that is not Hero's own or synthetic goes through **Groq only** (extraction evaluations), with **zero Gemini calls and zero embeddings**.
   - Before any real external student uses GetSwydd, `GEMINI_TIER` must be upgraded to `paid` (or embeddings switched to an approved local CPU-friendly open-source embedding model evaluated in M3).
 

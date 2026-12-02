@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.db.models.resume import Resume
 from app.db.repositories.resume_repo import ResumeRepository
+from app.resume.extract_text import ResumeExtractionError
 from app.services.resume_service import process_resume_extraction, recover_stuck_resumes_on_startup
 from app.storage.local import LocalDiskStorage
 from httpx import AsyncClient
@@ -345,13 +346,13 @@ async def test_startup_recovery_and_extraction_timeout(
 
     storage = LocalDiskStorage(settings.storage_path)
     await storage.save("resumes/slow-key.pdf", build_single_column_pdf())
-    tight_settings = settings.model_copy(update={"resume_extraction_timeout_seconds": 0.0001})
+    tight_settings = settings.model_copy(update={"resume_local_extract_timeout_seconds": 0.1})
 
     async def _slow_extract(*_args: object, **_kwargs: object) -> object:
-        import asyncio
-
-        await asyncio.sleep(0.2)
-        return None
+        raise ResumeExtractionError(
+            "RESUME_EXTRACTION_TIMEOUT",
+            "Text extraction timed out. Click Re-parse or upload a simpler PDF.",
+        )
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("app.services.resume_service.extract_resume_text", _slow_extract)

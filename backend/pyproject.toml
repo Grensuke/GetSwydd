@@ -24,6 +24,7 @@ dependencies = [
     "tenacity>=8.2.3,<10.0",
     "typer>=0.29,<1.0",
     "tzdata>=2024.1",
+    "rapidfuzz>=3.10,<4.0",
 ]
 
 [dependency-groups]
