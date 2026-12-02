@@ -20,6 +20,15 @@ SkillSource = Literal["explicit", "inferred"]
 InferredSeniority = Literal["student", "fresher", "junior", "mid", "senior"]
 
 
+class ContactLinkEntry(BaseModel):
+    """Labeled URL entry compatible with strict JSON Schema objects (no arbitrary dict)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    url: str
+
+
 class ContactInfo(BaseModel):
     """Contact metadata extracted strictly during initial resume parsing."""
 
@@ -30,6 +39,18 @@ class ContactInfo(BaseModel):
     phone: str | None = None
     location: str | None = None
     links: dict[str, str] = Field(default_factory=dict)
+
+
+class LLMContactInfo(BaseModel):
+    """Strict-schema contact DTO converted to ContactInfo after extraction."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    location: str | None = None
+    links: list[ContactLinkEntry] = Field(default_factory=list)
 
 
 class Education(BaseModel):
@@ -97,6 +118,51 @@ class ResumeProfile(BaseModel):
     languages_spoken: list[str] = Field(default_factory=list)
     inferred_seniority: InferredSeniority | None = None
     target_roles_suggested: list[str] = Field(default_factory=list)
+
+
+class LLMResumeProfile(BaseModel):
+    """Groq/Gemini strict-schema extraction DTO converted to canonical ResumeProfile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    contact: LLMContactInfo
+    summary: str | None = None
+    education: list[Education] = Field(default_factory=list)
+    experience: list[Experience] = Field(default_factory=list)
+    projects: list[Project] = Field(default_factory=list)
+    skills: list[ExtractedSkill] = Field(default_factory=list)
+    certifications: list[str] = Field(default_factory=list)
+    achievements: list[str] = Field(default_factory=list)
+    languages_spoken: list[str] = Field(default_factory=list)
+    inferred_seniority: InferredSeniority | None = None
+    target_roles_suggested: list[str] = Field(default_factory=list)
+
+    def to_resume_profile(self) -> ResumeProfile:
+        """Convert strict list-based contact links to canonical ResumeProfile dict."""
+        link_map: dict[str, str] = {}
+        for entry in self.contact.links:
+            key = entry.label.strip().lower() or "website"
+            if entry.url.strip() and key not in link_map:
+                link_map[key] = entry.url.strip()
+        return ResumeProfile(
+            contact=ContactInfo(
+                full_name=self.contact.full_name,
+                email=self.contact.email,
+                phone=self.contact.phone,
+                location=self.contact.location,
+                links=link_map,
+            ),
+            summary=self.summary,
+            education=self.education,
+            experience=self.experience,
+            projects=self.projects,
+            skills=self.skills,
+            certifications=self.certifications,
+            achievements=self.achievements,
+            languages_spoken=self.languages_spoken,
+            inferred_seniority=self.inferred_seniority,
+            target_roles_suggested=self.target_roles_suggested,
+        )
 
 
 class NormalizedSkillDecision(BaseModel):
