@@ -111,17 +111,18 @@ async def run_profile_extraction_pipeline(
     raw_profile = llm_result.data.to_resume_profile()
     raw_skills = tuple(raw_profile.skills)
 
-    sanitized_profile, sanitize_report = sanitize_resume_profile(
-        raw_profile,
+    # Verify verbatim evidence before narrative redaction inserts '[REDACTED]' placeholders,
+    # while verify_skill_evidence and sanitize_resume_profile both scrub every stored string.
+    verified_skills, evidence_drops = verify_skill_evidence(
+        raw_profile.skills,
+        extracted_text=extracted_text,
+    )
+    final_profile, sanitize_report = sanitize_resume_profile(
+        raw_profile.model_copy(update={"skills": verified_skills}),
         extracted_links=extracted_links,
         extracted_text=extracted_text,
         max_link_chars=settings.max_extracted_link_chars,
     )
-    verified_skills, evidence_drops = verify_skill_evidence(
-        sanitized_profile.skills,
-        extracted_text=extracted_text,
-    )
-    final_profile = sanitized_profile.model_copy(update={"skills": verified_skills})
 
     normalizer = SkillNormalizer(
         taxonomy_skills,

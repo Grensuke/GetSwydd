@@ -15,7 +15,7 @@ from app.schemas.profile import ContactInfo, ResumeProfile
 
 _POSTAL_OR_STREET_RE = re.compile(
     r"(?i)\b(?:(?:address|residence|h\.?\s*no\.?|flat\s*no\.?|door\s*no\.?)\s*[:=-]?\s*"
-    r"[^.;\n]+|(?:pin|pincode|postal(?:\s*code)?)\s*[:=-]?\s*\d{6}|[1-9]\d{5})\b"
+    r"[^.;\n]+|(?:pin|pincode|postal(?:\s*code)?)\s*[:=-]?\s*[1-9]\d{5})\b"
 )
 
 
@@ -68,8 +68,10 @@ def _strip_identity_and_contact(
     # Remove candidate contact address without stripping legitimate employer/university cities.
     if contact.location and contact.location.strip():
         loc = contact.location.strip()
-        if len(loc) >= 5 and "," in loc or len(loc.split()) >= 2:
+        if len(loc) >= 5 and ("," in loc or len(loc.split()) >= 2):
             cleaned = re.sub(re.escape(loc), "[REDACTED_ADDRESS]", cleaned, flags=re.I)
+            for pin_tok in re.findall(r"\b[1-9]\d{5}\b", loc):
+                cleaned = re.sub(rf"\b{re.escape(pin_tok)}\b", "[REDACTED_ADDRESS]", cleaned)
     cleaned = _POSTAL_OR_STREET_RE.sub("[REDACTED_ADDRESS]", cleaned)
     return re.sub(r"[ \t]+", " ", cleaned).strip()
 

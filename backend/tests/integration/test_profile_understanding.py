@@ -515,7 +515,45 @@ async def test_alembic_0005_0006_migrations_and_confirmed_activation_swap(
         assert proc.returncode == 0, f"alembic {' '.join(args)} failed:\n{proc.stderr}"
 
     _run_alembic("upgrade", "head")
+
+    # Intermediate downgrade 0006 -> 0005 removes budget tables while preserving 0005 constraints
+    _run_alembic("downgrade", "0005_profiles_skills_llm_calls")
+    async with bind.connect() as conn:
+        assert (
+            await conn.execute(text("SELECT to_regclass('public.llm_daily_budgets')"))
+        ).scalar_one() is None
+        assert (
+            await conn.execute(text("SELECT to_regclass('public.llm_budget_reservations')"))
+        ).scalar_one() is None
+        assert (
+            await conn.execute(text("SELECT to_regclass('public.profiles')"))
+        ).scalar_one() is not None
+        assert (
+            await conn.execute(
+                text(
+                    "SELECT 1 FROM pg_constraint "
+                    "WHERE conname = 'ck_profiles_active_requires_confirmed'"
+                )
+            )
+        ).scalar_one_or_none() == 1
+
+    # Full M3 downgrade 0005 -> 0004 removes M3 tables and resumes.parse_generation_id cleanly
     _run_alembic("downgrade", "0004_resumes_extracted_links")
+    async with bind.connect() as conn:
+        for dropped_tbl in ("profiles", "profile_skills", "skills", "llm_calls"):
+            assert (
+                await conn.execute(text(f"SELECT to_regclass('public.{dropped_tbl}')"))
+            ).scalar_one() is None
+        col_exists = (
+            await conn.execute(
+                text(
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_name = 'resumes' AND column_name = 'parse_generation_id'"
+                )
+            )
+        ).scalar_one_or_none()
+        assert col_exists is None
+
     _run_alembic("upgrade", "head")
 
     async with bind.connect() as conn:

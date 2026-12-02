@@ -737,7 +737,14 @@ def test_sanitizer_and_embedder_scrub_education_evidence_and_identity_everywhere
         achievements=["Nithilan Posani won SIH | Nationality: Indian"],
     )
     sanitized, _ = sanitize_resume_profile(
-        profile,
+        profile.model_copy(
+            update={
+                "summary": (
+                    profile.summary or ""
+                )
+                + " Handled 250000 daily requests cleanly."
+            }
+        ),
         extracted_links=[
             {
                 "url": "https://nithilan.example.dev/about",
@@ -767,9 +774,10 @@ def test_sanitizer_and_embedder_scrub_education_evidence_and_identity_everywhere
         "Indian",
     ):
         assert leaked.lower() not in p_text.lower()
-    # Legitimate education & employment locations remain intact!
+    # Legitimate education, employer cities, and numeric metrics remain intact!
     assert "IIT Bombay" in p_text
     assert "Razorpay Bengaluru" in p_text
+    assert "250000" in p_text
 
 
 @pytest.mark.asyncio
