@@ -19,7 +19,11 @@ from app.db.models.resume import Resume
 from app.db.models.user import User
 from app.db.repositories.profile_repo import ProfileRepository
 from app.db.repositories.resume_repo import ResumeRepository
+from app.db.repositories.skill_repo import SkillRepository
+from app.llm.base import LLMBudgetExceededError, LLMError
+from app.llm.gemini_client import GeminiMultimodalExtractor
 from app.llm.privacy import resolve_privacy_context
+from app.llm.router import LLMRouter
 from app.resume.extract_text import (
     MultimodalExtractor,
     ResumeExtractionError,
@@ -33,6 +37,7 @@ from app.schemas.resume import (
     ResumePublic,
     ResumeStatus,
 )
+from app.services.profile_service import ProfileService
 from app.storage.base import MalwareScanner, NoOpMalwareScanner, StorageBackend
 
 logger = get_logger(__name__)
@@ -45,7 +50,9 @@ _RETRYABLE_ERROR_CODES = frozenset(
     {
         "RESUME_INTERRUPTED",
         "RESUME_EXTRACTION_TIMEOUT",
+        "RESUME_OCR_TIMEOUT",
         "RESUME_EXTRACT_ERROR",
+        "RESUME_PROFILE_PARSE_ERROR",
     }
 )
 
@@ -391,6 +398,17 @@ class ResumeService:
         await self.storage.delete(storage_key)
 
 
+def _should_run_profile_parse(settings: Settings, llm_router: LLMRouter | None) -> bool:
+    """Return True when LLM parsing is configured (or mandatory in production)."""
+    if llm_router is not None or settings.llm_primary_provider == "fake":
+        return True
+    if settings.llm_primary_provider == "groq" and settings.groq_api_key.get_secret_value():
+        return True
+    if settings.llm_primary_provider == "gemini" and settings.gemini_api_key.get_secret_value():
+        return True
+    return settings.app_env == "production"
+
+
 async def process_resume_extraction(
     *,
     resume_id: UUID,
@@ -398,9 +416,11 @@ async def process_resume_extraction(
     storage: StorageBackend,
     settings: Settings,
     multimodal_extractor: MultimodalExtractor | None = None,
+    llm_router: LLMRouter | None = None,
+    run_profile_parse: bool = True,
     activate_on_success: bool = True,
 ) -> None:
-    """Extract text for resume_id in a fresh DB session; handle deleted rows quietly."""
+    """Extract text and build an unconfirmed draft Profile for resume_id."""
     async with session_factory() as session:
         repo = ResumeRepository(session)
         try:
@@ -422,6 +442,9 @@ async def process_resume_extraction(
                 settings=settings,
             )
 
+            effective_multimodal = multimodal_extractor or (
+                GeminiMultimodalExtractor(settings) if settings.gemini_api_key else None
+            )
             kind: Literal["pdf", "docx"] = "pdf" if resume.mime_type == _PDF_MIME else "docx"
             try:
                 raw_bytes = await storage.open(resume.storage_key)
@@ -429,7 +452,7 @@ async def process_resume_extraction(
                     raw_bytes,
                     kind=kind,
                     settings=settings,
-                    multimodal_extractor=multimodal_extractor,
+                    multimodal_extractor=effective_multimodal,
                     privacy_ctx=privacy_ctx,
                 )
             except ResumeExtractionError as exc:
@@ -467,13 +490,6 @@ async def process_resume_extraction(
                 for link in result.links
             ]
             resume.extraction_method = result.method
-            resume.status = "parsed"
-            resume.error_code = None
-            resume.error_message = None
-            if activate_on_success:
-                await repo.activate_resume(resume.user_id, resume.id)
-            else:
-                await repo.activate_if_none_active(resume.user_id, resume.id)
             await repo.add_audit_event(
                 user_id=resume.user_id,
                 event="resume_extract_ok",
@@ -485,6 +501,103 @@ async def process_resume_extraction(
                     "truncated": result.truncated,
                 },
             )
+
+            next_status: ResumeStatus = "parsed"
+            if run_profile_parse and _should_run_profile_parse(settings, llm_router):
+                still_exists = (
+                    await session.execute(select(Resume.id).where(Resume.id == resume.id))
+                ).scalar_one_or_none()
+                if still_exists is None:
+                    await session.rollback()
+                    return
+                profile_repo = ProfileRepository(session)
+                skill_repo = SkillRepository(session)
+                effective_router = llm_router or LLMRouter(settings, profile_repo=profile_repo)
+                profile_svc = ProfileService(profile_repo, skill_repo, settings)
+                try:
+                    await profile_svc.generate_draft_for_resume(
+                        resume=resume,
+                        privacy_ctx=privacy_ctx,
+                        router=effective_router,
+                    )
+                    next_status = "needs_review"
+                except LLMBudgetExceededError:
+                    resume.status = "failed"
+                    resume.error_code = "RESUME_TOO_LARGE_FOR_PARSING"
+                    resume.error_message = (
+                        "Resume text exceeds the single-call structured parsing size limit. "
+                        "Please trim extra pages or dense text and re-upload."
+                    )
+                    await repo.add_audit_event(
+                        user_id=resume.user_id,
+                        event="resume_profile_failed",
+                        meta_json={
+                            "resume_id": str(resume_id),
+                            "error_code": resume.error_code,
+                        },
+                    )
+                    await session.commit()
+                    return
+                except LLMError as exc:
+                    logger.warning(
+                        "LLM profile parsing failed",
+                        extra={
+                            "extra_fields": {
+                                "resume_id": str(resume_id),
+                                "error_type": type(exc).__name__,
+                            }
+                        },
+                    )
+                    resume.status = "failed"
+                    resume.error_code = "RESUME_PROFILE_PARSE_ERROR"
+                    resume.error_message = (
+                        "Structured profile parsing failed due to a temporary model error. "
+                        "Click Re-parse to try again."
+                    )
+                    await repo.add_audit_event(
+                        user_id=resume.user_id,
+                        event="resume_profile_failed",
+                        meta_json={
+                            "resume_id": str(resume_id),
+                            "error_code": resume.error_code,
+                        },
+                    )
+                    await session.commit()
+                    return
+                except Exception:  # noqa: BLE001
+                    logger.exception(
+                        "Unexpected profile parsing error",
+                        extra={"extra_fields": {"resume_id": str(resume_id)}},
+                    )
+                    resume.status = "failed"
+                    resume.error_code = "RESUME_PROFILE_PARSE_ERROR"
+                    resume.error_message = (
+                        "Structured profile parsing encountered an unexpected error. "
+                        "Click Re-parse to try again."
+                    )
+                    await repo.add_audit_event(
+                        user_id=resume.user_id,
+                        event="resume_profile_failed",
+                        meta_json={
+                            "resume_id": str(resume_id),
+                            "error_code": resume.error_code,
+                        },
+                    )
+                    await session.commit()
+                    return
+            elif run_profile_parse:
+                logger.info(
+                    "profile_parse_skipped_unconfigured",
+                    extra={"extra_fields": {"resume_id": str(resume.id)}},
+                )
+
+            resume.status = next_status
+            resume.error_code = None
+            resume.error_message = None
+            if activate_on_success:
+                await repo.activate_resume(resume.user_id, resume.id)
+            else:
+                await repo.activate_if_none_active(resume.user_id, resume.id)
             await session.commit()
         except StaleDataError:
             await session.rollback()

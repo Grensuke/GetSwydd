@@ -34,15 +34,53 @@ _COMMON_SKILL_MAP: list[tuple[str, SkillCategory]] = [
     ("fastapi", "framework"),
     ("postgresql", "database"),
     ("postgres", "database"),
+    ("mysql", "database"),
+    ("mongodb", "database"),
     ("docker", "tool"),
+    ("kubernetes", "tool"),
+    ("k8s", "tool"),
+    ("terraform", "tool"),
     ("redis", "database"),
     ("next.js", "framework"),
     ("nextjs", "framework"),
     ("typescript", "language"),
+    ("javascript", "language"),
     ("react", "framework"),
+    ("reactjs", "framework"),
+    ("node.js", "framework"),
+    ("nodejs", "framework"),
+    ("django", "framework"),
+    ("spring boot", "framework"),
+    ("flutter", "framework"),
+    ("tailwind css", "framework"),
     ("playwright", "framework"),
+    ("pandas", "framework"),
+    ("pytorch", "framework"),
+    ("scikit-learn", "framework"),
+    ("prisma", "tool"),
+    ("firebase", "database"),
+    ("aws", "cloud"),
+    ("linux", "tool"),
+    ("excel", "tool"),
+    ("power bi", "tool"),
+    ("figma", "tool"),
     ("sql", "language"),
+    ("java", "language"),
+    ("c++", "language"),
+    ("dart", "language"),
+    ("rust", "language"),
+    ("go", "language"),
+    ("c", "language"),
+    ("r", "language"),
+    ("verilog", "language"),
     ("git", "tool"),
+    ("graphql", "concept"),
+    ("kafka", "tool"),
+    ("rest apis", "concept"),
+    ("ci/cd", "concept"),
+    ("agile", "concept"),
+    ("embedded systems", "concept"),
+    ("communication", "soft_skill"),
 ]
 
 
@@ -86,7 +124,26 @@ class FakeLLMClient:
         lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
         full_name = lines[0].split("|")[0].strip()[:80] if lines else None
         email_m = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", raw_text)
-        phone_m = re.search(r"\+?\d[\d\s\-]{8,14}\d", raw_text)
+        phone_val: str | None = None
+        for phone_cand in re.finditer(r"\+?\d[\d\s\-]{8,14}\d", raw_text):
+            raw_cand = phone_cand.group(0).strip()
+            if re.match(
+                r"^(?:\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{4}[-/.]\d{1,2}[-/.]\d{1,2})$",
+                raw_cand,
+            ):
+                continue
+            prefix_ctx = raw_text[max(0, phone_cand.start() - 24) : phone_cand.start()].lower()
+            if any(k in prefix_ctx for k in ("aadhaar", "vid", "dob", "birth", "passport", "pan")):
+                continue
+            digits_only = re.sub(r"\D", "", raw_cand)
+            if (
+                len(digits_only) == 12
+                and not raw_cand.startswith("+")
+                and not digits_only.startswith("91")
+            ):
+                continue
+            phone_val = raw_cand
+            break
         links = self._extract_links(user_content)
         contact_links = [
             entry
@@ -168,7 +225,7 @@ class FakeLLMClient:
             contact=LLMContactInfo(
                 full_name=full_name,
                 email=email_m.group(0) if email_m else None,
-                phone=phone_m.group(0).strip() if phone_m else None,
+                phone=phone_val,
                 location="Bengaluru, India" if "Bengaluru" in raw_text else None,
                 links=contact_links,
             ),

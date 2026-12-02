@@ -20,6 +20,7 @@ from app.core.security import require_csrf
 from app.db.models.user import User
 from app.db.repositories.resume_repo import ResumeRepository
 from app.db.session import get_db_session, get_session_factory
+from app.llm.router import LLMRouter
 from app.schemas.auth import MessageResponse
 from app.schemas.resume import ResumeDetail, ResumePublic
 from app.services.resume_service import ResumeService, process_resume_extraction
@@ -36,6 +37,11 @@ def get_storage_backend(settings: Settings = Depends(get_settings)) -> LocalDisk
 def get_resume_session_factory() -> async_sessionmaker[AsyncSession]:
     """Provide async session factory for background extraction tasks."""
     return get_session_factory()
+
+
+def get_llm_router_override() -> LLMRouter | None:
+    """Optional FastAPI dependency hook for injecting a Fake/custom LLMRouter in tests."""
+    return None
 
 
 def _resume_service(
@@ -61,6 +67,7 @@ async def upload_resume(
     session: AsyncSession = Depends(get_db_session),
     session_factory: async_sessionmaker[AsyncSession] = Depends(get_resume_session_factory),
     storage: LocalDiskStorage = Depends(get_storage_backend),
+    llm_router: LLMRouter | None = Depends(get_llm_router_override),
     settings: Settings = Depends(get_settings),
 ) -> ResumePublic:
     """Accept PDF/DOCX upload, persist safely, and extract text asynchronously."""
@@ -78,6 +85,7 @@ async def upload_resume(
         session_factory=session_factory,
         storage=storage,
         settings=settings,
+        llm_router=llm_router,
         activate_on_success=True,
     )
     return created
@@ -124,6 +132,7 @@ async def reparse_resume(
     session: AsyncSession = Depends(get_db_session),
     session_factory: async_sessionmaker[AsyncSession] = Depends(get_resume_session_factory),
     storage: LocalDiskStorage = Depends(get_storage_backend),
+    llm_router: LLMRouter | None = Depends(get_llm_router_override),
     settings: Settings = Depends(get_settings),
 ) -> ResumePublic:
     """Re-run text extraction for an owned resume version."""
@@ -138,6 +147,7 @@ async def reparse_resume(
         session_factory=session_factory,
         storage=storage,
         settings=settings,
+        llm_router=llm_router,
         activate_on_success=False,
     )
     return updated

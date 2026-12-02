@@ -315,6 +315,15 @@ def _normalize_whitespace(raw: str) -> str:
     return "\n".join(collapsed).strip()
 
 
+def compute_alpha_ratio(text: str) -> float:
+    """Compute alphabetic ratio over non-whitespace characters for quality calibration."""
+    non_ws = [ch for ch in text if not ch.isspace()]
+    if not non_ws:
+        return 0.0
+    alpha_count = sum(1 for ch in non_ws if ch.isalpha())
+    return alpha_count / len(non_ws)
+
+
 def is_extraction_garbled_or_short(
     text: str,
     *,
@@ -325,8 +334,7 @@ def is_extraction_garbled_or_short(
     non_ws = [ch for ch in text if not ch.isspace()]
     if len(non_ws) < min_chars:
         return True
-    alpha_count = sum(1 for ch in non_ws if ch.isalpha())
-    return (alpha_count / len(non_ws)) < min_alpha_ratio
+    return compute_alpha_ratio(text) < min_alpha_ratio
 
 
 def _has_true_vertical_gutter(words: list[dict[str, Any]], split_x: float) -> bool:
