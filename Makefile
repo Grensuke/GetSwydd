@@ -30,7 +30,7 @@ lint:
 	cd backend && uv run ruff check app tests && uv run mypy app tests
 	cd frontend && npm run lint && npm run typecheck
 
-ui-check:
+ui-check: fixtures
 	cd frontend && npm run test:ui
 
 fixtures:
