@@ -1,0 +1,88 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+}));
+
+import { OnboardingWorkspace } from "@/components/onboarding-workspace";
+import { validateResumeSelection } from "@/components/resume-upload-dropzone";
+import { ApiClientError, uploadResumeFile } from "@/lib/api-client";
+
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return {
+    ...actual,
+    uploadResumeFile: vi.fn(),
+  };
+});
+
+describe("validateResumeSelection", () => {
+  it("rejects non-PDF/DOCX, empty, and >5MB files while accepting valid selections", () => {
+    expect(validateResumeSelection(new File(["hello"], "resume.txt", { type: "text/plain" }))).toMatch(
+      /Only \.pdf and \.docx/,
+    );
+    expect(validateResumeSelection(new File([], "empty.pdf", { type: "application/pdf" }))).toMatch(
+      /empty/,
+    );
+    const big = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.pdf", {
+      type: "application/pdf",
+    });
+    expect(validateResumeSelection(big)).toMatch(/5 MB/);
+    expect(
+      validateResumeSelection(new File(["%PDF-1.4\ncontent"], "cv.pdf", { type: "application/pdf" })),
+    ).toBeNull();
+    expect(
+      validateResumeSelection(new File(["PK\x03\x04doc"], "cv.DOCX", { type: "application/octet-stream" })),
+    ).toBeNull();
+  });
+});
+
+describe("OnboardingWorkspace states", () => {
+  it("renders empty state when no resumes exist", () => {
+    render(<OnboardingWorkspace initialResumes={[]} initialSelectedDetail={null} />);
+    expect(screen.getByText("No resume uploaded yet")).toBeInTheDocument();
+  });
+
+  it("shows Reactivate banner when upload matches an older inactive resume", async () => {
+    vi.mocked(uploadResumeFile).mockResolvedValueOnce({
+      error: new ApiClientError(
+        "You uploaded this exact file earlier (v1). Reactivate it instead?",
+        "DUPLICATE_INACTIVE_RESUME",
+        409,
+        { existing_resume_id: "res-1", version_number: 1, can_reactivate: true },
+      ),
+    });
+
+    render(<OnboardingWorkspace initialResumes={[]} initialSelectedDetail={null} />);
+    const input = screen.getByLabelText("Choose resume file") as HTMLInputElement;
+    const file = new File(["%PDF-1.4"], "old.pdf", { type: "application/pdf" });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Reactivate v1/i })).toBeInTheDocument();
+    });
+  });
+
+  it("renders failure error_code and retry button for interrupted extractions", () => {
+    const failedResume = {
+      id: "res-fail",
+      original_filename: "cv.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 2048,
+      extraction_method: null,
+      status: "failed" as const,
+      error_code: "RESUME_INTERRUPTED",
+      error_message: "Processing was interrupted when the server restarted.",
+      version_number: 1,
+      is_active: false,
+      uploaded_at: "2026-12-02T00:00:00Z",
+      updated_at: "2026-12-02T00:00:00Z",
+      extracted_char_count: null,
+    };
+
+    render(<OnboardingWorkspace initialResumes={[failedResume]} initialSelectedDetail={failedResume} />);
+    expect(screen.getByText("RESUME_INTERRUPTED")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Retry extraction/i })).toBeInTheDocument();
+  });
+});

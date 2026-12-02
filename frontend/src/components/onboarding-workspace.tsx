@@ -1,0 +1,466 @@
+"use client";
+
+import {
+  AlertCircle,
+  CheckCircle2,
+  FileText,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import { EmptyState } from "@/components/empty-state";
+import { ResumeUploadDropzone } from "@/components/resume-upload-dropzone";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  apiClient,
+  extractApiError,
+  uploadResumeFile,
+  type ResumeDetail,
+  type ResumePublic,
+} from "@/lib/api-client";
+
+const RETRYABLE_ERROR_CODES = new Set([
+  "RESUME_INTERRUPTED",
+  "RESUME_EXTRACTION_TIMEOUT",
+  "RESUME_EXTRACT_ERROR",
+]);
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  return `${(kb / 1024).toFixed(2)} MB`;
+}
+
+function StatusBadge({ status, isActive }: { status: ResumePublic["status"]; isActive: boolean }) {
+  if (isActive && status === "parsed") {
+    return <Badge variant="success">Active · Parsed</Badge>;
+  }
+  switch (status) {
+    case "parsed":
+    case "needs_review":
+    case "confirmed":
+      return <Badge variant="success">Parsed</Badge>;
+    case "uploaded":
+    case "parsing":
+      return <Badge variant="accent">Extracting</Badge>;
+    case "failed":
+      return <Badge variant="danger">Failed</Badge>;
+  }
+}
+
+export function OnboardingWorkspace({
+  initialResumes,
+  initialSelectedDetail,
+}: {
+  initialResumes: ResumePublic[];
+  initialSelectedDetail: ResumeDetail | null;
+}) {
+  const router = useRouter();
+  const [resumes, setResumes] = useState<ResumePublic[]>(initialResumes);
+  const [selected, setSelected] = useState<ResumeDetail | null>(initialSelectedDetail);
+  const [uploading, setUploading] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [inactiveDuplicate, setInactiveDuplicate] = useState<{
+    resumeId: string;
+    versionNumber: number;
+    message: string;
+  } | null>(null);
+
+  const pollingTargetId =
+    selected && (selected.status === "uploaded" || selected.status === "parsing")
+      ? selected.id
+      : resumes.find((r) => r.status === "uploaded" || r.status === "parsing")?.id ?? null;
+
+  useEffect(() => {
+    if (!pollingTargetId) return;
+    let active = true;
+    const timer = setInterval(async () => {
+      const [detailRes, listRes] = await Promise.all([
+        apiClient.GET("/api/v1/resumes/{resume_id}", {
+          params: { path: { resume_id: pollingTargetId } },
+        }),
+        apiClient.GET("/api/v1/resumes"),
+      ]);
+      if (!active) return;
+      if (listRes.data) setResumes(listRes.data);
+      if (detailRes.data) {
+        setSelected(detailRes.data);
+        if (detailRes.data.status !== "uploaded" && detailRes.data.status !== "parsing") {
+          router.refresh();
+        }
+      }
+    }, 800);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [pollingTargetId, router]);
+
+  async function refreshAll(preferredId?: string) {
+    const listRes = await apiClient.GET("/api/v1/resumes");
+    const nextList = listRes.data ?? [];
+    setResumes(nextList);
+
+    const target =
+      (preferredId && nextList.find((r) => r.id === preferredId)) ||
+      nextList.find((r) => r.is_active) ||
+      nextList[0] ||
+      null;
+    if (!target) {
+      setSelected(null);
+      router.refresh();
+      return;
+    }
+    const detailRes = await apiClient.GET("/api/v1/resumes/{resume_id}", {
+      params: { path: { resume_id: target.id } },
+    });
+    if (detailRes.data) {
+      setSelected(detailRes.data);
+    }
+    router.refresh();
+  }
+
+  async function handleSelectFile(file: File) {
+    setUploading(true);
+    setErrorBanner(null);
+    setInactiveDuplicate(null);
+    const { data, error } = await uploadResumeFile(file);
+    setUploading(false);
+
+    if (error) {
+      if (error.code === "DUPLICATE_INACTIVE_RESUME" && error.details && typeof error.details === "object") {
+        const details = error.details as { existing_resume_id?: string; version_number?: number };
+        if (details.existing_resume_id) {
+          setInactiveDuplicate({
+            resumeId: details.existing_resume_id,
+            versionNumber: details.version_number ?? 1,
+            message: error.message,
+          });
+          return;
+        }
+      }
+      setErrorBanner(error.message);
+      return;
+    }
+
+    if (data) {
+      setSelected({ ...data, extracted_text: null });
+      await refreshAll(data.id);
+    }
+  }
+
+  async function handleViewVersion(resumeId: string) {
+    setBusyId(resumeId);
+    setErrorBanner(null);
+    const { data, error, response } = await apiClient.GET("/api/v1/resumes/{resume_id}", {
+      params: { path: { resume_id: resumeId } },
+    });
+    setBusyId(null);
+    if (error) {
+      setErrorBanner(extractApiError(error, response.status).message);
+      return;
+    }
+    if (data) setSelected(data);
+  }
+
+  async function handleReactivate(resumeId: string) {
+    setBusyId(resumeId);
+    setErrorBanner(null);
+    const { data, error, response } = await apiClient.POST("/api/v1/resumes/{resume_id}/reactivate", {
+      params: { path: { resume_id: resumeId } },
+    });
+    setBusyId(null);
+    if (error) {
+      setErrorBanner(extractApiError(error, response.status).message);
+      return;
+    }
+    setInactiveDuplicate(null);
+    if (data) {
+      await refreshAll(data.id);
+    }
+  }
+
+  async function handleReparse(resumeId: string) {
+    setBusyId(resumeId);
+    setErrorBanner(null);
+    const { data, error, response } = await apiClient.POST("/api/v1/resumes/{resume_id}/reparse", {
+      params: { path: { resume_id: resumeId } },
+    });
+    setBusyId(null);
+    if (error) {
+      setErrorBanner(extractApiError(error, response.status).message);
+      return;
+    }
+    if (data) {
+      setSelected({ ...data, extracted_text: null });
+      await refreshAll(data.id);
+    }
+  }
+
+  async function handleDelete(resumeId: string) {
+    setBusyId(resumeId);
+    setErrorBanner(null);
+    const { error, response } = await apiClient.DELETE("/api/v1/resumes/{resume_id}", {
+      params: { path: { resume_id: resumeId } },
+    });
+    setBusyId(null);
+    if (error) {
+      setErrorBanner(extractApiError(error, response.status).message);
+      return;
+    }
+    setInactiveDuplicate(null);
+    await refreshAll();
+  }
+
+  return (
+    <div className="space-y-6">
+      <ResumeUploadDropzone uploading={uploading} onSelectFile={handleSelectFile} />
+
+      {inactiveDuplicate ? (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-[10px] border border-border bg-warning-soft px-4 py-3 text-warning-text sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="space-y-0.5 text-[14px]">
+            <p className="font-medium">Existing version found (v{inactiveDuplicate.versionNumber})</p>
+            <p className="text-[12px]">{inactiveDuplicate.message}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-[44px]"
+              disabled={busyId === inactiveDuplicate.resumeId}
+              onClick={() => handleReactivate(inactiveDuplicate.resumeId)}
+            >
+              <RotateCcw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              <span>Reactivate v{inactiveDuplicate.versionNumber}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="min-h-[44px]"
+              onClick={() => setInactiveDuplicate(null)}
+            >
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {errorBanner ? (
+        <div
+          role="alert"
+          className="rounded-[10px] border border-danger/30 bg-danger-soft px-4 py-3 text-[14px] text-danger-text"
+        >
+          {errorBanner}
+        </div>
+      ) : null}
+
+      {selected ? (
+        <Card>
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle className="truncate text-[18px]">{selected.original_filename}</CardTitle>
+                <Badge variant="neutral">v{selected.version_number}</Badge>
+                <StatusBadge status={selected.status} isActive={selected.is_active} />
+              </div>
+              <CardDescription>
+                {formatBytes(selected.size_bytes)}
+                {selected.extraction_method ? ` · Extracted via ${selected.extraction_method}` : ""}
+                {selected.extracted_char_count != null
+                  ? ` · ${selected.extracted_char_count.toLocaleString("en-IN")} characters`
+                  : ""}
+              </CardDescription>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {!selected.is_active && selected.status === "parsed" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="min-h-[44px]"
+                  disabled={busyId === selected.id}
+                  onClick={() => handleReactivate(selected.id)}
+                >
+                  <RotateCcw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  <span>Set active</span>
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-[44px]"
+                disabled={busyId === selected.id || selected.status === "parsing"}
+                onClick={() => handleReparse(selected.id)}
+              >
+                <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>Re-parse</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-[44px] text-danger-text hover:bg-danger-soft"
+                disabled={busyId === selected.id}
+                onClick={() => handleDelete(selected.id)}
+              >
+                <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>Delete</span>
+              </Button>
+            </div>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            {selected.status === "uploaded" || selected.status === "parsing" ? (
+              <div
+                role="status"
+                className="flex items-center gap-3 rounded-[10px] border border-border bg-surface-muted px-4 py-4 text-[14px] text-text-muted"
+              >
+                <Loader2 className="h-5 w-5 animate-spin text-accent" strokeWidth={1.75} aria-hidden="true" />
+                <span>Extracting text cleanly and masking sensitive national IDs...</span>
+              </div>
+            ) : null}
+
+            {selected.status === "failed" ? (
+              <div
+                role="alert"
+                className="flex flex-col gap-3 rounded-[10px] border border-danger/30 bg-danger-soft px-4 py-3 text-[14px] text-danger-text"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <div className="space-y-1">
+                    <p className="font-semibold">{selected.error_code ?? "RESUME_EXTRACT_ERROR"}</p>
+                    <p>{selected.error_message ?? "We could not extract text from this file."}</p>
+                  </div>
+                </div>
+                {selected.error_code && RETRYABLE_ERROR_CODES.has(selected.error_code) ? (
+                  <div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="min-h-[44px] bg-surface text-text"
+                      disabled={busyId === selected.id}
+                      onClick={() => handleReparse(selected.id)}
+                    >
+                      Retry extraction
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {selected.status === "parsed" && selected.extracted_text ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-text-muted">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-success-text">
+                    <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                    Plain text extracted (Aadhaar, PAN, and Passport numbers masked)
+                  </span>
+                  <span>Structured profile review arrives in M3/M4</span>
+                </div>
+                <pre
+                  tabIndex={0}
+                  aria-label="Extracted resume text preview"
+                  className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-[10px] border border-border bg-bg p-4 font-mono text-[12px] leading-[1.6] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  {selected.extracted_text}
+                </pre>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : (
+        <EmptyState
+          title="No resume uploaded yet"
+          description="Upload a text-selectable PDF or DOCX resume above to preview the extracted text we will pass to AI matching in M3."
+        />
+      )}
+
+      {resumes.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-[18px]">Uploaded versions ({resumes.length}/10)</CardTitle>
+            <CardDescription>
+              Failed uploads never deactivate your currently active resume.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="divide-y divide-border p-0">
+            {resumes.map((item) => {
+              const isCurrent = selected?.id === item.id;
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between md:px-6"
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <FileText
+                      className="mt-0.5 h-5 w-5 shrink-0 text-text-muted"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-[14px] font-medium text-text">
+                          {item.original_filename}
+                        </span>
+                        <Badge variant="neutral">v{item.version_number}</Badge>
+                        <StatusBadge status={item.status} isActive={item.is_active} />
+                      </div>
+                      <p className="text-[12px] text-text-muted">
+                        {formatBytes(item.size_bytes)} · Uploaded{" "}
+                        {new Date(item.uploaded_at).toLocaleDateString("en-IN", {
+                          year: "numeric",
+                          month: "short",
+                          day: "numeric",
+                        })}
+                        {item.error_code ? ` · ${item.error_code}` : ""}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={isCurrent ? "ghost" : "outline"}
+                      className="min-h-[44px]"
+                      disabled={isCurrent || busyId === item.id}
+                      onClick={() => handleViewVersion(item.id)}
+                    >
+                      {isCurrent ? "Viewing" : "Inspect"}
+                    </Button>
+                    {!item.is_active && item.status === "parsed" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="min-h-[44px]"
+                        disabled={busyId === item.id}
+                        onClick={() => handleReactivate(item.id)}
+                      >
+                        Make active
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      ) : null}
+    </div>
+  );
+}

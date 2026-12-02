@@ -1,15 +1,16 @@
-import { ArrowRight, CheckCircle2, Sparkles } from "lucide-react";
+import { ArrowRight, CheckCircle2, FileText, Sparkles } from "lucide-react";
 import Link from "next/link";
 
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getServerSession } from "@/lib/server-auth";
+import { getServerResumesState, getServerSession } from "@/lib/server-auth";
 
 export default async function DashboardPage() {
-  const { user } = await getServerSession();
+  const [{ user }, { resumes }] = await Promise.all([getServerSession(), getServerResumesState()]);
   const firstName = user?.full_name.trim().split(/\s+/)[0] || "there";
+  const activeResume = resumes.find((r) => r.is_active) ?? null;
 
   return (
     <div className="space-y-6">
@@ -20,12 +21,14 @@ export default async function DashboardPage() {
             Welcome back, {firstName}
           </h1>
           <p className="mt-1 text-[16px] text-text-muted">
-            Your GetSwydd account is active. Complete resume onboarding next to start matching openings.
+            {activeResume
+              ? "Your active resume is uploaded and text-extracted. Structured AI parsing arrives in M3."
+              : "Your GetSwydd account is active. Upload your PDF or DOCX resume to verify text extraction."}
           </p>
         </div>
         <Button asChild className="min-h-[44px] shrink-0">
           <Link href="/onboarding">
-            <span>Upload resume (M2)</span>
+            <span>{activeResume ? "Manage resume" : "Upload resume"}</span>
             <ArrowRight className="ml-2 h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </Link>
         </Button>
@@ -35,11 +38,17 @@ export default async function DashboardPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-[18px]">
-              <Sparkles className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />
-              <span>Next step: Resume parsing</span>
+              {activeResume ? (
+                <FileText className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <Sparkles className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />
+              )}
+              <span>{activeResume ? "Active resume ready" : "Next step: Resume upload"}</span>
             </CardTitle>
             <CardDescription>
-              M2 adds PDF/DOCX upload, structured skill extraction, and user review before matching.
+              {activeResume
+                ? `${activeResume.original_filename} (v${activeResume.version_number}) · Extracted via ${activeResume.extraction_method ?? "parser"}`
+                : "Upload a PDF or DOCX resume to inspect extracted text before M3 structured skill parsing."}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -50,7 +59,11 @@ export default async function DashboardPage() {
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-success-text" strokeWidth={1.75} aria-hidden="true" />
-                <span>Digest timezone set to {user?.timezone ?? "Asia/Kolkata"}</span>
+                <span>
+                  {activeResume
+                    ? `Active resume extracted (${activeResume.extracted_char_count?.toLocaleString("en-IN") ?? 0} chars)`
+                    : `Digest timezone set to ${user?.timezone ?? "Asia/Kolkata"}`}
+                </span>
               </li>
             </ul>
           </CardContent>
@@ -75,10 +88,10 @@ export default async function DashboardPage() {
 
       <EmptyState
         title="No matched roles yet"
-        description="Once you upload your resume in M2 and verified job feeds ingest in M4, ranked matches with deadlines and clear reasons will appear here."
+        description="Structured skill extraction ships in M3 and verified job feeds ingest in M4–M5. Ranked matches with deadlines and clear reasons will appear here."
         action={
           <Button asChild variant="outline" className="min-h-[44px]">
-            <Link href="/profile">View profile checklist</Link>
+            <Link href="/onboarding">{activeResume ? "Preview extracted text" : "Upload your resume"}</Link>
           </Button>
         }
       />

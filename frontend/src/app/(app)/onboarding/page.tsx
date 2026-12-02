@@ -1,26 +1,21 @@
-import Link from "next/link";
+import { OnboardingWorkspace } from "@/components/onboarding-workspace";
+import { getServerResumesState } from "@/lib/server-auth";
 
-import { EmptyState } from "@/components/empty-state";
-import { Button } from "@/components/ui/button";
+export default async function OnboardingPage() {
+  const { resumes, activeDetail } = await getServerResumesState();
 
-export default function OnboardingPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text">Resume onboarding</h1>
+        <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
+          Resume upload &amp; text extraction
+        </h1>
         <p className="mt-1 text-[16px] text-text-muted">
-          Upload your resume to generate a transparent, editable candidate profile.
+          Upload your PDF or DOCX resume to verify clean text extraction before structured profile
+          parsing begins in M3.
         </p>
       </div>
-      <EmptyState
-        title="Resume parser arrives in M2"
-        description="M2 introduces PDF and DOCX upload, Groq structured extraction, and side-by-side profile confirmation."
-        action={
-          <Button asChild variant="outline" className="min-h-[44px]">
-            <Link href="/dashboard">Return to dashboard</Link>
-          </Button>
-        }
-      />
+      <OnboardingWorkspace initialResumes={resumes} initialSelectedDetail={activeDetail} />
     </div>
   );
 }
