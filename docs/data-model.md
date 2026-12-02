@@ -63,7 +63,7 @@
 - `extracted_text` `TEXT NULL` (Verhoeff-validated Aadhaar, 16-digit VID, PAN, and keyword-anchored Passport masked before write; capped at `MAX_EXTRACTED_CHARS`)
 - `extraction_method` `VARCHAR(32) NULL CHECK (extraction_method IN ('pdfplumber', 'docx', 'multimodal'))`
 - `status` `VARCHAR(32) NOT NULL DEFAULT 'uploaded' CHECK (status IN ('uploaded', 'parsing', 'parsed', 'needs_review', 'confirmed', 'failed'))`
-- `error_code` `VARCHAR(64) NULL` (`RESUME_ENCRYPTED`, `RESUME_CORRUPT`, `RESUME_SCANNED_NEEDS_OCR`, `RESUME_TOO_MANY_PAGES`, `RESUME_EXTRACTION_TIMEOUT`, `RESUME_INTERRUPTED`)
+- `error_code` `VARCHAR(64) NULL` (`RESUME_ENCRYPTED`, `RESUME_CORRUPT`, `RESUME_SCANNED_NEEDS_OCR`, `RESUME_TOO_LITTLE_TEXT`, `RESUME_TOO_MANY_PAGES`, `RESUME_EXTRACTION_TIMEOUT`, `RESUME_INTERRUPTED`, `RESUME_EXTRACT_ERROR`)
 - `error_message` `TEXT NULL`
 - `version_number` `INTEGER NOT NULL DEFAULT 1 CHECK (version_number >= 1)`
 - `is_active` `BOOLEAN NOT NULL DEFAULT FALSE` *(transitions to `TRUE` only after extraction succeeds, atomically deactivating any prior active resume for that user)*

@@ -11,8 +11,7 @@ export default async function OnboardingPage() {
           Resume upload &amp; text extraction
         </h1>
         <p className="mt-1 text-[16px] text-text-muted">
-          Upload your PDF or DOCX resume to verify clean text extraction before structured profile
-          parsing begins in M3.
+          Upload your PDF or Word (.docx) resume to verify clean text extraction before review.
         </p>
       </div>
       <OnboardingWorkspace initialResumes={resumes} initialSelectedDetail={activeDetail} />

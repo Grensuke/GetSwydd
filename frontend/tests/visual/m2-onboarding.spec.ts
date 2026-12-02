@@ -74,9 +74,10 @@ test.describe("M2 resume upload, extraction, reactivation & visual gate", () => 
       document.documentElement.classList.remove("dark");
     });
 
-    // 3. Encrypted PDF fails cleanly with RESUME_ENCRYPTED
+    // 3. Encrypted PDF fails cleanly with friendly error copy and Reference: RESUME_ENCRYPTED
     await page.locator("#resume-file-input").setInputFiles(resolve(FIXTURES_DIR, "encrypted-resume.pdf"));
-    await expect(page.getByText("RESUME_ENCRYPTED", { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("This PDF is password-protected")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("Reference: RESUME_ENCRYPTED")).toBeVisible({ timeout: 15000 });
 
     // 4. Upload valid DOCX -> becomes active v3
     await page.locator("#resume-file-input").setInputFiles(resolve(FIXTURES_DIR, "sample-resume.docx"));

@@ -141,6 +141,19 @@ async def test_scanned_pdf_and_multimodal_hook() -> None:
             multimodal_extractor=DisabledMultimodalExtractor(),
         )
     assert err.value.error_code == "RESUME_SCANNED_NEEDS_OCR"
+    assert "M3" not in err.value.message
+
+    from io import BytesIO
+
+    from docx import Document
+
+    short_doc = Document()
+    short_doc.add_paragraph("Hi")
+    short_buf = BytesIO()
+    short_doc.save(short_buf)
+    with pytest.raises(ResumeExtractionError) as docx_err:
+        await extract_resume_text(short_buf.getvalue(), kind="docx", settings=settings)
+    assert docx_err.value.error_code == "RESUME_TOO_LITTLE_TEXT"
 
     class _FakeMultimodal:
         async def extract_pdf(self, pdf_bytes: bytes) -> str | None:

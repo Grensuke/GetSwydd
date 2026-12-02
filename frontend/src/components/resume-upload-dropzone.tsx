@@ -84,8 +84,8 @@ export function ResumeUploadDropzone({
           {uploading ? "Uploading your resume..." : "Drop your PDF or DOCX resume here"}
         </h2>
         <p className="mt-1 max-w-md text-[14px] text-text-muted">
-          Text-selectable PDF or Word (.docx), up to 5 MB and 10 pages. Original files stay private
-          and never leave your workspace.
+          Text-selectable PDF or Word (.docx), up to 5 MB and 10 pages. Stored privately and
+          processed under your consent terms; national ID numbers are masked in extracted text.
         </p>
 
         <input

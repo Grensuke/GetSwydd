@@ -13,7 +13,7 @@ export default function NotificationsPage() {
         </p>
       </div>
       <EmptyState
-        title="Alerts launch in M8"
+        title="No notifications yet"
         description="Once verified and matched, you will receive high-fit email digests and in-app notifications here."
         action={
           <Button asChild variant="outline" className="min-h-[44px]">

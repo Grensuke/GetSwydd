@@ -256,8 +256,8 @@ export default function LandingPage() {
                 <Lock className="mb-3 h-5 w-5 text-accent" strokeWidth={1.75} />
                 <h3 className="text-[16px] font-semibold">Clear retention &amp; control</h3>
                 <p className="mt-1.5 text-[14px] text-text-muted">
-                  Unconfirmed resumes expire in 30 days and old matches in 90 days. Self-serve JSON
-                  export and deletion ship in M9.
+                  Unconfirmed resumes are planned to expire in 30 days and old matches in 90 days.
+                  Self-serve JSON export and deletion controls are coming soon.
                 </p>
               </div>
             </div>

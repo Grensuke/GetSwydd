@@ -334,7 +334,7 @@ async def extract_resume_text(
                 raise ResumeExtractionError(
                     "RESUME_SCANNED_NEEDS_OCR",
                     "This PDF looks like a scanned image or has too little readable text. "
-                    "Please upload a text-selectable PDF or DOCX (OCR support arrives in M3).",
+                    "Please export a text-selectable PDF or upload a Word (.docx) resume.",
                 )
     else:
         raw_text = await asyncio.to_thread(_extract_docx_sync, file_bytes)
@@ -345,8 +345,8 @@ async def extract_resume_text(
             min_alpha_ratio=settings.min_extracted_alpha_ratio,
         ):
             raise ResumeExtractionError(
-                "RESUME_SCANNED_NEEDS_OCR",
-                "This DOCX has too little readable text to extract.",
+                "RESUME_TOO_LITTLE_TEXT",
+                "This Word document has too little readable text to extract.",
             )
 
     masked = mask_sensitive_ids(raw_text)

@@ -24,6 +24,7 @@ import {
   type ResumeDetail,
   type ResumePublic,
 } from "@/lib/api-client";
+import { formatExtractionSource, formatResumeError } from "@/lib/resume-labels";
 
 const RETRYABLE_ERROR_CODES = new Set([
   "RESUME_INTERRUPTED",
@@ -340,7 +341,9 @@ export function OnboardingWorkspace({
               </div>
               <CardDescription>
                 {formatBytes(selected.size_bytes)}
-                {selected.extraction_method ? ` · Extracted via ${selected.extraction_method}` : ""}
+                {formatExtractionSource(selected.extraction_method)
+                  ? ` · ${formatExtractionSource(selected.extraction_method)}`
+                  : ""}
                 {selected.extracted_char_count != null
                   ? ` · ${selected.extracted_char_count.toLocaleString("en-IN")} characters`
                   : ""}
@@ -428,34 +431,40 @@ export function OnboardingWorkspace({
               )
             ) : null}
 
-            {selected.status === "failed" ? (
-              <div
-                role="alert"
-                className="flex flex-col gap-3 rounded-[10px] border border-danger/30 bg-danger-soft px-4 py-3 text-[14px] text-danger-text"
-              >
-                <div className="flex items-start gap-2.5">
-                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <div className="space-y-1">
-                    <p className="font-semibold">{selected.error_code ?? "RESUME_EXTRACT_ERROR"}</p>
-                    <p>{selected.error_message ?? "We could not extract text from this file."}</p>
+            {selected.status === "failed" ? (() => {
+              const friendly = formatResumeError(selected.error_code, selected.error_message);
+              return (
+                <div
+                  role="alert"
+                  className="flex flex-col gap-3 rounded-[10px] border border-danger/30 bg-danger-soft px-4 py-3 text-[14px] text-danger-text"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <div className="space-y-1">
+                      <p className="font-semibold">{friendly.title}</p>
+                      <p>{friendly.guidance}</p>
+                      {selected.error_code ? (
+                        <p className="text-[12px] text-text-muted">Reference: {selected.error_code}</p>
+                      ) : null}
+                    </div>
                   </div>
+                  {selected.error_code && RETRYABLE_ERROR_CODES.has(selected.error_code) ? (
+                    <div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="min-h-[44px] bg-surface text-text"
+                        disabled={busyId === selected.id}
+                        onClick={() => handleReparse(selected.id)}
+                      >
+                        Retry extraction
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
-                {selected.error_code && RETRYABLE_ERROR_CODES.has(selected.error_code) ? (
-                  <div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="min-h-[44px] bg-surface text-text"
-                      disabled={busyId === selected.id}
-                      onClick={() => handleReparse(selected.id)}
-                    >
-                      Retry extraction
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+              );
+            })() : null}
 
             {selected.status === "parsed" && selected.extracted_text ? (
               <div className="space-y-2">
@@ -464,7 +473,7 @@ export function OnboardingWorkspace({
                     <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                     Plain text extracted (Aadhaar, PAN, and Passport numbers masked)
                   </span>
-                  <span>Structured profile review arrives in M3/M4</span>
+                  <span>Review your extracted text carefully — structured profile editing is coming soon</span>
                 </div>
                 <pre
                   tabIndex={0}
@@ -480,7 +489,7 @@ export function OnboardingWorkspace({
       ) : (
         <EmptyState
           title="No resume uploaded yet"
-          description="Upload a text-selectable PDF or DOCX resume above to preview the extracted text we will pass to AI matching in M3."
+          description="Upload a text-selectable PDF or Word (.docx) resume above to preview the extracted text."
         />
       )}
 

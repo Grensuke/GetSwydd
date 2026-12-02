@@ -154,9 +154,9 @@ function SignupFormInner() {
                     job-matching prompts. GetSwydd never stores government IDs, date of birth,
                     gender, religion, or photos. Unconfirmed resumes are kept for up to 30 days,
                     inactive matches and notifications for up to 90 days, and confirmed profiles
-                    until deleted. Note: this pre-M9 build is for owner/development testing only
-                    (no external users); self-serve JSON export and account deletion will be added
-                    in M9 (until then, contact the operator for deletion).{" "}
+                    until deleted. Note: this preview build is for owner/development testing only
+                    (no external users); self-serve JSON export and account deletion controls are
+                    coming soon (until then, contact the operator for deletion).{" "}
                     <Link href="/privacy" className="font-medium text-accent hover:underline">
                       Read privacy notice
                     </Link>

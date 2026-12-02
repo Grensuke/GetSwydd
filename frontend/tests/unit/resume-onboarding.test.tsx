@@ -104,7 +104,7 @@ describe("OnboardingWorkspace states", () => {
     expect(screen.queryByRole("button", { name: /Reactivate/i })).not.toBeInTheDocument();
   });
 
-  it("renders failure error_code and retry button for interrupted extractions", () => {
+  it("renders friendly failure title, reference code, and retry button for interrupted extractions", () => {
     const failedResume = {
       id: "res-fail",
       original_filename: "cv.pdf",
@@ -122,8 +122,30 @@ describe("OnboardingWorkspace states", () => {
     };
 
     render(<OnboardingWorkspace initialResumes={[failedResume]} initialSelectedDetail={failedResume} />);
-    expect(screen.getByText("RESUME_INTERRUPTED")).toBeInTheDocument();
+    expect(screen.getByText("Processing was interrupted")).toBeInTheDocument();
+    expect(screen.getByText("Reference: RESUME_INTERRUPTED")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Retry extraction/i })).toBeInTheDocument();
+  });
+
+  it("displays friendly extraction source labels instead of raw method codes", () => {
+    const parsedPdf = {
+      id: "res-pdf",
+      original_filename: "cv.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 2048,
+      extraction_method: "pdfplumber" as const,
+      status: "parsed" as const,
+      error_code: null,
+      error_message: null,
+      version_number: 1,
+      is_active: true,
+      uploaded_at: "2026-12-02T00:00:00Z",
+      updated_at: "2026-12-02T00:00:00Z",
+      extracted_char_count: 1500,
+      extracted_text: "Aarav Sharma\nBackend engineer",
+    };
+    render(<OnboardingWorkspace initialResumes={[parsedPdf]} initialSelectedDetail={parsedPdf} />);
+    expect(screen.getByText(/Read from your PDF/)).toBeInTheDocument();
   });
 
   it("disables Re-parse and Delete while status is uploaded or parsing", () => {

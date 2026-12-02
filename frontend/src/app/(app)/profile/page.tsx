@@ -14,7 +14,7 @@ export default function ProfilePage() {
       </div>
       <EmptyState
         title="No confirmed profile yet"
-        description="Resume upload and structured profile review ship in M2. Upload your PDF or DOCX resume to review every extracted field before matching."
+        description="Upload your PDF or Word (.docx) resume first. Structured skill, education, and target-role editing will appear here once enabled."
         action={
           <Button asChild className="min-h-[44px]">
             <Link href="/onboarding">Go to onboarding</Link>

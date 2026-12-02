@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatExtractionSource } from "@/lib/resume-labels";
 import { getServerResumesState, getServerSession } from "@/lib/server-auth";
 
 export default async function DashboardPage() {
@@ -22,8 +23,8 @@ export default async function DashboardPage() {
           </h1>
           <p className="mt-1 text-[16px] text-text-muted">
             {activeResume
-              ? "Your active resume is uploaded and text-extracted. Structured AI parsing arrives in M3."
-              : "Your GetSwydd account is active. Upload your PDF or DOCX resume to verify text extraction."}
+              ? "Your active resume is uploaded and its text has been extracted cleanly."
+              : "Your GetSwydd account is active. Upload your PDF or Word (.docx) resume to verify text extraction."}
           </p>
         </div>
         <Button asChild className="min-h-[44px] shrink-0">
@@ -47,8 +48,8 @@ export default async function DashboardPage() {
             </CardTitle>
             <CardDescription>
               {activeResume
-                ? `${activeResume.original_filename} (v${activeResume.version_number}) · Extracted via ${activeResume.extraction_method ?? "parser"}`
-                : "Upload a PDF or DOCX resume to inspect extracted text before M3 structured skill parsing."}
+                ? `${activeResume.original_filename} (v${activeResume.version_number}) · ${formatExtractionSource(activeResume.extraction_method) ?? "Text extracted"}`
+                : "Upload a PDF or Word (.docx) resume to inspect your extracted text."}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -88,7 +89,7 @@ export default async function DashboardPage() {
 
       <EmptyState
         title="No matched roles yet"
-        description="Structured skill extraction ships in M3 and verified job feeds ingest in M4–M5. Ranked matches with deadlines and clear reasons will appear here."
+        description="Once profile parsing and job feeds are enabled for your workspace, ranked matches with deadlines and clear reasons will appear here."
         action={
           <Button asChild variant="outline" className="min-h-[44px]">
             <Link href="/onboarding">{activeResume ? "Preview extracted text" : "Upload your resume"}</Link>
