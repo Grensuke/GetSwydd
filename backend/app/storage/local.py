@@ -1,6 +1,8 @@
 """Local filesystem StorageBackend confined strictly under STORAGE_PATH."""
 
 import asyncio
+import os
+import tempfile
 from pathlib import Path
 
 
@@ -23,7 +25,22 @@ class LocalDiskStorage:
 
         def _write() -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+            fd, tmp_path_str = tempfile.mkstemp(
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                dir=str(target.parent),
+            )
+            tmp_path = Path(tmp_path_str)
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(data)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(tmp_path, target)
+            except BaseException:
+                if tmp_path.exists():
+                    tmp_path.unlink()
+                raise
 
         await asyncio.to_thread(_write)
 

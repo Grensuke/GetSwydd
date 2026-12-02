@@ -238,3 +238,19 @@ async def test_production_startup_warns_when_trusted_proxy_ips_empty(
     finally:
         get_settings.cache_clear()
         SecretStr("ok")
+
+
+async def test_local_disk_storage_writes_atomically_and_cleans_temp_files(tmp_path: object) -> None:
+    """LocalDiskStorage.save persists payloads via temp-file replace without leftover temps."""
+    from pathlib import Path
+
+    from app.storage.local import LocalDiskStorage
+
+    assert isinstance(tmp_path, Path)
+    storage = LocalDiskStorage(tmp_path)
+    await storage.save("resumes/sample.pdf", b"first-payload")
+    assert await storage.open("resumes/sample.pdf") == b"first-payload"
+
+    await storage.save("resumes/sample.pdf", b"second-payload")
+    assert await storage.open("resumes/sample.pdf") == b"second-payload"
+    assert [p.name for p in (tmp_path / "resumes").iterdir()] == ["sample.pdf"]
