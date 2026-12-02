@@ -9,6 +9,7 @@ export const getServerSession = cache(async (): Promise<{
   user: UserPublic | null;
   hasSession: boolean;
   needsRefresh: boolean;
+  temporaryError: boolean;
 }> => {
   const cookieStore = await cookies();
   const cookieHeader = cookieStore
@@ -18,7 +19,7 @@ export const getServerSession = cache(async (): Promise<{
   const hasSession = cookieStore.get("has_session")?.value === "1";
 
   if (!cookieHeader) {
-    return { user: null, hasSession, needsRefresh: hasSession };
+    return { user: null, hasSession, needsRefresh: hasSession, temporaryError: false };
   }
 
   try {
@@ -29,14 +30,13 @@ export const getServerSession = cache(async (): Promise<{
     });
     if (response.ok) {
       const user = (await response.json()) as UserPublic;
-      return { user, hasSession, needsRefresh: false };
+      return { user, hasSession, needsRefresh: false, temporaryError: false };
     }
-    if (response.status === 401 && hasSession) {
-      return { user: null, hasSession, needsRefresh: true };
+    if (response.status === 401 || response.status === 403) {
+      return { user: null, hasSession, needsRefresh: hasSession, temporaryError: false };
     }
+    return { user: null, hasSession, needsRefresh: false, temporaryError: true };
   } catch {
-    // Fall through cleanly when backend is temporarily unreachable.
+    return { user: null, hasSession, needsRefresh: false, temporaryError: true };
   }
-
-  return { user: null, hasSession, needsRefresh: hasSession };
 });

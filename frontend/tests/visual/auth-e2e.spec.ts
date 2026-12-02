@@ -133,6 +133,38 @@ test.describe("M1 end-to-end auth, silent refresh, open-redirect & dashboard gat
     await page.waitForURL("**/dashboard");
     expect(new URL(page.url()).origin).toMatch(/127\.0\.0\.1|localhost/);
 
+    // 8. Signed-in user can still visit /reset-password and /forgot-password
+    await page.goto("/reset-password?token=sample-token", { waitUntil: "load" });
+    await expect(page).toHaveURL(/\/reset-password/);
+    await expect(page.getByRole("heading", { name: /Choose a new password/i })).toBeVisible();
+
+    await page.goto("/forgot-password", { waitUntil: "load" });
+    await expect(page).toHaveURL(/\/forgot-password/);
+    await expect(page.getByRole("heading", { name: /Reset your password/i })).toBeVisible();
+
+    // 9. Privacy and Terms carry the Draft - not legal advice notice
+    await page.goto("/privacy", { waitUntil: "load" });
+    await expect(page.getByText(/Draft — not legal advice/i)).toBeVisible();
+    await page.goto("/terms", { waitUntil: "load" });
+    await expect(page.getByText(/Draft — not legal advice/i)).toBeVisible();
+
+    // 10. Spoofed X-Forwarded-For through Next.js proxy does not bypass IP rate limit
+    const statuses: number[] = [];
+    for (let i = 1; i <= 16; i += 1) {
+      const res = await page.request.post("http://localhost:3000/api/v1/auth/login", {
+        headers: {
+          "X-Requested-With": "GetSwydd",
+          "X-Forwarded-For": `198.51.100.${i}`,
+        },
+        data: {
+          email: "ratelimit-probe@example.edu",
+          password: "WrongPassword123!",
+        },
+      });
+      statuses.push(res.status());
+    }
+    expect(statuses).toContain(429);
+
     expect(errors).toEqual([]);
   });
 });

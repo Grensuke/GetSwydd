@@ -21,7 +21,14 @@ export default function TermsPage() {
       <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
         <h1 className="text-[36px] font-semibold tracking-[-0.03em]">Terms of Use</h1>
         <p className="mt-2 text-[14px] text-text-muted">Phase 1 Pre-Release</p>
-        <Card className="mt-8">
+        <div
+          role="note"
+          className="mt-4 rounded-[10px] border border-border bg-warning-soft px-4 py-3 text-[14px] text-warning-text"
+        >
+          <strong>Draft &mdash; not legal advice.</strong> These terms are a pre-release placeholder for
+          owner/development testing only and will be reviewed before public launch.
+        </div>
+        <Card className="mt-6">
           <CardContent className="flex flex-col gap-4 text-[14px] leading-relaxed text-text-muted">
             <p>
               GetSwydd helps students organize resumes and discover publicly listed internships and

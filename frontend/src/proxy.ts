@@ -4,10 +4,21 @@ import { isJwtUnexpired } from "@/lib/jwt";
 import { sanitizeNextPath } from "@/lib/redirect";
 
 const APP_PREFIXES = ["/dashboard", "/saved", "/notifications", "/profile", "/settings", "/onboarding"];
-const AUTH_PATHS = new Set(["/login", "/signup", "/forgot-password", "/reset-password"]);
+const AUTH_PATHS = new Set(["/login", "/signup"]);
 
 export function proxy(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
+
+  if (pathname.startsWith("/api/v1/")) {
+    // Strip client-supplied X-Forwarded-For unless an upstream reverse proxy is explicitly trusted.
+    if (process.env.TRUST_UPSTREAM_PROXY !== "true") {
+      const requestHeaders = new Headers(request.headers);
+      requestHeaders.delete("x-forwarded-for");
+      return NextResponse.next({ request: { headers: requestHeaders } });
+    }
+    return NextResponse.next();
+  }
+
   const accessToken = request.cookies.get("access_token")?.value;
   const hasSession = request.cookies.get("has_session")?.value === "1";
   const accessValid = isJwtUnexpired(accessToken);
@@ -46,6 +57,7 @@ export function proxy(request: NextRequest): NextResponse {
 
 export const config = {
   matcher: [
+    "/api/v1/:path*",
     "/dashboard/:path*",
     "/saved/:path*",
     "/notifications/:path*",
@@ -54,7 +66,5 @@ export const config = {
     "/onboarding/:path*",
     "/login",
     "/signup",
-    "/forgot-password",
-    "/reset-password",
   ],
 };

@@ -1,10 +1,14 @@
 import { redirect } from "next/navigation";
 
+import { SessionUnavailable } from "@/components/session-unavailable";
 import { SettingsForm } from "@/components/settings-form";
 import { getServerSession } from "@/lib/server-auth";
 
 export default async function SettingsPage() {
-  const { user, needsRefresh } = await getServerSession();
+  const { user, needsRefresh, temporaryError } = await getServerSession();
+  if (temporaryError) {
+    return <SessionUnavailable retryHref="/settings" />;
+  }
   if (!user) {
     if (needsRefresh) {
       redirect("/api/v1/auth/session?next=%2Fsettings");

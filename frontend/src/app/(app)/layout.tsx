@@ -2,10 +2,15 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { SessionUnavailable } from "@/components/session-unavailable";
 import { getServerSession } from "@/lib/server-auth";
 
 export default async function AppGroupLayout({ children }: { children: ReactNode }) {
-  const { user, needsRefresh } = await getServerSession();
+  const { user, needsRefresh, temporaryError } = await getServerSession();
+
+  if (temporaryError) {
+    return <SessionUnavailable retryHref="/dashboard" />;
+  }
 
   if (!user) {
     if (needsRefresh) {

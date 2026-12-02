@@ -21,7 +21,14 @@ export default function PrivacyPage() {
       <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
         <h1 className="text-[36px] font-semibold tracking-[-0.03em]">Privacy &amp; Data Notice</h1>
         <p className="mt-2 text-[14px] text-text-muted">Consent Version: 2026-12-01-v2</p>
-        <Card className="mt-8">
+        <div
+          role="note"
+          className="mt-4 rounded-[10px] border border-border bg-warning-soft px-4 py-3 text-[14px] text-warning-text"
+        >
+          <strong>Draft &mdash; not legal advice.</strong> This notice describes pre-release data
+          handling for owner/development testing only; no claims of formal legal compliance are made.
+        </div>
+        <Card className="mt-6">
           <CardContent className="flex flex-col gap-5 text-[14px] leading-relaxed text-text-muted">
             <section>
               <h2 className="text-[18px] font-semibold text-text">1. What we extract and why</h2>
