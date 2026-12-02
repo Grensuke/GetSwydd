@@ -8,25 +8,28 @@
 
 ## 1. What Was Built
 
-- **Documentation, ADRs & CI (`docs/`, `.github/workflows/ci.yml`, `.env.example`):**
-  - Updated `docs/decisions.md` with `ADR-012` (email-enumeration vs UX on signup 409 + uniform login error), `ADR-013` (`pyjwt`, `slowapi`, `aiosmtplib`, `tzdata`), and `ADR-014` (`@radix-ui/react-checkbox` + silent session refresh route).
+- **Documentation, ADRs & CI (`docs/`, `.github/workflows/ci.yml`, `.env.example`, `README.md`):**
+  - Updated `docs/decisions.md` with `ADR-012` (login timing uniformity vs signup `409`), `ADR-013` (`pyjwt`, `slowapi`, `aiosmtplib`, `tzdata`, and `@radix-ui/react-checkbox`), and `ADR-014` (path-scoped `refresh_token` `/api/v1/auth` + `/api/v1/auth/session` silent refresh).
   - Updated `docs/privacy.md` (retention periods: `30` days unconfirmed resumes, `90` days old matches/notifications; `consent_version = "2026-12-01-v2"`; pre-M9 owner/dev testing note).
   - Updated `docs/research.md` (`pyjwt==2.15.1`, `tzdata`), `docs/PROJECT_BRIEF.md` (dropped `users.deleted_at` per ADR-007 hard delete), and created `docs/data-model.md`.
-  - Added `pgvector/pgvector:pg16` service (`getswydd_test` database) + Alembic upgrade step to `.github/workflows/ci.yml`.
+  - Added `pgvector/pgvector:pg16` service (`getswydd_test` DB) + Alembic upgrade step to `.github/workflows/ci.yml`.
+  - Added `infra/postgres/init-test-db.sql` mounted in `docker-compose.yml` to provision `getswydd_test` on fresh Compose volumes, plus `README.md` documentation on test DB isolation and production reverse-proxy `TRUSTED_PROXY_IPS` configuration.
 - **Backend Auth, Consent & Hardening (`backend/`):**
   - `pyproject.toml` + `uv.lock`: added `aiosmtplib`, `pwdlib[argon2]`, `pyjwt`, `slowapi`, and `tzdata`.
-  - `app/core/config.py`: production startup guard refusing boot when `APP_ENV=production` and `JWT_SECRET` is default/`<32` chars or `COOKIE_SECURE=false`; M1 auth, grace window (`REFRESH_GRACE_SECONDS=15`), lockout, and `TRUSTED_PROXY_IPS` settings.
-  - `app/core/security.py`: Argon2id hashing + constant-time dummy verification (`verify_dummy_password`), HS256 JWT access tokens, SHA-256 hashed opaque tokens, `httpOnly` + `SameSite=Lax` cookies with `refresh_token` scoped to `Path=/api/v1/auth`, and `X-Requested-With: GetSwydd` + `Origin` CSRF validation (`require_csrf`).
-  - `app/core/rate_limit.py`: `get_client_ip()` trusting `X-Forwarded-For` only from `TRUSTED_PROXY_IPS` and selecting the rightmost non-trusted hop (resisting left-side header spoofing behind Next.js `rewrites()` + upstream reverse proxies), plus SlowAPI JSON `429` handler.
-  - `app/db/models/user.py`, `alembic/versions/0002_auth_tables.py`, `app/db/repositories/user_repo.py`: `users` (no `deleted_at`), `auth_tokens` (`refresh`, `verify_email`, `password_reset` with `family_id` & `used_at`), and `audit_events`.
-  - `app/services/email_service.py` & `app/services/auth_service.py`: Mailpit/SMTP background email dispatch (never fails signup on SMTP error), 15s concurrent multi-tab refresh grace window + full `family_id` revocation outside the window, login lockout after 5 failures, and `EmailResendLimiter` tracking initial signup verification sends + resend cooldown (`60s` / `3` per `15m`).
+  - `app/core/config.py`: production startup guard refusing boot when `APP_ENV=production` and `JWT_SECRET` is default/`<32` chars or `COOKIE_SECURE=false`; `TRUSTED_PROXY_IPS` defaults to `""` (empty).
+  - `app/core/security.py`: Argon2id hashing + dummy verification (`verify_dummy_password`), HS256 JWT access tokens, SHA-256 hashed opaque tokens, `httpOnly` + `SameSite=Lax` cookies with `refresh_token` scoped to `Path=/api/v1/auth`, and `X-Requested-With: GetSwydd` + `Origin` CSRF validation (`require_csrf`).
+  - `app/core/rate_limit.py`: `get_client_ip()` ignores `X-Forwarded-For` unless `TRUSTED_PROXY_IPS` is explicitly configured and selects the rightmost non-trusted hop; SlowAPI JSON `429` handler.
+  - `app/db/models/user.py`, `alembic/versions/0002_auth_tables.py`, `app/db/repositories/user_repo.py`, `app/db/session.py`: `users` (no `deleted_at`), `auth_tokens`, `audit_events`, and `validate_test_database_name()` enforcing `*_test` naming before `conftest.py` runs `drop_all()` / auto-creates missing test DBs.
+  - `app/services/email_service.py` & `app/services/auth_service.py`: Mailpit/SMTP background email dispatch, `15s` concurrent multi-tab refresh grace window + full `family_id` revocation outside the window, login lockout after `5` failures, and per-email cooldown/window limiting (`resend_email_limiter` on signup + `/auth/resend-verification`, and `forgot_password_limiter` on `/auth/forgot-password`).
   - `app/api/auth.py` & `app/api/me.py`: `/api/v1/auth/{signup,login,refresh,logout,verify-email,resend-verification,forgot-password,reset-password}` and `GET`/`PATCH /api/v1/me`.
 - **Frontend Public, Auth, Silent Refresh & App Shell (`frontend/`):**
-  - Generated `src/types/api.d.ts` via `openapi-typescript`; built `src/lib/api-client.ts` (CSRF header injection + single-flight client 401 refresh), `src/lib/redirect.ts` (`sanitizeNextPath` open-redirect validator), `src/lib/jwt.ts`, and `src/lib/server-auth.ts`.
-  - `src/proxy.ts` + `src/app/api/v1/auth/session/route.ts`: Next.js 16 `proxy` route guard + dynamic Route Handler that performs silent `POST /api/v1/auth/refresh` on expired `access_token` when `has_session=1`, forwarding `Path=/api/v1/auth` cookies cleanly via `getSetCookie()`.
-  - `src/app/(marketing)/`: landing page with fictional Indian company previews (`KaveriPay`, `NimblyAPI`), `/privacy`, and `/terms`.
+  - Generated `src/types/api.d.ts` via `openapi-typescript`; built `src/lib/api-client.ts`, `src/lib/redirect.ts` (`sanitizeNextPath`), `src/lib/jwt.ts`, and `src/lib/server-auth.ts` (`getServerSession` distinguishes `401/403` from backend `5xx`/network errors via `temporaryError`).
+  - `src/proxy.ts` + `src/app/api/v1/auth/session/route.ts`:
+    - `proxy.ts` strips incoming `x-forwarded-for` on `/api/v1/*` unless `TRUST_UPSTREAM_PROXY=true`, guards `(app)` routes, redirects signed-in users from `/login` and `/signup` only, and allows signed-in users to open `/forgot-password` and `/reset-password`.
+    - `GET /api/v1/auth/session` clears cookies + redirects to `/login` **only** on `401/403`; on `5xx` or network errors it keeps cookies intact and returns a `503` retryable HTML page.
+  - `src/app/(marketing)/`: landing page with fictional companies (`KaveriPay`, `NimblyAPI`), `/privacy`, and `/terms` (both showing `"Draft — not legal advice."`).
   - `src/app/(auth)/`: `/signup` (checkbox gating + consent notice v`2026-12-01-v2`), `/login`, `/verify` (strict-mode deduplicated one-time token verification), `/forgot-password`, and `/reset-password`.
-  - `src/components/app-shell.tsx`, `src/app/(app)/layout.tsx`, `src/components/settings-form.tsx`, and `(app)` routes (`/dashboard`, `/saved`, `/notifications`, `/profile`, `/onboarding`, `/settings`): `240px` desktop sidebar, `>= 44px` mobile bottom tab bar, persistent unverified-email banner, and working `PATCH /api/v1/me` settings form.
+  - `src/components/app-shell.tsx`, `src/components/session-unavailable.tsx`, `src/app/(app)/layout.tsx`, `src/components/settings-form.tsx`, and `(app)` routes (`/dashboard`, `/saved`, `/notifications`, `/profile`, `/onboarding`, `/settings`).
 
 ---
 
@@ -34,69 +37,34 @@
 
 | Check | Command | Result |
 |---|---|---|
-| Backing Services & Migration | `docker compose up -d --wait && .\.venv\Scripts\python.exe -m alembic upgrade head` | **Passed** (`postgres` `pgvector/pgvector:pg16` + `mailpit` healthy; `0002_auth_tables` applied; `getswydd_test` DB provisioned) |
+| Backing Services & Migration | `docker compose up -d --wait && .\.venv\Scripts\python.exe -m alembic upgrade head` | **Passed** (`postgres` `pgvector/pgvector:pg16` + `mailpit` healthy; `0002_auth_tables` applied; `conftest.py` enforces `*_test` guard and auto-creates missing `*_test` DBs) |
 | Backend Lint & Types | `cd backend && .\.venv\Scripts\python.exe -m ruff check app tests && .\.venv\Scripts\python.exe -m mypy app tests` | **Passed** (`All checks passed!`; `0` mypy issues across `34` source files) |
-| Backend Unit + Postgres Integration | `cd backend && .\.venv\Scripts\python.exe -m pytest -v` | **Passed** (`17 passed` in `3.47s`: `8` unit tests + `4` health tests + `5` end-to-end Postgres auth tests including grace window, replay revocation, lockout, CSRF, verification cooldown) |
-| Frontend Lint & Types | `cd frontend && npm run lint && npm run typecheck` | **Passed** (`eslint` clean; `next typegen && tsc --noEmit` clean after all final edits) |
-| Frontend Unit Tests | `cd frontend && npm test` | **Passed** (`2` files, `8` tests passed in `13.91s`: `auth-and-redirect.test.tsx` `5/5`, `styleguide-components.test.tsx` `3/3`) |
+| Backend Unit + Postgres Integration | `cd backend && .\.venv\Scripts\python.exe -m pytest -v` | **Passed** (`18 passed` in `3.54s`: unit tests including `_test` DB guard and `TRUSTED_PROXY_IPS` default-empty/rightmost-hop checks, `4` health tests, and `5` Postgres auth tests including `forgot-password` per-email cooldown `429`) |
+| Frontend Lint & Types | `cd frontend && npm run lint && npm run typecheck` | **Passed** (`eslint` clean; `next typegen && tsc --noEmit` clean) |
+| Frontend Unit Tests | `cd frontend && npm test` | **Passed** (`3` files, `14` tests passed in `3.17s`: `session-and-proxy.test.tsx` `6/6` covering `401/403` vs `503`/network session route handling, `getServerSession` temporary-error no-loop behavior, signed-in `/reset-password` + `/forgot-password` passthrough, and `x-forwarded-for` stripping; `auth-and-redirect.test.tsx` `5/5`; `styleguide-components.test.tsx` `3/3`) |
 | Frontend Production Build | `cd frontend && npm run build` | **Passed** (`Next.js 16.4.6 Turbopack`: `19/19` static/dynamic routes + `Proxy` built cleanly) |
-| Live Proxy + E2E + Visual + Axe Gate | `cd frontend && npx playwright test --workers=2` (vs live `uvicorn` `:8000` + `next dev` `:3000` + Postgres + Mailpit) | **Passed** (`25 passed` in `45.7s`: full signup -> unverified banner -> `/dashboard` 375/768/1280px light/dark -> silent refresh -> `/settings` `PATCH /api/v1/me` -> Mailpit token verify -> logout -> `?next=//evil.com` open-redirect defense, plus `/`, `/signup`, `/login`, `/styleguide` across all 6 viewport/theme pairs, `0` Axe WCAG 2.2 AA violations, `0` overflow, `0` console errors) |
-| Next.js `rewrites()` Proxy `X-Forwarded-For` Check | Inspected `next/dist/server/lib/router-utils/proxy-request.js` + verified `/api/v1/ready` via `:3000` | Verified Next.js `httpxy` sets `x-forwarded-host` and does **not** set `xfwd: true` or overwrite `X-Forwarded-For`; hardened `get_client_ip` to pick the **rightmost** untrusted IP in `X-Forwarded-For` so left-side client spoofing behind an upstream reverse proxy cannot bypass rate limits. |
+| Live Proxy + E2E + Visual + Axe Gate | `cd frontend && npx playwright test --workers=2` (vs live `uvicorn` `:8000` + `next dev` `:3000` + Postgres + Mailpit) | **Passed** (`25 passed` in `39.8s`: signup, unverified banner, `375/768/1280 px` light/dark `/dashboard`, silent refresh, `/settings` `PATCH`, Mailpit verify, logout, `?next=//evil.com` open-redirect check, signed-in `/reset-password` & `/forgot-password`, `"Draft — not legal advice"` on `/privacy` & `/terms`, `16` spoofed `X-Forwarded-For` attempts hitting `429`, plus `/`, `/signup`, `/login`, `/styleguide` across all `6` viewport/theme pairs with `0` Axe violations, `0` overflow, `0` console errors) |
 
-### Actual Command Outputs
-
-#### Backend (`ruff`, `mypy`, `pytest -v`)
-```text
-All checks passed!
-Success: no issues found in 34 source files
-17 passed, 4 warnings in 3.47s
-```
-
-#### Frontend (`lint`, `typecheck`, `vitest`, `next build`)
-```text
-Test Files  2 passed (2)
-     Tests  8 passed (8)
-✓ Compiled successfully in 5.6s
-Route (app): /, /_not-found, /api/v1/auth/session, /dashboard, /forgot-password,
-  /icon.svg, /login, /notifications, /onboarding, /privacy, /profile, /reset-password,
-  /saved, /settings, /signup, /styleguide, /terms, /verify + Proxy (Middleware)
-```
-
-#### Playwright E2E, Visual & Accessibility Gate (`npx playwright test --workers=2`)
-```text
-25 passed (45.7s)
-- auth-e2e.spec.ts: signup, unverified banner, 6x /dashboard screenshots + Axe,
-  silent refresh (/api/v1/auth/session), /settings PATCH, Mailpit token verify,
-  logout, ?next=//evil.com open-redirect check
-- m1-visual.spec.ts: /, /signup, /login x (375, 768, 1280 px) x (light, dark)
-- styleguide.spec.ts: /styleguide x (375, 768, 1280 px) x (light, dark)
-```
+### Production Proxy Deployment Note (`TRUSTED_PROXY_IPS`)
+- In local dev and unproxied deployments (`TRUST_UPSTREAM_PROXY` unset, `TRUSTED_PROXY_IPS=""`), `frontend/src/proxy.ts` strips client-supplied `x-forwarded-for` headers on `/api/v1/*` and FastAPI ignores `X-Forwarded-For` so spoofing cannot bypass rate limits.
+- In production behind a reverse proxy (Nginx, Caddy, cloud ALB), configure that edge proxy to **overwrite** incoming `X-Forwarded-For` with `$remote_addr`, set `TRUST_UPSTREAM_PROXY=true` on Next.js, and set `TRUSTED_PROXY_IPS` on FastAPI to the exact IP(s) of that upstream proxy (plus `127.0.0.1,::1` only if Next.js proxies traffic behind that trusted edge).
 
 ---
 
-## 3. Visual QA Findings Fixed During M1
+## 3. Decisions Made & Known Gaps
 
-1. **Unverified banner subtitle contrast (WCAG AA):** Axe flagged `opacity-90` on `--warning-text` over `--warning-soft` (`4.06:1`). Removed `opacity-90` in `frontend/src/components/app-shell.tsx` so contrast meets `>= 4.5:1`.
-2. **React Strict Mode one-time verify deduplication:** Double-invoked `useEffect` in `next dev` sent two `POST /api/v1/auth/verify-email` calls for a single token. Added a module-level token promise cache in `frontend/src/app/(auth)/verify/page.tsx` so both mounts share the single request.
-3. **Tablet (`768 px`) & Mobile (`375 px`) visual inspection:** Verified screenshots across light and dark modes (`landing-light-mobile-375.png`, `landing-dark-desktop-1280.png`, `signup-light-desktop-1280.png`, `dashboard-light-mobile-375.png`, `dashboard-light-tablet-768.png`, `dashboard-dark-desktop-1280.png`); zero horizontal overflow and readable layout hierarchy.
-
----
-
-## 4. Decisions Made & Issues / Notes
-
-- **Decisions recorded:** `ADR-012` (signup `409` vs login uniform `401` + timing parity), `ADR-013` (`pyjwt`, `slowapi`, `aiosmtplib`, `tzdata`), `ADR-014` (`@radix-ui/react-checkbox`, `/api/v1/auth/session` silent refresh route), and rightmost-untrusted-hop `X-Forwarded-For` parsing in `app/core/rate_limit.py`.
-- **Known issues / non-blocking notes:**
-  - `lighthouse` CLI is not installed globally/in `frontend/package.json` on this machine, so Lighthouse scores were not run in M1; Playwright + `@axe-core/playwright` (`0` violations) verified accessibility, layout overflow, and console cleanliness.
-  - `tests/integration/test_auth_flow.py` emits 4 `httpx` deprecation warnings (`cookies=` per-request arg); non-blocking, easy cleanup if touched later.
-  - Pre-M9 builds remain for owner/dev testing only; self-serve export (`GET /api/v1/me/export`) and hard delete (`DELETE /api/v1/me`) arrive in M9.
+- **Decisions recorded:** `ADR-012` (signup `409` vs login uniform `401`), `ADR-013` (`pyjwt`, `slowapi`, `aiosmtplib`, `tzdata`, `@radix-ui/react-checkbox`), `ADR-014` (path-scoped `refresh_token` + `/api/v1/auth/session`).
+- **Known gaps (tracked for M9):**
+  - **Lighthouse audit not run in M1:** `lighthouse` CLI is not installed in this environment, so mobile Performance/Accessibility/Best-Practices Lighthouse scores remain a known M1 gap and must be run across core screens during the **M9** polish & verification pass.
+  - **Pre-M9 status:** Self-serve export (`GET /api/v1/me/export`) and hard delete (`DELETE /api/v1/me`) arrive in M9; `/privacy` and `/terms` carry `"Draft — not legal advice."` notices.
 
 ---
 
-## 5. What M2 Depends On
+## 4. What M2 Depends On
 
 M2 (**Resume Upload, Parsing & Editable Profile**) depends on:
 - `users` (`id`, `email`, `timezone`) and `get_current_user` auth dependency from M1.
 - `(app)` protected workspace routes (`/onboarding`, `/profile`, `/dashboard`) and `AppShell` navigation.
 - Groq primary + `GEMINI_TIER=free` privacy gate (`friends' resumes` Groq-only rule per `docs/privacy.md`) configured in `app/core/config.py`.
 
-**Next step:** Awaiting Hero's review and explicit approval before tagging `m1-approved` and starting the M2 implementation plan.
+**Next step:** Awaiting Hero's explicit approval before tagging `m1-approved` and starting the M2 implementation plan.
