@@ -316,6 +316,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Current Profile
+         * @description Fetch the authenticated student's active or newest draft profile.
+         */
+        get: operations["get_current_profile_api_v1_profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/taxonomy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Skill Taxonomy
+         * @description List canonical skill taxonomy entries for UI autocomplete and normalization.
+         */
+        get: operations["list_skill_taxonomy_api_v1_skills_taxonomy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -335,6 +375,60 @@ export interface components {
             file: string;
         };
         /**
+         * ContactInfo
+         * @description Contact metadata extracted strictly during initial resume parsing.
+         */
+        ContactInfo: {
+            /** Full Name */
+            full_name?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Links */
+            links?: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * Education
+         * @description Education entry parsed from resume.
+         */
+        Education: {
+            /** Institution */
+            institution: string;
+            /** Degree */
+            degree?: string | null;
+            /** Field Of Study */
+            field_of_study?: string | null;
+            /** Start Year */
+            start_year?: number | null;
+            /** End Year */
+            end_year?: number | null;
+            /** Grade */
+            grade?: string | null;
+        };
+        /**
+         * Experience
+         * @description Work or internship experience entry parsed from resume.
+         */
+        Experience: {
+            /** Company */
+            company: string;
+            /** Role */
+            role: string;
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+            /** Summary */
+            summary?: string[];
+            /** Skills Used */
+            skills_used?: string[];
+        };
+        /**
          * ExtractedLink
          * @description Sanitized HTTP/HTTPS hyperlink paired with its label and contact classification.
          */
@@ -348,6 +442,28 @@ export interface components {
              * @default false
              */
             is_contact: boolean;
+        };
+        /**
+         * ExtractedSkill
+         * @description Skill entry backed by an exact <=200-char evidence snippet from resume text.
+         */
+        ExtractedSkill: {
+            /** Name */
+            name: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "language" | "framework" | "database" | "tool" | "cloud" | "concept" | "soft_skill" | "other";
+            /** Evidence */
+            evidence: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "explicit" | "inferred";
+            /** Confidence */
+            confidence: number;
         };
         /**
          * ForgotPasswordRequest
@@ -393,6 +509,99 @@ export interface components {
         MessageResponse: {
             /** Message */
             message: string;
+        };
+        /**
+         * ProfilePublic
+         * @description Structured candidate profile read response.
+         */
+        ProfilePublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Resume Id
+             * Format: uuid
+             */
+            resume_id: string;
+            /** Version Number */
+            version_number: number;
+            /** Confirmed By User */
+            confirmed_by_user: boolean;
+            /** Confirmed At */
+            confirmed_at: string | null;
+            /** Is Active */
+            is_active: boolean;
+            /** Embedding Model */
+            embedding_model: string | null;
+            /** Embedding Dim */
+            embedding_dim: number | null;
+            /**
+             * Has Embedding
+             * @default false
+             */
+            has_embedding: boolean;
+            profile: components["schemas"]["ResumeProfile"];
+            /** Skills */
+            skills?: components["schemas"]["ProfileSkillPublic"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * ProfileSkillPublic
+         * @description Normalized skill returned by profile read endpoints.
+         */
+        ProfileSkillPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Skill Id */
+            skill_id: string | null;
+            /** Raw Name */
+            raw_name: string;
+            /** Normalized Name */
+            normalized_name: string | null;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "language" | "framework" | "database" | "tool" | "cloud" | "concept" | "soft_skill" | "other";
+            /** Evidence */
+            evidence: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "explicit" | "inferred";
+            /** Confidence */
+            confidence: number;
+            /** User Confirmed */
+            user_confirmed: boolean;
+        };
+        /**
+         * Project
+         * @description Academic, personal, or open-source project parsed from resume.
+         */
+        Project: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Tech */
+            tech?: string[];
+            /** Links */
+            links?: string[];
         };
         /**
          * ReadyResponse
@@ -473,6 +682,33 @@ export interface components {
             extracted_links?: components["schemas"]["ExtractedLink"][];
         };
         /**
+         * ResumeProfile
+         * @description Validated structured resume output (zero DPDP-forbidden personal attributes).
+         */
+        ResumeProfile: {
+            contact: components["schemas"]["ContactInfo"];
+            /** Summary */
+            summary?: string | null;
+            /** Education */
+            education?: components["schemas"]["Education"][];
+            /** Experience */
+            experience?: components["schemas"]["Experience"][];
+            /** Projects */
+            projects?: components["schemas"]["Project"][];
+            /** Skills */
+            skills?: components["schemas"]["ExtractedSkill"][];
+            /** Certifications */
+            certifications?: string[];
+            /** Achievements */
+            achievements?: string[];
+            /** Languages Spoken */
+            languages_spoken?: string[];
+            /** Inferred Seniority */
+            inferred_seniority?: ("student" | "fresher" | "junior" | "mid" | "senior") | null;
+            /** Target Roles Suggested */
+            target_roles_suggested?: string[];
+        };
+        /**
          * ResumePublic
          * @description Summary metadata for a stored resume version.
          */
@@ -537,6 +773,26 @@ export interface components {
             timezone: string;
             /** Consent Accepted */
             consent_accepted: boolean;
+        };
+        /**
+         * SkillTaxonomyItem
+         * @description Canonical skill entry exposed by GET /api/v1/skills/taxonomy.
+         */
+        SkillTaxonomyItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Canonical Name */
+            canonical_name: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "language" | "framework" | "database" | "tool" | "cloud" | "concept" | "soft_skill" | "other";
+            /** Aliases */
+            aliases: string[];
         };
         /**
          * UpdateMeRequest
@@ -1116,6 +1372,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_current_profile_api_v1_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfilePublic"];
+                };
+            };
+        };
+    };
+    list_skill_taxonomy_api_v1_skills_taxonomy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillTaxonomyItem"][];
                 };
             };
         };
