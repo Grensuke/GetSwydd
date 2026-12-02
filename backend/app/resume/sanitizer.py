@@ -9,7 +9,7 @@ from app.resume.date_validator import validate_profile_dates
 from app.resume.extract_text import is_contact_link, normalize_http_url
 from app.resume.pii_mask import mask_sensitive_ids
 from app.resume.url_verifier import verify_profile_urls
-from app.schemas.profile import Experience, Project, ResumeProfile
+from app.schemas.profile import Education, Experience, ExtractedSkill, Project, ResumeProfile
 
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 _INLINE_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
@@ -23,12 +23,12 @@ _URL_RE = re.compile(r"https?://[^\s<>\"'\])}]+", re.IGNORECASE)
 # Scrub forbidden demographic / identity clauses while preserving legitimate city/employer names.
 _FORBIDDEN_CLAUSE_RES: tuple[re.Pattern[str], ...] = (
     re.compile(
-        r"(?i)\b(?:date\s*of\s*birth|d\.?o\.?b\.?|birth\s*date)\s*[:=-]?\s*"
+        r"(?i)\b(?:date\s*of\s*birth|d\.?o\.?b\.?|birth\s*date|born\s+on)\s*[:=-]?\s*"
         r"(?:\d{1,4}[-/.\s](?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|\d{1,2})"
         r"[-/.\s]\d{2,4}|\d{4}-\d{2}-\d{2}|[A-Za-z]+\s+\d{1,2},?\s+\d{4})"
     ),
     re.compile(r"(?i)\b(?:age)\s*[:=-]\s*\d{1,3}(?:\s*(?:years?|yrs?))?\b"),
-    re.compile(r"(?i)\b\d{2}\s*(?:years?\s*old|yrs?\s*old)\b"),
+    re.compile(r"(?i)\b\d{2}\s*[-\s]?(?:years?\s*old|yrs?\s*old)\b"),
     re.compile(
         r"(?i)\b(?:gender|sex)\s*[:=-]\s*(?:male|female|non-binary|nonbinary|other|prefer\s+not)\b"
     ),
@@ -39,14 +39,14 @@ _FORBIDDEN_CLAUSE_RES: tuple[re.Pattern[str], ...] = (
     ),
     re.compile(r"(?i)\b(?:nationality|citizenship)\s*[:=-]?\s*[A-Za-z]+(?:\s+[A-Za-z]+)?"),
     re.compile(
-        r"(?i)\b(?:father'?s?\s*name|mother'?s?\s*name|parent'?s?\s*(?:name|details?)|"
-        r"guardian'?s?\s*name)\s*[:=-]?\s*[^,.;\n]+"
+        r"(?i)\b(?:father(?:'?s?\s*name)?|mother(?:'?s?\s*name)?|parent'?s?\s*(?:name|details?)|"
+        r"guardian(?:'?s?\s*name)?)\s*[:=-]\s*[^,.;\n]+"
     ),
     re.compile(
         r"(?i)\b(?:aadhaar|pan\s*(?:card|no\.?|number)|passport|voter\s*id|driving\s*licen[cs]e|"
         r"ration\s*card)\s*[:=-]?\s*[A-Za-z0-9\- ]{4,25}"
     ),
-    re.compile(r"(?i)\b(?:profile\s*photo|headshot|photograph\s*attached)\b"),
+    re.compile(r"(?i)\b(?:profile\s*photo|profile\s*picture|headshot|photograph\s*attached)\b"),
 )
 
 
@@ -130,14 +130,24 @@ def sanitize_resume_profile(
 
     clean_contact = url_profile.contact.model_copy(
         update={
-            "full_name": mask_sensitive_ids(url_profile.contact.full_name.strip())
-            if url_profile.contact.full_name
-            else None,
+            "full_name": _scrub_optional_str(url_profile.contact.full_name),
             "email": email,
             "phone": phone,
             "location": _scrub_optional_str(url_profile.contact.location),
         }
     )
+
+    clean_edu: list[Education] = [
+        edu.model_copy(
+            update={
+                "institution": scrub_narrative_text(edu.institution),
+                "degree": _scrub_optional_str(edu.degree),
+                "field_of_study": _scrub_optional_str(edu.field_of_study),
+                "grade": _scrub_optional_str(edu.grade),
+            }
+        )
+        for edu in url_profile.education
+    ]
 
     clean_exp: list[Experience] = [
         exp.model_copy(
@@ -164,12 +174,24 @@ def sanitize_resume_profile(
         for proj in url_profile.projects
     ]
 
+    clean_skills: list[ExtractedSkill] = [
+        sk.model_copy(
+            update={
+                "name": scrub_narrative_text(sk.name),
+                "evidence": scrub_narrative_text(sk.evidence)[:200],
+            }
+        )
+        for sk in url_profile.skills
+    ]
+
     sanitized = url_profile.model_copy(
         update={
             "contact": clean_contact,
             "summary": _scrub_optional_str(url_profile.summary),
+            "education": clean_edu,
             "experience": clean_exp,
             "projects": clean_projects,
+            "skills": clean_skills,
             "certifications": [
                 scrub_narrative_text(c) for c in url_profile.certifications if c.strip()
             ],
