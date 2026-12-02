@@ -3,7 +3,7 @@
 import asyncio
 import hashlib
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Literal, cast
 from uuid import UUID, uuid4
@@ -385,15 +385,12 @@ async def process_resume_extraction(
 
 async def recover_stuck_resumes_on_startup(
     session_factory: async_sessionmaker[AsyncSession],
-    *,
-    settings: Settings,
 ) -> int:
-    """Fail resumes stuck in uploaded/parsing longer than timeout + 60s on startup."""
+    """Fail any orphaned uploaded/parsing rows left over from a prior process restart."""
     now = datetime.now(UTC)
-    cutoff = now - timedelta(seconds=settings.resume_extraction_timeout_seconds + 60)
     async with session_factory() as session:
         repo = ResumeRepository(session)
-        recovered = await repo.recover_stuck_resumes(cutoff=cutoff, now=now)
+        recovered = await repo.recover_stuck_resumes(now=now)
         if recovered:
             await repo.add_audit_event(
                 user_id=None,

@@ -107,14 +107,11 @@ class ResumeRepository:
         await self.session.delete(resume)
         await self.session.flush()
 
-    async def recover_stuck_resumes(self, *, cutoff: datetime, now: datetime) -> int:
-        """Fail stale uploaded/parsing rows older than cutoff with RESUME_INTERRUPTED."""
+    async def recover_stuck_resumes(self, *, now: datetime) -> int:
+        """Fail all orphaned uploaded/parsing rows after restart with RESUME_INTERRUPTED."""
         stmt = (
             update(Resume)
-            .where(
-                Resume.status.in_(("uploaded", "parsing")),
-                Resume.updated_at < cutoff,
-            )
+            .where(Resume.status.in_(("uploaded", "parsing")))
             .values(
                 status="failed",
                 error_code="RESUME_INTERRUPTED",

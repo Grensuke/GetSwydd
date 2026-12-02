@@ -68,6 +68,7 @@ export function OnboardingWorkspace({
   const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [pollingTimedOutId, setPollingTimedOutId] = useState<string | null>(null);
   const [inactiveDuplicate, setInactiveDuplicate] = useState<{
     resumeId: string;
     versionNumber: number;
@@ -80,29 +81,56 @@ export function OnboardingWorkspace({
       : resumes.find((r) => r.status === "uploaded" || r.status === "parsing")?.id ?? null;
 
   useEffect(() => {
-    if (!pollingTargetId) return;
+    if (!pollingTargetId || pollingTimedOutId === pollingTargetId) return;
     let active = true;
-    const timer = setInterval(async () => {
-      const [detailRes, listRes] = await Promise.all([
-        apiClient.GET("/api/v1/resumes/{resume_id}", {
-          params: { path: { resume_id: pollingTargetId } },
-        }),
-        apiClient.GET("/api/v1/resumes"),
-      ]);
-      if (!active) return;
-      if (listRes.data) setResumes(listRes.data);
-      if (detailRes.data) {
-        setSelected(detailRes.data);
-        if (detailRes.data.status !== "uploaded" && detailRes.data.status !== "parsing") {
-          router.refresh();
-        }
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    const startedAt = Date.now();
+    const MAX_POLL_MS = 90_000;
+    let delayMs = 800;
+
+    async function pollOnce() {
+      if (!active || !pollingTargetId) return;
+      if (Date.now() - startedAt >= MAX_POLL_MS) {
+        setPollingTimedOutId(pollingTargetId);
+        return;
       }
-    }, 800);
+
+      try {
+        const [detailRes, listRes] = await Promise.all([
+          apiClient.GET("/api/v1/resumes/{resume_id}", {
+            params: { path: { resume_id: pollingTargetId } },
+          }),
+          apiClient.GET("/api/v1/resumes"),
+        ]);
+        if (!active) return;
+        if (listRes.data) setResumes(listRes.data);
+        if (detailRes.data) {
+          setSelected(detailRes.data);
+          if (detailRes.data.status !== "uploaded" && detailRes.data.status !== "parsing") {
+            setPollingTimedOutId(null);
+            router.refresh();
+            return;
+          }
+        }
+      } catch {
+        // Keep polling gently on transient network errors up to MAX_POLL_MS.
+      }
+
+      if (!active) return;
+      if (Date.now() - startedAt >= MAX_POLL_MS) {
+        setPollingTimedOutId(pollingTargetId);
+        return;
+      }
+      delayMs = Math.min(2000, Math.round(delayMs * 1.4));
+      timeoutId = setTimeout(pollOnce, delayMs);
+    }
+
+    timeoutId = setTimeout(pollOnce, delayMs);
     return () => {
       active = false;
-      clearInterval(timer);
+      if (timeoutId !== null) clearTimeout(timeoutId);
     };
-  }, [pollingTargetId, router]);
+  }, [pollingTargetId, pollingTimedOutId, router]);
 
   async function refreshAll(preferredId?: string) {
     const listRes = await apiClient.GET("/api/v1/resumes");
@@ -131,6 +159,7 @@ export function OnboardingWorkspace({
   async function handleSelectFile(file: File) {
     setUploading(true);
     setErrorBanner(null);
+    setPollingTimedOutId(null);
     setInactiveDuplicate(null);
     const { data, error } = await uploadResumeFile(file);
     setUploading(false);
@@ -191,6 +220,7 @@ export function OnboardingWorkspace({
   async function handleReparse(resumeId: string) {
     setBusyId(resumeId);
     setErrorBanner(null);
+    setPollingTimedOutId(null);
     const { data, error, response } = await apiClient.POST("/api/v1/resumes/{resume_id}/reparse", {
       params: { path: { resume_id: resumeId } },
     });
@@ -324,13 +354,37 @@ export function OnboardingWorkspace({
 
           <CardContent className="space-y-4">
             {selected.status === "uploaded" || selected.status === "parsing" ? (
-              <div
-                role="status"
-                className="flex items-center gap-3 rounded-[10px] border border-border bg-surface-muted px-4 py-4 text-[14px] text-text-muted"
-              >
-                <Loader2 className="h-5 w-5 animate-spin text-accent" strokeWidth={1.75} aria-hidden="true" />
-                <span>Extracting text cleanly and masking sensitive national IDs...</span>
-              </div>
+              pollingTimedOutId === selected.id ? (
+                <div
+                  role="alert"
+                  className="flex flex-col gap-3 rounded-[10px] border border-border bg-warning-soft px-4 py-4 text-[14px] text-warning-text sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div>
+                    <p className="font-semibold">This is taking longer than expected</p>
+                    <p className="text-[12px]">
+                      Text extraction did not finish in time. You can retry reading this file now.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px] bg-surface text-text"
+                    disabled={busyId === selected.id}
+                    onClick={() => handleReparse(selected.id)}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              ) : (
+                <div
+                  role="status"
+                  className="flex items-center gap-3 rounded-[10px] border border-border bg-surface-muted px-4 py-4 text-[14px] text-text-muted"
+                >
+                  <Loader2 className="h-5 w-5 animate-spin text-accent" strokeWidth={1.75} aria-hidden="true" />
+                  <span>Extracting text cleanly and masking sensitive national IDs...</span>
+                </div>
+              )
             ) : null}
 
             {selected.status === "failed" ? (

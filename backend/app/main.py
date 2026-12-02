@@ -36,10 +36,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             "will share IP-based rate limits until trusted proxy IPs are configured."
         )
     try:
-        recovered = await recover_stuck_resumes_on_startup(
-            get_session_factory(),
-            settings=settings,
-        )
+        recovered = await recover_stuck_resumes_on_startup(get_session_factory())
         if recovered:
             logger.warning(
                 "Recovered interrupted resume extraction jobs on startup",

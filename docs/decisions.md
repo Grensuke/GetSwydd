@@ -116,6 +116,7 @@
   1. In M2, scanned/image-only PDFs detected by `is_extraction_garbled_or_short()` invoke a `MultimodalExtractor` `Protocol` defaulting to `DisabledMultimodalExtractor`, which marks the resume `status='failed'` with `error_code='RESUME_SCANNED_NEEDS_OCR'`. Live Gemini multimodal PDF extraction (gated by `GEMINI_TIER`) wires into this protocol in M3 alongside `LLMClient` and rate/budget controls.
   2. Split the brief's single `resumes.error` text column into `error_code VARCHAR(64)` and `error_message TEXT`.
   3. Set `MIN_EXTRACTED_CHARS=200` and `MIN_EXTRACTED_ALPHA_RATIO=0.65` in `Settings` as configurable initial thresholds, to be calibrated against real user resumes during M3.
+  4. In Phase 1 (single-process FastAPI backend), startup recovery fails **all** rows left in `uploaded`/`parsing` regardless of `updated_at` age (`RESUME_INTERRUPTED`), since no other worker can own them after boot; future multi-worker deployments will require an age grace period or periodic stale-job sweep instead.
 - **Why:** Keeping M2 free of live LLM/Gemini API calls keeps M2 fast, deterministic, and independent of external keys/quotas while validating the exact boundary where M3 plugs in. Separating `error_code` from `error_message` lets API consumers and UI components render tailored retry/help banners without fragile string matching.
 - **Alternatives rejected:** Pulling `GeminiClient` early into M2; storing unstructured prose-only `error` strings.
 

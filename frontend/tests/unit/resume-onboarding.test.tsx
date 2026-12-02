@@ -85,4 +85,49 @@ describe("OnboardingWorkspace states", () => {
     expect(screen.getByText("RESUME_INTERRUPTED")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Retry extraction/i })).toBeInTheDocument();
   });
+
+  it("caps polling around 90s and shows Retry prompt when extraction stalls", async () => {
+    vi.useFakeTimers();
+    try {
+      const apiMod = await import("@/lib/api-client");
+      const getSpy = vi.spyOn(apiMod.apiClient, "GET").mockResolvedValue({
+        data: undefined,
+        error: undefined,
+        response: new Response("{}", { status: 200 }),
+      } as never);
+
+      const parsingResume = {
+        id: "res-poll",
+        original_filename: "cv.pdf",
+        mime_type: "application/pdf",
+        size_bytes: 2048,
+        extraction_method: null,
+        status: "parsing" as const,
+        error_code: null,
+        error_message: null,
+        version_number: 1,
+        is_active: false,
+        uploaded_at: "2026-12-02T00:00:00Z",
+        updated_at: "2026-12-02T00:00:00Z",
+        extracted_char_count: null,
+      };
+
+      render(
+        <OnboardingWorkspace initialResumes={[parsingResume]} initialSelectedDetail={parsingResume} />,
+      );
+
+      for (let i = 0; i < 60; i += 1) {
+        await vi.advanceTimersByTimeAsync(2000);
+      }
+
+      expect(screen.getByText("This is taking longer than expected")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      const callCountAfterCap = getSpy.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(getSpy.mock.calls.length).toBe(callCountAfterCap);
+      getSpy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -260,7 +260,7 @@ async def test_startup_recovery_and_extraction_timeout(
     db_session: AsyncSession,
     tmp_path: object,
 ) -> None:
-    """Startup fails stale rows (> timeout+60s) and extraction marks timeouts cleanly."""
+    """Startup fails all uploaded/parsing rows (5s/45s old) and extraction handles timeouts."""
     del tmp_path
     user_id = await _signup(pg_client, "recovery.m2@example.edu")
     bind = db_session.bind
@@ -269,51 +269,67 @@ async def test_startup_recovery_and_extraction_timeout(
     settings = get_settings()
     now = datetime.now(UTC)
 
-    stale_row = Resume(
+    row_5s = Resume(
         user_id=user_id,
-        original_filename="stale.pdf",
+        original_filename="five-sec.pdf",
         mime_type="application/pdf",
-        storage_key="resumes/stale-key.pdf",
+        storage_key="resumes/five-sec.pdf",
         file_sha256="a" * 64,
         size_bytes=1234,
-        status="parsing",
+        status="uploaded",
         version_number=1,
         is_active=False,
-        uploaded_at=now - timedelta(minutes=10),
-        updated_at=now - timedelta(seconds=settings.resume_extraction_timeout_seconds + 90),
+        uploaded_at=now - timedelta(seconds=5),
+        updated_at=now - timedelta(seconds=5),
     )
-    fresh_row = Resume(
+    row_45s = Resume(
         user_id=user_id,
-        original_filename="fresh.pdf",
+        original_filename="fortyfive-sec.pdf",
         mime_type="application/pdf",
-        storage_key="resumes/fresh-key.pdf",
+        storage_key="resumes/fortyfive-sec.pdf",
         file_sha256="b" * 64,
         size_bytes=1234,
         status="parsing",
         version_number=2,
         is_active=False,
-        uploaded_at=now,
-        updated_at=now,
+        uploaded_at=now - timedelta(seconds=45),
+        updated_at=now - timedelta(seconds=45),
     )
-    db_session.add_all([stale_row, fresh_row])
+    db_session.add_all([row_5s, row_45s])
     await db_session.commit()
-    stale_id = stale_row.id
-    fresh_id = fresh_row.id
+    id_5s = row_5s.id
+    id_45s = row_45s.id
 
-    recovered = await recover_stuck_resumes_on_startup(session_factory, settings=settings)
-    assert recovered == 1
+    recovered = await recover_stuck_resumes_on_startup(session_factory)
+    assert recovered == 2
 
     repo = ResumeRepository(db_session)
     db_session.expire_all()
-    stale_after = await repo.get_by_id_internal(stale_id)
-    fresh_after = await repo.get_by_id_internal(fresh_id)
-    assert stale_after is not None and stale_after.status == "failed"
-    assert stale_after.error_code == "RESUME_INTERRUPTED"
-    assert fresh_after is not None and fresh_after.status == "parsing"
+    after_5s = await repo.get_by_id_internal(id_5s)
+    after_45s = await repo.get_by_id_internal(id_45s)
+    assert after_5s is not None and after_5s.status == "failed"
+    assert after_5s.error_code == "RESUME_INTERRUPTED"
+    assert after_45s is not None and after_45s.status == "failed"
+    assert after_45s.error_code == "RESUME_INTERRUPTED"
 
-    # Extraction timeout test
+    # Extraction timeout test on a separate row
+    timeout_row = Resume(
+        user_id=user_id,
+        original_filename="slow.pdf",
+        mime_type="application/pdf",
+        storage_key="resumes/slow-key.pdf",
+        file_sha256="c" * 64,
+        size_bytes=1234,
+        status="uploaded",
+        version_number=3,
+        is_active=False,
+    )
+    db_session.add(timeout_row)
+    await db_session.commit()
+    timeout_id = timeout_row.id
+
     storage = LocalDiskStorage(settings.storage_path)
-    await storage.save("resumes/fresh-key.pdf", build_single_column_pdf())
+    await storage.save("resumes/slow-key.pdf", build_single_column_pdf())
     tight_settings = settings.model_copy(update={"resume_extraction_timeout_seconds": 0.0001})
 
     async def _slow_extract(*_args: object, **_kwargs: object) -> object:
@@ -326,16 +342,16 @@ async def test_startup_recovery_and_extraction_timeout(
         mp.setattr("app.services.resume_service.extract_resume_text", _slow_extract)
         try:
             await process_resume_extraction(
-                resume_id=fresh_id,
+                resume_id=timeout_id,
                 session_factory=session_factory,
                 storage=storage,
                 settings=tight_settings,
             )
         finally:
-            await storage.delete("resumes/fresh-key.pdf")
+            await storage.delete("resumes/slow-key.pdf")
 
     db_session.expire_all()
-    timed_out = await repo.get_by_id_internal(fresh_id)
+    timed_out = await repo.get_by_id_internal(timeout_id)
     assert timed_out is not None
     assert timed_out.status == "failed"
     assert timed_out.error_code == "RESUME_EXTRACTION_TIMEOUT"
