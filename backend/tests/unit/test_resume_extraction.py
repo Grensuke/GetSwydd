@@ -14,7 +14,6 @@ from app.resume.extract_text import (
 )
 from app.resume.pii_mask import compute_verhoeff_check_digit, is_valid_verhoeff, mask_sensitive_ids
 from app.services.resume_service import sanitize_filename
-from pydantic import SecretStr
 from tests.fixtures.resume_builders import (
     build_corrupt_pdf,
     build_docx_with_header_and_table,
@@ -237,7 +236,6 @@ async def test_production_startup_warns_when_trusted_proxy_ips_empty(
         assert "TRUSTED_PROXY_IPS is empty in production" in captured_err
     finally:
         get_settings.cache_clear()
-        SecretStr("ok")
 
 
 async def test_local_disk_storage_writes_atomically_and_cleans_temp_files(tmp_path: object) -> None:
