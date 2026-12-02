@@ -1,10 +1,15 @@
 """Unit tests for M3 LLM contracts, privacy gates, post-filters, normalizer, and rate limits."""
 
+import asyncio
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import groq
+import httpx
 import pytest
 from app.core.config import Settings
 from app.core.errors import PrivacyGateError
@@ -21,14 +26,18 @@ from app.llm.base import (
     TModel,
 )
 from app.llm.gemini_client import GeminiClient, GeminiMultimodalExtractor, l2_normalize_vector
+from app.llm.groq_client import GroqClient
 from app.llm.privacy import (
     LLMPrivacyContext,
     assert_gemini_privacy_allowed,
     resolve_privacy_context,
 )
 from app.llm.rate_limit import (
+    InMemoryDailyBudgetStore,
+    PostgresDailyBudgetStore,
     ProviderRateLimiter,
     check_resume_input_token_budget,
+    llm_run_scope,
     reset_provider_rate_limiters,
 )
 from app.llm.router import LLMRouter
@@ -50,6 +59,7 @@ from app.schemas.profile import (
     ResumeProfile,
 )
 from pydantic import BaseModel, ConfigDict, SecretStr
+from sqlalchemy.exc import OperationalError
 
 
 def _make_settings(**overrides: object) -> Settings:
@@ -429,25 +439,67 @@ async def test_gemini_client_and_multimodal_block_before_network() -> None:
 
 
 @pytest.mark.asyncio
-async def test_rate_limiter_enforces_caps_across_retries() -> None:
-    """ProviderRateLimiter enforces max_calls_per_run and daily USD cap across calls/retries."""
+async def test_rate_limiter_scoped_runs_atomic_reservations_and_reconciliation() -> None:
+    """Per-run counter isolates scopes cleanly; daily store reserves, reconciles, and releases."""
     reset_provider_rate_limiters()
+    store = InMemoryDailyBudgetStore()
     limiter = ProviderRateLimiter(
         provider="groq",
         rpm_limit=100,
         tpm_limit=50_000,
         max_calls_per_run=2,
         daily_budget_usd=Decimal("0.010"),
+        budget_store=store,
     )
-    await limiter.acquire(estimated_tokens=500, estimated_cost_usd=Decimal("0.004"))
-    await limiter.acquire(estimated_tokens=500, estimated_cost_usd=Decimal("0.004"))
-    with pytest.raises(LLMBudgetExceededError):
-        await limiter.acquire(estimated_tokens=500, estimated_cost_usd=Decimal("0.001"))
 
-    limiter.reset_run_counter()
-    limiter.sync_daily_spend(Decimal("0.009"))
-    with pytest.raises(LLMBudgetExceededError):
-        await limiter.acquire(estimated_tokens=500, estimated_cost_usd=Decimal("0.002"))
+    # 1. Repeated isolated run scopes reset cleanly at scope boundary (never lifetime lockout).
+    async with llm_run_scope(groq_limit=2):
+        lease1 = await limiter.acquire(estimated_tokens=500, estimated_cost_usd=Decimal("0.002"))
+        lease2 = await limiter.acquire(estimated_tokens=500, estimated_cost_usd=Decimal("0.002"))
+        with pytest.raises(LLMBudgetExceededError):
+            await limiter.acquire(estimated_tokens=500, estimated_cost_usd=Decimal("0.001"))
+        await limiter.commit_lease(lease1, actual_tokens=300, actual_cost_usd=Decimal("0.001"))
+        await limiter.release_lease(lease2)
+        # Double commit/release are strictly idempotent (zero double counting)
+        await limiter.commit_lease(lease1, actual_tokens=300, actual_cost_usd=Decimal("0.005"))
+        await limiter.release_lease(lease2)
+
+    reserved_now, spent_now = await store.inspect_day("groq")
+    assert reserved_now == Decimal("0")
+    assert spent_now == Decimal("0.001")
+
+    # Outside any run scope, API calls > max_calls_per_run succeed until daily USD budget hits cap.
+    for _ in range(3):
+        lease_extra = await limiter.acquire(
+            estimated_tokens=500, estimated_cost_usd=Decimal("0.002")
+        )
+        await limiter.commit_lease(
+            lease_extra, actual_tokens=300, actual_cost_usd=Decimal("0.002")
+        )
+    # Total spent = 0.001 + 3*0.002 = 0.007; remaining daily budget = 0.003
+    reserved_now, spent_now = await store.inspect_day("groq")
+    assert reserved_now == Decimal("0")
+    assert spent_now == Decimal("0.007")
+
+    # 2. Concurrent reservation burst cannot overspend daily cap.
+    async def _try_reserve() -> bool:
+        try:
+            lease_c = await limiter.acquire(
+                estimated_tokens=500, estimated_cost_usd=Decimal("0.002")
+            )
+            await asyncio.sleep(0.01)
+            await limiter.commit_lease(
+                lease_c, actual_tokens=500, actual_cost_usd=Decimal("0.002")
+            )
+            return True
+        except LLMBudgetExceededError:
+            return False
+
+    outcomes = await asyncio.gather(*(_try_reserve() for _ in range(5)))
+    assert outcomes.count(True) == 1  # only 1 fits inside remaining $0.003 at $0.002 each
+    reserved_final, spent_final = await store.inspect_day("groq")
+    assert reserved_final == Decimal("0")
+    assert spent_final == Decimal("0.009")
 
 
 class _StubClient:
@@ -579,3 +631,212 @@ async def test_router_retries_validation_without_fallback_and_gates_rate_limit_f
     )
     assert res_fb.provider == "groq"  # from stub ok_res payload; fallback was invoked
     assert len(fallback.calls) == 1
+
+
+def test_url_verifier_symmetric_contact_vs_project_classification_and_dedupe() -> None:
+    """Both contact.links and projects[].links enforce classification, text fallback, & dedupe."""
+    raw_text = (
+        "Personal site https://priya.dev/ and code https://gitlab.com/priya/ledger-api "
+        "plus https://github.com/priya/cli-tool"
+    )
+    extracted_links = [
+        {"url": "https://linkedin.com/in/priya-v", "label": "LinkedIn", "is_contact": True},
+        {"url": "https://github.com/priya/cli-tool", "label": "GitHub", "is_contact": False},
+    ]
+    profile = ResumeProfile(
+        contact=ContactInfo(
+            full_name="Priya Verma",
+            links={
+                "linkedin": "https://linkedin.com/in/priya-v",
+                "linkedin_dup": "https://linkedin.com/in/priya-v/",
+                "site": "https://priya.dev",
+                # Wrong category: project URLs placed inside contact.links must be dropped!
+                "sneaky_github": "https://github.com/priya/cli-tool",
+                "sneaky_gitlab": "https://gitlab.com/priya/ledger-api",
+                # Unknown URL must be dropped!
+                "unknown": "https://not-in-resume.example.com",
+            },
+        ),
+        projects=[
+            Project(
+                name="CLI Tool",
+                description="Fast CLI",
+                tech=["Python"],
+                links=[
+                    "https://github.com/priya/cli-tool",
+                    "https://github.com/priya/cli-tool/",
+                    "https://gitlab.com/priya/ledger-api",
+                    # Wrong category: contact URLs inside projects[].links must be dropped!
+                    "https://linkedin.com/in/priya-v",
+                    "https://priya.dev",
+                    # Unknown + unsafe
+                    "https://fabricated.example.org/app",
+                    "javascript:alert(1)",
+                ],
+            )
+        ],
+    )
+    verified, dropped = verify_profile_urls(
+        profile, extracted_links=extracted_links, extracted_text=raw_text
+    )
+    assert verified.contact.links == {
+        "linkedin": "https://linkedin.com/in/priya-v",
+        "site": "https://priya.dev/",
+    }
+    assert verified.projects[0].links == [
+        "https://github.com/priya/cli-tool",
+        "https://gitlab.com/priya/ledger-api",
+    ]
+    # Drops: linkedin_dup, sneaky_github, sneaky_gitlab, unknown, github_dup, linkedin, priya.dev,
+    # fabricated, javascript = 9
+    assert dropped == 9
+
+
+def test_sanitizer_and_embedder_scrub_education_evidence_and_identity_everywhere() -> None:
+    """Sanitize education/skills.evidence & ensure profile_text omits identity/contact/address."""
+    profile = ResumeProfile(
+        contact=ContactInfo(
+            full_name="Nithilan Posani",
+            email="nithilan@example.edu",
+            phone="+919876543210",
+            location="Flat 402, MG Road, Bengaluru 560038",
+            links={"custom_me": "https://nithilan.example.dev/about"},
+        ),
+        summary=(
+            "Nithilan Posani here (nithilan@example.edu, +919876543210, "
+            "Flat 402, MG Road, Bengaluru 560038, https://nithilan.example.dev/about). "
+            "Built Python APIs at Flipkart Mumbai."
+        ),
+        education=[
+            Education(
+                institution="IIT Bombay, Mumbai | DOB: 12-05-2003 | Father: Suresh",
+                degree="B.Tech CSE (Gender: Male)",
+                field_of_study="CS | Religion: Hindu | Caste: General",
+                start_year=2022,
+                end_year=2026,
+                grade="8.9 CGPA | PAN: ABCDE1234F",
+            )
+        ],
+        experience=[
+            Experience(
+                company="Razorpay Bengaluru",
+                role="Backend Intern",
+                summary=["Nithilan built FastAPI endpoints for Bengaluru payroll team."],
+            )
+        ],
+        skills=[
+            ExtractedSkill(
+                name="Python",
+                category="language",
+                evidence="Built Python APIs; Aadhaar 499118665243; Email nithilan@example.edu",
+                source="explicit",
+                confidence=0.95,
+            )
+        ],
+        certifications=["AWS SAA | Marital Status: Unmarried"],
+        achievements=["Nithilan Posani won SIH | Nationality: Indian"],
+    )
+    sanitized, _ = sanitize_resume_profile(
+        profile,
+        extracted_links=[
+            {
+                "url": "https://nithilan.example.dev/about",
+                "label": "Personal Site",
+                "is_contact": True,
+            }
+        ],
+        extracted_text="",
+    )
+    edu_dumped = sanitized.education[0].model_dump_json()
+    for secret in ("12-05-2003", "Suresh", "Male", "Hindu", "General", "ABCDE1234F"):
+        assert secret not in edu_dumped
+    assert "IIT Bombay" in sanitized.education[0].institution
+    assert "Mumbai" in sanitized.education[0].institution
+    assert "nithilan@example.edu" not in sanitized.skills[0].evidence
+
+    p_text = build_profile_text(sanitized, [])
+    for leaked in (
+        "Nithilan",
+        "Posani",
+        "nithilan@example.edu",
+        "9876543210",
+        "Flat 402",
+        "560038",
+        "nithilan.example.dev",
+        "Unmarried",
+        "Indian",
+    ):
+        assert leaked.lower() not in p_text.lower()
+    # Legitimate education & employment locations remain intact!
+    assert "IIT Bombay" in p_text
+    assert "Razorpay Bengaluru" in p_text
+
+
+@pytest.mark.asyncio
+async def test_groq_retry_releases_failed_attempts_and_budget_fails_closed_on_db_error() -> None:
+    """Failed Groq retries release reservations cleanly; DB error raises LLMBudgetExceededError."""
+    store = InMemoryDailyBudgetStore()
+    settings = _make_settings(groq_daily_budget_usd=1.0)
+    limiter = ProviderRateLimiter(
+        provider="groq",
+        rpm_limit=100,
+        tpm_limit=100_000,
+        max_calls_per_run=5,
+        daily_budget_usd=Decimal("1.0"),
+        budget_store=store,
+    )
+
+    dummy_req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    ok_resp = SimpleNamespace(
+        usage=SimpleNamespace(prompt_tokens=120, completion_tokens=40),
+        choices=[SimpleNamespace(message=SimpleNamespace(content='{"items": []}'))],
+    )
+    fake_create = AsyncMock(
+        side_effect=[
+            groq.APITimeoutError(request=dummy_req),
+            ok_resp,
+        ]
+    )
+    fake_sdk = cast(
+        Any,
+        SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=fake_create))),
+    )
+    client = GroqClient(settings, limiter=limiter, sdk_client=fake_sdk)
+    ctx = LLMCallContext(
+        purpose="skill_normalize",
+        prompt_version="v1",
+        privacy_ctx=LLMPrivacyContext(is_real_user_data=True, is_owner_dev=False),
+    )
+
+    res = await client.extract_structured(
+        system_prompt="s", user_content="u", schema=NormalizedSkillBatch, ctx=ctx
+    )
+    assert res.usage.input_tokens == 120 and res.usage.output_tokens == 40
+    reserved, spent = await store.inspect_day("groq")
+    assert reserved == Decimal("0")
+    assert spent == res.usage.estimated_cost_usd  # only the successful attempt is charged!
+
+    # Broken PostgresDailyBudgetStore MUST fail closed cleanly.
+    def _broken_factory() -> Any:
+        class _BrokenSession:
+            async def __aenter__(self) -> Any:
+                raise OperationalError("SELECT 1", {}, Exception("db down"))
+
+            async def __aexit__(self, *_args: object) -> None:
+                return None
+
+        return lambda: _BrokenSession()
+
+    pg_store = PostgresDailyBudgetStore(_broken_factory)
+    fail_closed_limiter = ProviderRateLimiter(
+        provider="groq",
+        rpm_limit=100,
+        tpm_limit=100_000,
+        max_calls_per_run=5,
+        daily_budget_usd=Decimal("1.0"),
+        budget_store=pg_store,
+    )
+    with pytest.raises(LLMBudgetExceededError, match="unavailable"):
+        await fail_closed_limiter.acquire(
+            estimated_tokens=100, estimated_cost_usd=Decimal("0.001")
+        )

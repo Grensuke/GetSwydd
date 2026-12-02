@@ -158,4 +158,13 @@
 - **Why:** Ensures structured profile parsing remains privacy-safe on free Gemini tiers, resilient against prompt injection and unsupported skill claims, accurately bounded for token/cost budgets, and consistent between production persistence and `evals.run_eval`.
 - **Alternatives rejected:** Silent truncation of oversized resumes, fuzzy-matching short language tokens (`C`/`R`/`Go`), trusting unverified LLM URLs, or storing unvalidated free-text LLM output directly.
 
+### ADR-020: Scoped Run Call Counters, Shared PostgreSQL Daily Budget Reservations & Separate Active/Draft Endpoints
+- **Date:** 2026-12-03
+- **Decision:**
+  1. Bind `max_calls_per_run` via `contextvars.ContextVar` (`llm_run_scope`) per background resume parse job or `evals.run_eval` batch run instead of accumulating a process-lifetime counter on `ProviderRateLimiter`.
+  2. Enforce daily USD caps via PostgreSQL (`llm_daily_budgets` + `llm_budget_reservations`, `0006_llm_daily_budgets`) with `SELECT ... FOR UPDATE` atomic reservations prior to provider SDK calls, exact-once settlement after provider usage, release on network/timeout errors, automatic expiration of stale crashed leases, and fail-closed `LLMBudgetExceededError` if budget storage is unavailable.
+  3. Enforce `ck_profiles_active_requires_confirmed` (`NOT is_active OR confirmed_by_user`) in DB (`0005` + `0006` backstop) and ORM, and expose `GET /api/v1/profile/draft` + `GET /api/v1/profile/state` (`ProfileWorkspaceStatePublic`) alongside `GET /api/v1/profile` so M4 can review newer drafts separately without modifying active confirmed profiles.
+- **Why:** Prevents process-lifetime lockout in long-running API servers, prevents concurrent requests or multiple workers from overspending daily LLM budgets, recovers cleanly from mid-call crashes, and ensures newer drafts remain cleanly accessible for M4 without destabilizing M5 matching.
+- **Alternatives rejected:** Process-global `_run_calls` integers, in-memory-only daily spend trackers, or mutating `GET /api/v1/profile` to hide the confirmed active profile when a newer unconfirmed draft exists.
+
 

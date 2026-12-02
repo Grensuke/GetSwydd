@@ -105,12 +105,18 @@
 - `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
 - `updated_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
 - Indexes / Constraints:
+  - `ck_profiles_active_requires_confirmed`: `CHECK (NOT is_active OR confirmed_by_user)` (enforces at PostgreSQL level that an unconfirmed draft can never be active)
   - `uq_profiles_user_version` on `(user_id, version_number)`
   - `uq_profiles_user_generation_key` on `(user_id, generation_key)`
   - Partial unique `uq_profiles_one_active_per_user` on `(user_id) WHERE is_active = TRUE`
   - `ix_profiles_user_created` on `(user_id, created_at)`
   - `ix_profiles_resume_id` on `(resume_id)`
   - HNSW `ix_profiles_embedding_hnsw` `USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)`
+- **Draft vs Active API Retrieval for M4:**
+  - `GET /api/v1/profile`: returns the active confirmed profile when present, or the newest draft if no active profile exists yet (never hides confirmed matching data).
+  - `GET /api/v1/profile/draft`: returns the authenticated user's newest pending unconfirmed draft (`confirmed_by_user = FALSE`, `is_active = FALSE`, strictly newer than active if active exists) without activating it (`404 PROFILE_DRAFT_NOT_FOUND` if none exists).
+  - `GET /api/v1/profile/state`: returns `{ "active": ProfilePublic | null, "draft": ProfilePublic | null }` distinctly for M4 review UI without modifying confirmation state.
+  - `ProfileRepository.activate_confirmed_profile(user_id, profile_id)` (repository primitive ready for M4): atomically deactivates prior active rows and activates a confirmed profile under `pg_advisory_xact_lock('profile:<user_id>')`, rejecting unconfirmed profiles (`409 PROFILE_UNCONFIRMED`).
 
 ### `profile_skills`
 - `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
@@ -140,3 +146,22 @@
 - `error_type` `VARCHAR(64) NULL`
 - `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
 - Indexes: `ix_llm_calls_created (created_at)`, `ix_llm_calls_purpose_created (purpose, created_at)`, `ix_llm_calls_provider_created (provider, created_at)`
+
+### `llm_daily_budgets` (`0006_llm_daily_budgets`)
+- `utc_day` `DATE NOT NULL` *(composite PK with `provider`)*
+- `provider` `VARCHAR(32) NOT NULL`
+- `reserved_usd` `NUMERIC(12, 6) NOT NULL DEFAULT 0 CHECK (reserved_usd >= 0)` *(sum of live in-flight reservations locked with `SELECT ... FOR UPDATE` across workers)*
+- `spent_usd` `NUMERIC(12, 6) NOT NULL DEFAULT 0 CHECK (spent_usd >= 0)` *(settled actual provider spend)*
+- `updated_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+
+### `llm_budget_reservations` (`0006_llm_daily_budgets`)
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `utc_day` `DATE NOT NULL`
+- `provider` `VARCHAR(32) NOT NULL`
+- `reserved_usd` `NUMERIC(12, 6) NOT NULL CHECK (reserved_usd >= 0)`
+- `actual_usd` `NUMERIC(12, 6) NULL CHECK (actual_usd IS NULL OR actual_usd >= 0)`
+- `status` `VARCHAR(16) NOT NULL CHECK (status IN ('reserved', 'settled', 'released'))`
+- `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- `settled_at` `TIMESTAMPTZ NULL`
+- `expires_at` `TIMESTAMPTZ NOT NULL` *(leases older than TTL are automatically released back into headroom on subsequent `reserve` calls)*
+- Index: `ix_llm_budget_reservations_day_prov_status (utc_day, provider, status, expires_at)`

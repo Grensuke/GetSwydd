@@ -1,24 +1,39 @@
 """PostgreSQL + pgvector integration tests for M3 resume understanding and privacy invariants."""
 
-from datetime import UTC, datetime
+import asyncio
+import os
+import subprocess
+import sys
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
 from uuid import UUID
 
 import pytest
 from app.core.config import get_settings
-from app.db.models.profile import Profile, ProfileSkill
+from app.core.errors import ConflictError
+from app.db.models.profile import (
+    LLMBudgetReservation,
+    LLMDailyBudget,
+    Profile,
+    ProfileSkill,
+)
 from app.db.models.resume import Resume
 from app.db.models.user import User
 from app.db.repositories.profile_repo import ProfileRepository
 from app.db.repositories.skill_repo import SkillRepository
+from app.db.session import validate_test_database_name
+from app.llm.base import LLMBudgetExceededError
 from app.llm.fake_client import FakeLLMClient
 from app.llm.privacy import LLMPrivacyContext
+from app.llm.rate_limit import PostgresDailyBudgetStore, ProviderRateLimiter
 from app.llm.router import LLMRouter
 from app.resume.taxonomy_seed import load_taxonomy_entries
 from app.services.profile_service import ProfileService
 from httpx import AsyncClient
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from tests.fixtures.resume_builders import (
     build_docx_with_header_and_table,
     build_pdf_from_text_lines,
@@ -26,6 +41,7 @@ from tests.fixtures.resume_builders import (
 )
 
 CSRF = {"X-Requested-With": "GetSwydd"}
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
 async def _signup(client: AsyncClient, email: str, name: str = "Aarav Sharma") -> UUID:
@@ -105,11 +121,42 @@ async def test_draft_profile_versioning_pgvector_deletion_guard_and_idor(
     ).scalar_one()
     assert pytest.approx(float(cos_dist), abs=1e-4) == 0.0
 
+    # User with ONLY a draft: /profile, /profile/draft, and /profile/state expose the draft cleanly
+    only_draft = await pg_client.get("/api/v1/profile/draft")
+    assert only_draft.status_code == 200
+    assert only_draft.json()["version_number"] == 1
+    state_only_draft = (await pg_client.get("/api/v1/profile/state")).json()
+    assert state_only_draft["active"] is None
+    assert state_only_draft["draft"]["version_number"] == 1
+
+    # DB check constraint ck_profiles_active_requires_confirmed rejects unconfirmed activation
+    try:
+        async with db_session.begin_nested():
+            await db_session.execute(
+                update(Profile).where(Profile.id == db_prof1.id).values(is_active=True)
+            )
+        pytest.fail("Expected IntegrityError from ck_profiles_active_requires_confirmed")
+    except IntegrityError:
+        pass
+    with pytest.raises(ConflictError) as exc_unconf:
+        await ProfileRepository(db_session).activate_confirmed_profile(
+            user_id=user_a, profile_id=db_prof1.id
+        )
+    assert exc_unconf.value.code == "PROFILE_UNCONFIRMED"
+
     # Mark v1 profile confirmed+active (simulating M4 confirmation)
     db_prof1.confirmed_by_user = True
     db_prof1.confirmed_at = datetime.now(UTC)
     db_prof1.is_active = True
     await db_session.commit()
+
+    # User with ONLY active profile: /profile=v1, /profile/draft=404, /state={active:v1,draft:None}
+    draft_missing = await pg_client.get("/api/v1/profile/draft")
+    assert draft_missing.status_code == 404
+    assert draft_missing.json()["error"]["code"] == "PROFILE_DRAFT_NOT_FOUND"
+    state_only_active = (await pg_client.get("/api/v1/profile/state")).json()
+    assert state_only_active["active"]["version_number"] == 1
+    assert state_only_active["draft"] is None
 
     # Upload v2 DOCX -> draft v2 MUST NOT deactivate confirmed active v1
     up2 = await pg_client.post(
@@ -142,10 +189,16 @@ async def test_draft_profile_versioning_pgvector_deletion_guard_and_idor(
     assert all_profs[0].confirmed_by_user is True and all_profs[0].is_active is True
     assert all_profs[1].confirmed_by_user is False and all_profs[1].is_active is False
 
-    # GET /api/v1/profile still returns confirmed active v1
+    # User with BOTH active v1 and newer draft v2: /profile keeps v1, /draft & /state expose v2!
     active_prof = (await pg_client.get("/api/v1/profile")).json()
     assert active_prof["version_number"] == 1
     assert active_prof["is_active"] is True
+    newer_draft = (await pg_client.get("/api/v1/profile/draft")).json()
+    assert newer_draft["version_number"] == 2
+    assert newer_draft["confirmed_by_user"] is False and newer_draft["is_active"] is False
+    both_state = (await pg_client.get("/api/v1/profile/state")).json()
+    assert both_state["active"]["version_number"] == 1
+    assert both_state["draft"]["version_number"] == 2
 
     # Deleting v1 resume backed by confirmed profile MUST return 409 RESUME_HAS_CONFIRMED_PROFILE
     del_v1 = await pg_client.delete(f"/api/v1/resumes/{v1_resume_id}", headers=CSRF)
@@ -203,12 +256,17 @@ async def test_draft_profile_versioning_pgvector_deletion_guard_and_idor(
     )
     assert reused.id == profs_after_reparse[2].id
 
-    # IDOR check: another user sees 404 on /api/v1/profile (never User A's profile)
+    # IDOR check: another user sees 404 on /profile & /profile/draft and nulls on /profile/state
     await pg_client.post("/api/v1/auth/logout", headers=CSRF)
     await _signup(pg_client, "intruder.m3@example.edu", "Intruder")
     other_prof = await pg_client.get("/api/v1/profile")
     assert other_prof.status_code == 404
     assert other_prof.json()["error"]["code"] == "PROFILE_NOT_FOUND"
+    other_draft = await pg_client.get("/api/v1/profile/draft")
+    assert other_draft.status_code == 404
+    assert other_draft.json()["error"]["code"] == "PROFILE_DRAFT_NOT_FOUND"
+    other_state = (await pg_client.get("/api/v1/profile/state")).json()
+    assert other_state == {"active": None, "draft": None}
 
     # Account erasure ordering helper cleans confirmed profiles before deleting resumes/user
     deleted_profs = await ProfileRepository(db_session).delete_all_for_user(user_a)
@@ -310,3 +368,229 @@ async def test_forbidden_personal_fields_prompt_injection_and_too_large_budget(
     # First resume remains active cleanly
     first_detail = (await pg_client.get(f"/api/v1/resumes/{rid}")).json()
     assert first_detail["is_active"] is True
+
+
+async def test_cross_worker_postgres_budgets_crash_recovery_and_concurrent_uploads(
+    pg_client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Shared Postgres budgets coordinate workers, survive restarts, and reclaim crashes."""
+    bind = db_session.bind
+    assert isinstance(bind, AsyncEngine)
+    session_factory = async_sessionmaker(bind=bind, expire_on_commit=False, autoflush=False)
+
+    worker_a = ProviderRateLimiter(
+        provider="groq",
+        rpm_limit=100,
+        tpm_limit=100_000,
+        max_calls_per_run=50,
+        daily_budget_usd=Decimal("0.010"),
+        budget_store=PostgresDailyBudgetStore(lambda: session_factory),
+    )
+    worker_b = ProviderRateLimiter(
+        provider="groq",
+        rpm_limit=100,
+        tpm_limit=100_000,
+        max_calls_per_run=50,
+        daily_budget_usd=Decimal("0.010"),
+        budget_store=PostgresDailyBudgetStore(lambda: session_factory),
+    )
+
+    async def _worker_call(lim: ProviderRateLimiter) -> bool:
+        try:
+            lease = await lim.acquire(estimated_tokens=500, estimated_cost_usd=Decimal("0.004"))
+            await asyncio.sleep(0.02)
+            await lim.commit_lease(lease, actual_tokens=400, actual_cost_usd=Decimal("0.003"))
+            return True
+        except LLMBudgetExceededError:
+            return False
+
+    # Concurrent calls across two simulated workers ($0.004 est each <= $0.010 cap -> at most 2)
+    admitted = await asyncio.gather(
+        _worker_call(worker_a),
+        _worker_call(worker_b),
+        _worker_call(worker_a),
+        _worker_call(worker_b),
+    )
+    assert admitted.count(True) == 2
+
+    # Inject an expired crashed-worker reservation row and verify automatic reclamation
+    now = datetime.now(UTC)
+    db_session.add(
+        LLMBudgetReservation(
+            utc_day=now.date(),
+            provider="groq",
+            reserved_usd=Decimal("0.004"),
+            status="reserved",
+            expires_at=now - timedelta(minutes=5),
+        )
+    )
+    await db_session.execute(
+        update(LLMDailyBudget)
+        .where(LLMDailyBudget.utc_day == now.date(), LLMDailyBudget.provider == "groq")
+        .values(reserved_usd=Decimal("0.004"))
+    )
+    await db_session.commit()
+
+    # Fresh worker after simulated restart reclaims crashed $0.004 & sees persisted $0.006 spent!
+    worker_c = ProviderRateLimiter(
+        provider="groq",
+        rpm_limit=100,
+        tpm_limit=100_000,
+        max_calls_per_run=50,
+        daily_budget_usd=Decimal("0.010"),
+        budget_store=PostgresDailyBudgetStore(lambda: session_factory),
+    )
+    lease_after = await worker_c.acquire(
+        estimated_tokens=500, estimated_cost_usd=Decimal("0.003")
+    )
+    await worker_c.release_lease(lease_after)
+    rem_res, rem_spent = await worker_c.budget_store.inspect_day("groq")
+    assert rem_res == Decimal("0")
+    assert rem_spent == Decimal("0.006")
+
+    # Concurrent resume uploads generate distinct monotonic draft profile versions safely
+    await SkillRepository(db_session).upsert_taxonomy(load_taxonomy_entries())
+    await db_session.commit()
+    uid = await _signup(pg_client, "concurrent.m3@example.edu", "Concurrent Student")
+    res1, res2 = await asyncio.gather(
+        pg_client.post(
+            "/api/v1/resumes",
+            headers=CSRF,
+            files={"file": ("one.pdf", build_single_column_pdf(), "application/pdf")},
+        ),
+        pg_client.post(
+            "/api/v1/resumes",
+            headers=CSRF,
+            files={
+                "file": (
+                    "two.docx",
+                    build_docx_with_header_and_table(),
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                )
+            },
+        ),
+    )
+    assert res1.status_code in {201, 409}
+    assert res2.status_code in {201, 409}
+    db_session.expire_all()
+    versions = list(
+        (
+            await db_session.execute(
+                select(Profile.version_number)
+                .where(Profile.user_id == uid)
+                .order_by(Profile.version_number.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert versions == [1, 2] or versions == [1]
+
+
+async def test_alembic_0005_0006_migrations_and_confirmed_activation_swap(
+    db_session: AsyncSession,
+) -> None:
+    """Verify real Alembic 0004->0005->0006 upgrade/downgrade/upgrade & atomic active swap."""
+    settings = get_settings()
+    validate_test_database_name(settings.test_database_url)
+    env = os.environ.copy()
+    env["DATABASE_URL"] = settings.test_database_url
+
+    # Drop tables cleanly so Alembic runs all migrations 0001..0006 from scratch on test DB
+    bind = db_session.bind
+    assert isinstance(bind, AsyncEngine)
+    async with bind.begin() as conn:
+        await conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public;"))
+
+    def _run_alembic(*args: str) -> None:
+        proc = subprocess.run(
+            [sys.executable, "-m", "alembic", *args],
+            cwd=str(_BACKEND_DIR),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"alembic {' '.join(args)} failed:\n{proc.stderr}"
+
+    _run_alembic("upgrade", "head")
+    _run_alembic("downgrade", "0004_resumes_extracted_links")
+    _run_alembic("upgrade", "head")
+
+    async with bind.connect() as conn:
+        check_exists = (
+            await conn.execute(
+                text(
+                    "SELECT 1 FROM pg_constraint "
+                    "WHERE conname = 'ck_profiles_active_requires_confirmed'"
+                )
+            )
+        ).scalar_one_or_none()
+        idx_exists = (
+            await conn.execute(
+                text(
+                    "SELECT 1 FROM pg_indexes WHERE indexname = 'uq_profiles_one_active_per_user'"
+                )
+            )
+        ).scalar_one_or_none()
+        assert check_exists == 1
+        assert idx_exists == 1
+
+    # Verify atomic active swap on migrated schema (confirm v1 -> activate, confirm v2 -> swap)
+    u = User(
+        email="swap.m3@example.edu",
+        password_hash="not-used",
+        full_name="Swap User",
+        consent_version="v1",
+        consent_at=datetime.now(UTC),
+    )
+    db_session.add(u)
+    await db_session.flush()
+    r = Resume(
+        user_id=u.id,
+        original_filename="swap.pdf",
+        mime_type="application/pdf",
+        storage_key="resumes/swap-key",
+        file_sha256="a" * 64,
+        size_bytes=1234,
+        version_number=1,
+    )
+    db_session.add(r)
+    await db_session.flush()
+
+    p1 = Profile(
+        user_id=u.id,
+        resume_id=r.id,
+        version_number=1,
+        generation_key="g1",
+        profile_json={"contact": {"links": {}}},
+        profile_text="Backend dev",
+        confirmed_by_user=True,
+        confirmed_at=datetime.now(UTC),
+        is_active=True,
+    )
+    p2 = Profile(
+        user_id=u.id,
+        resume_id=r.id,
+        version_number=2,
+        generation_key="g2",
+        profile_json={"contact": {"links": {}}},
+        profile_text="Fullstack dev",
+        confirmed_by_user=False,
+        is_active=False,
+    )
+    db_session.add_all([p1, p2])
+    await db_session.commit()
+
+    repo = ProfileRepository(db_session)
+    with pytest.raises(ConflictError):
+        await repo.activate_confirmed_profile(user_id=u.id, profile_id=p2.id)
+
+    p2.confirmed_by_user = True
+    p2.confirmed_at = datetime.now(UTC)
+    activated = await repo.activate_confirmed_profile(user_id=u.id, profile_id=p2.id)
+    await db_session.commit()
+    await db_session.refresh(p1)
+    assert activated.id == p2.id and activated.is_active is True
+    assert p1.is_active is False

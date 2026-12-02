@@ -14,7 +14,10 @@ from app.core.rate_limit import limiter
 from app.db.base import Base
 from app.db.session import get_db_session, validate_test_database_name
 from app.llm.fake_client import FakeLLMClient
-from app.llm.rate_limit import reset_provider_rate_limiters
+from app.llm.rate_limit import (
+    reset_provider_rate_limiters,
+    set_budget_session_factory_override,
+)
 from app.llm.router import LLMRouter
 from app.main import create_app
 from app.services.auth_service import forgot_password_limiter, resend_email_limiter
@@ -103,6 +106,7 @@ async def pg_client(db_session: AsyncSession, tmp_path: Path) -> AsyncIterator[A
     test_session_factory = async_sessionmaker(
         bind=bind, expire_on_commit=False, autoflush=False
     )
+    set_budget_session_factory_override(test_session_factory)
 
     async def _override_db() -> AsyncIterator[AsyncSession]:
         async with test_session_factory() as session:
@@ -117,6 +121,7 @@ async def pg_client(db_session: AsyncSession, tmp_path: Path) -> AsyncIterator[A
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client
+    set_budget_session_factory_override(None)
     limiter.reset()
     resend_email_limiter.reset()
     forgot_password_limiter.reset()
