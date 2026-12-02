@@ -29,6 +29,7 @@ storage/
 data/private/
 *.pdf
 *.docx
+frontend/tests/.fixtures/
 
 # OS & IDE
 .DS_Store

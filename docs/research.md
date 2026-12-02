@@ -107,8 +107,10 @@ Verified Date: **2026-11-30**
 | `alembic` | `1.20.1` | `uv add alembic` | Reversible DB migrations |
 | `psycopg` | `3.3.9` | `uv add "psycopg[binary,pool]"` | Async PostgreSQL driver (`postgresql+psycopg://`) |
 | `pgvector` | `0.5.1` | `uv add pgvector` | SQLAlchemy `Vector(1536)` column & cosine distance ops |
-| `pdfplumber` | `0.11.10` | `uv add pdfplumber` | Primary PDF text & table extraction |
-| `python-docx` | `1.2.0` | `uv add python-docx` | DOCX paragraph & table extraction |
+| `pdfplumber` | `0.11.11` | `uv add pdfplumber` | Primary PDF text & table extraction (`PdfminerException` wraps `PDFPasswordIncorrect`/`PDFSyntaxError`) |
+| `python-docx` | `1.2.0` | `uv add python-docx` | DOCX sections (`header`/`footer`) & `iter_inner_content()` (`Paragraph` + `Table`) |
+| `reportlab` *(dev)* | `5.1.3` | `uv add --dev reportlab` | Test-time synthetic PDF generation (incl. `StandardEncryption` & image PDFs; non-AGPL) |
+| `pillow` *(dev)* | `13.0.0` | `uv add --dev pillow` | Test-time synthetic scanned-image generation for `reportlab` PDF fixtures |
 | `httpx` | `0.28.1` *(1.0 is `.dev`)* | `uv add httpx` | Async HTTP client for job sources (15s timeout) |
 | `tenacity` | `9.2.1` | `uv add tenacity` | Retries with exponential backoff + jitter |
 | `typer` | `0.29.3` | `uv add typer` | Operator CLI (`python -m app.cli`) |

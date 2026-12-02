@@ -110,4 +110,22 @@
 - **Why:** Next.js Server Components cannot set `Set-Cookie` headers, and a `Path="/api/v1/auth"` cookie is only sent by browsers to `/api/v1/auth/*` URLs. Next.js 16 `afterFiles` rewrites run *after* non-dynamic App Router Route Handlers, letting `/api/v1/auth/session` handle silent refresh cleanly while all other `/api/v1/*` requests proxy to FastAPI.
 - **Alternatives rejected:** Scoping `refresh_token` to `Path="/"` (sends refresh secret on every page/asset request); bouncing expired users directly to `/login` when their `refresh_token` is still valid.
 
+### ADR-015: Defer Live Multimodal PDF Fallback to M3 & Split `resumes.error` into `error_code` / `error_message`
+- **Date:** 2026-12-02
+- **Decision:**
+  1. In M2, scanned/image-only PDFs detected by `is_extraction_garbled_or_short()` invoke a `MultimodalExtractor` `Protocol` defaulting to `DisabledMultimodalExtractor`, which marks the resume `status='failed'` with `error_code='RESUME_SCANNED_NEEDS_OCR'`. Live Gemini multimodal PDF extraction (gated by `GEMINI_TIER`) wires into this protocol in M3 alongside `LLMClient` and rate/budget controls.
+  2. Split the brief's single `resumes.error` text column into `error_code VARCHAR(64)` and `error_message TEXT`.
+  3. Set `MIN_EXTRACTED_CHARS=200` and `MIN_EXTRACTED_ALPHA_RATIO=0.65` in `Settings` as configurable initial thresholds, to be calibrated against real user resumes during M3.
+- **Why:** Keeping M2 free of live LLM/Gemini API calls keeps M2 fast, deterministic, and independent of external keys/quotas while validating the exact boundary where M3 plugs in. Separating `error_code` from `error_message` lets API consumers and UI components render tailored retry/help banners without fragile string matching.
+- **Alternatives rejected:** Pulling `GeminiClient` early into M2; storing unstructured prose-only `error` strings.
+
+### ADR-016: Pure-Python Magic-Byte/ZIP Upload Validation, ASGI Size Guard & Non-AGPL `reportlab` Fixtures
+- **Date:** 2026-12-02
+- **Decision:**
+  1. Validate uploads by extension (`.pdf`, `.docx`), `%PDF-` / `PK\x03\x04` magic bytes, and strict `zipfile.ZipFile` inspection (`[Content_Types].xml`, `word/document.xml`, and `<= 25 MB` uncompressed guard) rather than `python-magic` / `libmagic`, accepting generic client MIME types such as `application/octet-stream`.
+  2. Enforce upload size caps in a pre-parse ASGI middleware (`UploadSizeLimitMiddleware`) checking `Content-Length` and streamed chunk totals before FastAPI parses multipart bodies.
+  3. Use `reportlab` + `pillow` (dev-only) and `python-docx` to synthesize PDF/DOCX test fixtures at runtime rather than PyMuPDF (`AGPL`) or committing binary resumes.
+- **Why:** Avoids native `libmagic` DLL issues on Windows and AGPL licensing constraints while preventing oversized payloads from exhausting server memory/temp storage before handler validation.
+- **Alternatives rejected:** Relying solely on `Content-Type` headers, reading multipart bodies in route handlers before rejecting oversized payloads, or installing `PyMuPDF`.
+
 
