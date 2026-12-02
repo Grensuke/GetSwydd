@@ -60,7 +60,8 @@
 - `storage_key` `VARCHAR(255) NOT NULL UNIQUE` (`resumes/<uuid4>.pdf|docx`, never user filename)
 - `file_sha256` `VARCHAR(64) NOT NULL`
 - `size_bytes` `INTEGER NOT NULL CHECK (size_bytes > 0)`
-- `extracted_text` `TEXT NULL` (Verhoeff-validated Aadhaar, 16-digit VID, PAN, and keyword-anchored Passport masked before write; capped at `MAX_EXTRACTED_CHARS`)
+- `extracted_text` `TEXT NULL` (Verhoeff-validated Aadhaar, 16-digit VID, PAN, and keyword-anchored Passport masked before write; accepted HTTP/HTTPS labels may include inline `(url)` context; capped at `MAX_EXTRACTED_CHARS`)
+- `extracted_links` `JSONB NULL` *(array of `{"url": str, "label": str | null, "is_contact": bool}` — `0004_resumes_extracted_links`; `http`/`https` only, `<= 300` chars each, max `30` unique links in order; LinkedIn/personal-site/social links tagged `is_contact=true` and excluded alongside `mailto:` from matching/ranking prompts; never logged)*
 - `extraction_method` `VARCHAR(32) NULL CHECK (extraction_method IN ('pdfplumber', 'docx', 'multimodal'))`
 - `status` `VARCHAR(32) NOT NULL DEFAULT 'uploaded' CHECK (status IN ('uploaded', 'parsing', 'parsed', 'needs_review', 'confirmed', 'failed'))`
 - `error_code` `VARCHAR(64) NULL` (`RESUME_ENCRYPTED`, `RESUME_CORRUPT`, `RESUME_SCANNED_NEEDS_OCR`, `RESUME_TOO_LITTLE_TEXT`, `RESUME_TOO_MANY_PAGES`, `RESUME_EXTRACTION_TIMEOUT`, `RESUME_INTERRUPTED`, `RESUME_EXTRACT_ERROR`)
