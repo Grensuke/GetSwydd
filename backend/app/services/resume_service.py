@@ -31,6 +31,14 @@ logger = get_logger(__name__)
 _SAFE_CHAR_RE = re.compile(r"[^A-Za-z0-9._ -]+")
 _PDF_MIME = "application/pdf"
 _DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+_REACTIVATABLE_STATUSES = frozenset({"parsed", "needs_review", "confirmed"})
+_RETRYABLE_ERROR_CODES = frozenset(
+    {
+        "RESUME_INTERRUPTED",
+        "RESUME_EXTRACTION_TIMEOUT",
+        "RESUME_EXTRACT_ERROR",
+    }
+)
 
 
 def sanitize_filename(raw_name: str | None, ext: str) -> str:
@@ -157,6 +165,40 @@ class ResumeService:
                     code="DUPLICATE_ACTIVE_RESUME",
                     details={"existing_resume_id": str(existing.id)},
                 )
+            if existing.status in ("uploaded", "parsing"):
+                raise ConflictError(
+                    f"This exact file (v{existing.version_number}) is already being processed.",
+                    code="DUPLICATE_PROCESSING_RESUME",
+                    details={
+                        "existing_resume_id": str(existing.id),
+                        "version_number": existing.version_number,
+                        "status": existing.status,
+                        "can_reactivate": False,
+                        "can_reparse": False,
+                    },
+                )
+            if existing.status == "failed":
+                can_reparse = existing.error_code in _RETRYABLE_ERROR_CODES
+                msg = (
+                    f"You uploaded this exact file earlier (v{existing.version_number}), and "
+                    "processing failed before finishing. Try re-parsing that version instead?"
+                    if can_reparse
+                    else f"You uploaded this exact file earlier (v{existing.version_number}), and "
+                    "text extraction failed. Upload a fixed file or delete that failed version."
+                )
+                raise ConflictError(
+                    msg,
+                    code="DUPLICATE_FAILED_RESUME",
+                    details={
+                        "existing_resume_id": str(existing.id),
+                        "version_number": existing.version_number,
+                        "status": existing.status,
+                        "error_code": existing.error_code,
+                        "can_reactivate": False,
+                        "can_reparse": can_reparse,
+                    },
+                )
+            can_reactivate = existing.status in _REACTIVATABLE_STATUSES
             raise ConflictError(
                 f"You uploaded this exact file earlier (v{existing.version_number}). "
                 "Reactivate it instead?",
@@ -165,7 +207,8 @@ class ResumeService:
                     "existing_resume_id": str(existing.id),
                     "version_number": existing.version_number,
                     "status": existing.status,
-                    "can_reactivate": True,
+                    "can_reactivate": can_reactivate,
+                    "can_reparse": False,
                 },
             )
 

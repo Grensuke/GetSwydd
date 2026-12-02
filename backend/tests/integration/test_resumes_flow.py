@@ -90,15 +90,28 @@ async def test_upload_extract_reactivate_failed_isolation_and_delete(
     assert v2_detail["is_active"] is False
 
     # Scanned image PDF fails with standardized RESUME_SCANNED_NEEDS_OCR and preserves v1 active
+    scan_pdf = build_scanned_image_pdf()
     up_scan = await pg_client.post(
         "/api/v1/resumes",
         headers=CSRF,
-        files={"file": ("scan.pdf", build_scanned_image_pdf(), "application/pdf")},
+        files={"file": ("scan.pdf", scan_pdf, "application/pdf")},
     )
     assert up_scan.status_code == 201
     scan_detail = (await pg_client.get(f"/api/v1/resumes/{up_scan.json()['id']}")).json()
     assert scan_detail["status"] == "failed"
     assert scan_detail["error_code"] == "RESUME_SCANNED_NEEDS_OCR"
+
+    # Re-uploading failed scanned PDF returns 409 DUPLICATE_FAILED_RESUME with can_reactivate=False
+    dup_failed = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("scan.pdf", scan_pdf, "application/pdf")},
+    )
+    assert dup_failed.status_code == 409
+    dup_failed_err = dup_failed.json()["error"]
+    assert dup_failed_err["code"] == "DUPLICATE_FAILED_RESUME"
+    assert dup_failed_err["details"]["can_reactivate"] is False
+    assert dup_failed_err["details"]["can_reparse"] is False
 
     v1_still_active = await pg_client.get(f"/api/v1/resumes/{v1_data['id']}")
     assert v1_still_active.json()["is_active"] is True
@@ -413,6 +426,15 @@ async def test_reparse_guard_active_preservation_and_delete_mid_extraction(
     conflict = await pg_client.post(f"/api/v1/resumes/{v1_id}/reparse", headers=CSRF)
     assert conflict.status_code == 409
     assert conflict.json()["error"]["code"] == "RESUME_ALREADY_PROCESSING"
+
+    dup_processing = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("v1.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert dup_processing.status_code == 409
+    assert dup_processing.json()["error"]["code"] == "DUPLICATE_PROCESSING_RESUME"
+    assert dup_processing.json()["error"]["details"]["can_reactivate"] is False
 
     # Delete v2 and reset v1 to failed/inactive -> reparse sole version activates it!
     await pg_client.delete(f"/api/v1/resumes/{v2_id}", headers=CSRF)

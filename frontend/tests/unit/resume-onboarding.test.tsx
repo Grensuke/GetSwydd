@@ -50,7 +50,7 @@ describe("OnboardingWorkspace states", () => {
         "You uploaded this exact file earlier (v1). Reactivate it instead?",
         "DUPLICATE_INACTIVE_RESUME",
         409,
-        { existing_resume_id: "res-1", version_number: 1, can_reactivate: true },
+        { existing_resume_id: "res-1", version_number: 1, can_reactivate: true, can_reparse: false },
       ),
     });
 
@@ -62,6 +62,46 @@ describe("OnboardingWorkspace states", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Reactivate v1/i })).toBeInTheDocument();
     });
+  });
+
+  it("hides Reactivate for failed duplicates and offers Re-parse only when retryable", async () => {
+    vi.mocked(uploadResumeFile)
+      .mockResolvedValueOnce({
+        error: new ApiClientError(
+          "Text extraction failed for v1. Upload a fixed file or delete that failed version.",
+          "DUPLICATE_FAILED_RESUME",
+          409,
+          { existing_resume_id: "res-scan", version_number: 1, can_reactivate: false, can_reparse: false },
+        ),
+      })
+      .mockResolvedValueOnce({
+        error: new ApiClientError(
+          "Processing failed before finishing for v2. Try re-parsing that version instead?",
+          "DUPLICATE_FAILED_RESUME",
+          409,
+          { existing_resume_id: "res-int", version_number: 2, can_reactivate: false, can_reparse: true },
+        ),
+      });
+
+    render(<OnboardingWorkspace initialResumes={[]} initialSelectedDetail={null} />);
+    const input = screen.getByLabelText("Choose resume file") as HTMLInputElement;
+
+    fireEvent.change(input, {
+      target: { files: [new File(["%PDF-1.4"], "scan.pdf", { type: "application/pdf" })] },
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/Existing version found \(v1\)/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /Reactivate/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Re-parse/i })).not.toBeInTheDocument();
+
+    fireEvent.change(input, {
+      target: { files: [new File(["%PDF-1.4"], "interrupted.pdf", { type: "application/pdf" })] },
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Re-parse v2/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /Reactivate/i })).not.toBeInTheDocument();
   });
 
   it("renders failure error_code and retry button for interrupted extractions", () => {

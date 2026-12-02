@@ -73,6 +73,8 @@ export function OnboardingWorkspace({
     resumeId: string;
     versionNumber: number;
     message: string;
+    canReactivate: boolean;
+    canReparse: boolean;
   } | null>(null);
 
   const pollingTargetId =
@@ -165,13 +167,26 @@ export function OnboardingWorkspace({
     setUploading(false);
 
     if (error) {
-      if (error.code === "DUPLICATE_INACTIVE_RESUME" && error.details && typeof error.details === "object") {
-        const details = error.details as { existing_resume_id?: string; version_number?: number };
+      if (
+        (error.code === "DUPLICATE_INACTIVE_RESUME" ||
+          error.code === "DUPLICATE_FAILED_RESUME" ||
+          error.code === "DUPLICATE_PROCESSING_RESUME") &&
+        error.details &&
+        typeof error.details === "object"
+      ) {
+        const details = error.details as {
+          existing_resume_id?: string;
+          version_number?: number;
+          can_reactivate?: boolean;
+          can_reparse?: boolean;
+        };
         if (details.existing_resume_id) {
           setInactiveDuplicate({
             resumeId: details.existing_resume_id,
             versionNumber: details.version_number ?? 1,
             message: error.message,
+            canReactivate: details.can_reactivate === true,
+            canReparse: details.can_reparse === true,
           });
           return;
         }
@@ -264,16 +279,34 @@ export function OnboardingWorkspace({
             <p className="text-[12px]">{inactiveDuplicate.message}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              className="min-h-[44px]"
-              disabled={busyId === inactiveDuplicate.resumeId}
-              onClick={() => handleReactivate(inactiveDuplicate.resumeId)}
-            >
-              <RotateCcw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-              <span>Reactivate v{inactiveDuplicate.versionNumber}</span>
-            </Button>
+            {inactiveDuplicate.canReactivate ? (
+              <Button
+                type="button"
+                size="sm"
+                className="min-h-[44px]"
+                disabled={busyId === inactiveDuplicate.resumeId}
+                onClick={() => handleReactivate(inactiveDuplicate.resumeId)}
+              >
+                <RotateCcw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>Reactivate v{inactiveDuplicate.versionNumber}</span>
+              </Button>
+            ) : null}
+            {inactiveDuplicate.canReparse ? (
+              <Button
+                type="button"
+                size="sm"
+                className="min-h-[44px]"
+                disabled={busyId === inactiveDuplicate.resumeId}
+                onClick={() => {
+                  const targetId = inactiveDuplicate.resumeId;
+                  setInactiveDuplicate(null);
+                  void handleReparse(targetId);
+                }}
+              >
+                <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>Re-parse v{inactiveDuplicate.versionNumber}</span>
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="sm"
