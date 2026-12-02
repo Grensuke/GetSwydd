@@ -72,3 +72,9 @@ export function formatExtractionSource(
       return method ? "Text extracted" : null;
   }
 }
+
+export function selectReadyActiveResume<T extends { is_active: boolean; status: string }>(
+  resumes: readonly T[],
+): T | null {
+  return resumes.find((r) => r.is_active && r.status === "parsed") ?? null;
+}

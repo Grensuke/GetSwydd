@@ -5,13 +5,13 @@ import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatExtractionSource } from "@/lib/resume-labels";
+import { formatExtractionSource, selectReadyActiveResume } from "@/lib/resume-labels";
 import { getServerResumesState, getServerSession } from "@/lib/server-auth";
 
 export default async function DashboardPage() {
   const [{ user }, { resumes }] = await Promise.all([getServerSession(), getServerResumesState()]);
   const firstName = user?.full_name.trim().split(/\s+/)[0] || "there";
-  const activeResume = resumes.find((r) => r.is_active) ?? null;
+  const activeResume = selectReadyActiveResume(resumes);
 
   return (
     <div className="space-y-6">

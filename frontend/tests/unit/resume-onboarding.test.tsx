@@ -8,6 +8,7 @@ vi.mock("next/navigation", () => ({
 import { OnboardingWorkspace } from "@/components/onboarding-workspace";
 import { validateResumeSelection } from "@/components/resume-upload-dropzone";
 import { ApiClientError, uploadResumeFile } from "@/lib/api-client";
+import { selectReadyActiveResume } from "@/lib/resume-labels";
 
 vi.mock("@/lib/api-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api-client")>();
@@ -261,5 +262,12 @@ describe("OnboardingWorkspace states", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("treats active resume as ready on dashboard only when is_active and status is parsed", () => {
+    expect(selectReadyActiveResume([{ is_active: true, status: "parsing" }])).toBeNull();
+    expect(selectReadyActiveResume([{ is_active: true, status: "failed" }])).toBeNull();
+    expect(selectReadyActiveResume([{ is_active: false, status: "parsed" }])).toBeNull();
+    expect(selectReadyActiveResume([{ id: "ok", is_active: true, status: "parsed" }])?.id).toBe("ok");
   });
 });
