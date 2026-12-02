@@ -1,7 +1,15 @@
 import { cookies } from "next/headers";
 import { cache } from "react";
 
-import type { ResumeDetail, ResumePublic, UserPublic } from "@/lib/api-client";
+import type {
+  PreferencesPublic,
+  ProfileVersionItem,
+  ProfileWorkspaceStatePublic,
+  ResumeDetail,
+  ResumePublic,
+  SkillTaxonomyItem,
+  UserPublic,
+} from "@/lib/api-client";
 
 const BACKEND_INTERNAL_URL = (process.env.BACKEND_INTERNAL_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
@@ -79,5 +87,103 @@ export async function getServerResumesState(): Promise<{
     return { resumes, activeDetail };
   } catch {
     return { resumes: [], activeDetail: null };
+  }
+}
+
+export async function getServerProfileWorkspace(): Promise<{
+  state: ProfileWorkspaceStatePublic;
+  versions: ProfileVersionItem[];
+  taxonomy: SkillTaxonomyItem[];
+  resumeDetailsById: Record<string, ResumeDetail>;
+}> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return {
+      state: { active: null, draft: null },
+      versions: [],
+      taxonomy: [],
+      resumeDetailsById: {},
+    };
+  }
+
+  try {
+    const [stateRes, versionsRes, taxRes] = await Promise.all([
+      fetch(`${BACKEND_INTERNAL_URL}/api/v1/profile/state`, {
+        headers: { Cookie: cookieHeader },
+        cache: "no-store",
+      }),
+      fetch(`${BACKEND_INTERNAL_URL}/api/v1/profile/versions`, {
+        headers: { Cookie: cookieHeader },
+        cache: "no-store",
+      }),
+      fetch(`${BACKEND_INTERNAL_URL}/api/v1/skills/taxonomy`, {
+        headers: { Cookie: cookieHeader },
+        cache: "no-store",
+      }),
+    ]);
+
+    const state: ProfileWorkspaceStatePublic = stateRes.ok
+      ? ((await stateRes.json()) as ProfileWorkspaceStatePublic)
+      : { active: null, draft: null };
+    const versions: ProfileVersionItem[] = versionsRes.ok
+      ? ((await versionsRes.json()) as ProfileVersionItem[])
+      : [];
+    const taxonomy: SkillTaxonomyItem[] = taxRes.ok
+      ? ((await taxRes.json()) as SkillTaxonomyItem[])
+      : [];
+
+    const resumeIds = Array.from(
+      new Set(
+        [state.active?.resume_id, state.draft?.resume_id, ...versions.map((v) => v.resume_id)].filter(
+          (id): id is string => Boolean(id),
+        ),
+      ),
+    );
+
+    const detailEntries = await Promise.all(
+      resumeIds.map(async (id) => {
+        const res = await fetch(`${BACKEND_INTERNAL_URL}/api/v1/resumes/${id}`, {
+          headers: { Cookie: cookieHeader },
+          cache: "no-store",
+        });
+        if (!res.ok) return null;
+        return [id, (await res.json()) as ResumeDetail] as const;
+      }),
+    );
+
+    const resumeDetailsById: Record<string, ResumeDetail> = {};
+    for (const entry of detailEntries) {
+      if (entry) {
+        resumeDetailsById[entry[0]] = entry[1];
+      }
+    }
+
+    return { state, versions, taxonomy, resumeDetailsById };
+  } catch {
+    return {
+      state: { active: null, draft: null },
+      versions: [],
+      taxonomy: [],
+      resumeDetailsById: {},
+    };
+  }
+}
+
+export async function getServerPreferences(): Promise<PreferencesPublic | null> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return null;
+  }
+  try {
+    const res = await fetch(`${BACKEND_INTERNAL_URL}/api/v1/preferences`, {
+      headers: { Cookie: cookieHeader },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return null;
+    }
+    return (await res.json()) as PreferencesPublic;
+  } catch {
+    return null;
   }
 }
