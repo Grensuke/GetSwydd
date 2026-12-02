@@ -63,6 +63,44 @@ class ResumeRepository:
         await self.session.flush()
         return resume
 
+    async def atomic_queue_reparse(
+        self,
+        *,
+        resume_id: UUID,
+        user_id: UUID,
+        now: datetime,
+    ) -> Resume | None:
+        """Atomically transition a non-processing owned resume to uploaded for reparse."""
+        stmt = (
+            update(Resume)
+            .where(
+                Resume.id == resume_id,
+                Resume.user_id == user_id,
+                Resume.status.notin_(("uploaded", "parsing")),
+            )
+            .values(
+                status="uploaded",
+                error_code=None,
+                error_message=None,
+                updated_at=now,
+            )
+            .returning(Resume)
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def activate_if_none_active(self, user_id: UUID, resume_id: UUID) -> None:
+        """Activate resume_id only when the user currently has no active resume."""
+        active_stmt = select(Resume.id).where(
+            Resume.user_id == user_id,
+            Resume.is_active.is_(True),
+        )
+        if (await self.session.execute(active_stmt)).scalar_one_or_none() is not None:
+            return
+        target = await self.get_by_id_for_user(resume_id, user_id)
+        if target is not None:
+            target.is_active = True
+            await self.session.flush()
+
     async def activate_resume(self, user_id: UUID, resume_id: UUID) -> Resume | None:
         """Atomically deactivate other active resumes for user_id and activate resume_id."""
         await self.session.execute(

@@ -355,3 +355,109 @@ async def test_startup_recovery_and_extraction_timeout(
     assert timed_out is not None
     assert timed_out.status == "failed"
     assert timed_out.error_code == "RESUME_EXTRACTION_TIMEOUT"
+
+
+async def test_reparse_guard_active_preservation_and_delete_mid_extraction(
+    pg_client: AsyncClient,
+    db_session: AsyncSession,
+    tmp_path: object,
+) -> None:
+    """Reparse rejects 409 while parsing, keeps active v2, activates sole, and survives delete."""
+    from pathlib import Path
+
+    from app.resume.extract_text import ExtractionResult
+
+    assert isinstance(tmp_path, Path)
+    await _signup(pg_client, "reparse.m2@example.edu")
+    pdf_bytes = build_single_column_pdf()
+    docx_bytes = build_docx_with_header_and_table()
+
+    up1 = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("v1.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert up1.status_code == 201
+    v1_id = up1.json()["id"]
+
+    up2 = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={
+            "file": (
+                "v2.docx",
+                docx_bytes,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert up2.status_code == 201
+    v2_id = up2.json()["id"]
+
+    # Reparse inactive v1 succeeds without switching active away from v2
+    reparse_v1 = await pg_client.post(f"/api/v1/resumes/{v1_id}/reparse", headers=CSRF)
+    assert reparse_v1.status_code == 202
+    v1_after = (await pg_client.get(f"/api/v1/resumes/{v1_id}")).json()
+    v2_after = (await pg_client.get(f"/api/v1/resumes/{v2_id}")).json()
+    assert v1_after["status"] == "parsed"
+    assert v1_after["is_active"] is False
+    assert v2_after["is_active"] is True
+
+    # Reparse while status is already parsing/uploaded returns 409 RESUME_ALREADY_PROCESSING
+    repo = ResumeRepository(db_session)
+    v1_row = await repo.get_by_id_internal(UUID(v1_id))
+    assert v1_row is not None
+    v1_row.status = "parsing"
+    await db_session.commit()
+
+    conflict = await pg_client.post(f"/api/v1/resumes/{v1_id}/reparse", headers=CSRF)
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "RESUME_ALREADY_PROCESSING"
+
+    # Delete v2 and reset v1 to failed/inactive -> reparse sole version activates it!
+    await pg_client.delete(f"/api/v1/resumes/{v2_id}", headers=CSRF)
+    db_session.expire_all()
+    v1_row = await repo.get_by_id_internal(UUID(v1_id))
+    assert v1_row is not None
+    v1_row.status = "failed"
+    v1_row.is_active = False
+    await db_session.commit()
+
+    reparse_sole = await pg_client.post(f"/api/v1/resumes/{v1_id}/reparse", headers=CSRF)
+    assert reparse_sole.status_code == 202
+    v1_sole_after = (await pg_client.get(f"/api/v1/resumes/{v1_id}")).json()
+    assert v1_sole_after["status"] == "parsed"
+    assert v1_sole_after["is_active"] is True
+
+    # Mid-extraction deletion: delete row while extraction runs -> returns quietly without raising
+    import asyncio
+
+    bind = db_session.bind
+    assert isinstance(bind, AsyncEngine)
+    session_factory = async_sessionmaker(bind=bind, expire_on_commit=False, autoflush=False)
+    settings = get_settings()
+    storage = LocalDiskStorage(tmp_path / "storage")
+    started = asyncio.Event()
+    proceed = asyncio.Event()
+
+    async def _blocking_extract(*_args: object, **_kwargs: object) -> ExtractionResult:
+        started.set()
+        await proceed.wait()
+        return ExtractionResult(text="Cleaned text", method="pdfplumber", truncated=False)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.resume_service.extract_resume_text", _blocking_extract)
+        task = asyncio.create_task(
+            process_resume_extraction(
+                resume_id=UUID(v1_id),
+                session_factory=session_factory,
+                storage=storage,
+                settings=settings,
+                activate_on_success=False,
+            )
+        )
+        await started.wait()
+        del_res = await pg_client.delete(f"/api/v1/resumes/{v1_id}", headers=CSRF)
+        assert del_res.status_code == 200
+        proceed.set()
+        await task

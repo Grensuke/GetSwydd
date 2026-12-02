@@ -9,6 +9,7 @@ from typing import Literal, cast
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import Settings
 from app.core.errors import AppError, ConflictError, NotFoundError, ValidationDomainError
@@ -230,26 +231,35 @@ class ResumeService:
         return _to_detail(resume)
 
     async def queue_reparse(self, *, user_id: UUID, resume_id: UUID) -> ResumePublic:
-        """Reset resume to 'uploaded' for background re-extraction."""
-        resume = await self.repo.get_by_id_for_user(resume_id, user_id)
-        if resume is None:
-            raise NotFoundError("Resume not found.", code="RESUME_NOT_FOUND")
-        if not await self.storage.exists(resume.storage_key):
+        """Atomically reset an idle owned resume to 'uploaded' for background re-extraction."""
+        now = datetime.now(UTC)
+        updated = await self.repo.atomic_queue_reparse(
+            resume_id=resume_id,
+            user_id=user_id,
+            now=now,
+        )
+        if updated is None:
+            existing = await self.repo.get_by_id_for_user(resume_id, user_id)
+            if existing is None:
+                raise NotFoundError("Resume not found.", code="RESUME_NOT_FOUND")
+            raise ConflictError(
+                "This resume is already being processed. Please wait a moment.",
+                code="RESUME_ALREADY_PROCESSING",
+            )
+        if not await self.storage.exists(updated.storage_key):
+            await self.repo.session.rollback()
             raise ValidationDomainError(
                 "Original file is missing from storage; please upload a new copy.",
                 code="STORAGE_OBJECT_MISSING",
             )
-        resume.status = "uploaded"
-        resume.error_code = None
-        resume.error_message = None
         await self.repo.add_audit_event(
             user_id=user_id,
             event="resume_reparse_queued",
-            meta_json={"resume_id": str(resume.id)},
+            meta_json={"resume_id": str(updated.id)},
         )
         await self.repo.session.commit()
-        await self.repo.session.refresh(resume)
-        return _to_public(resume)
+        await self.repo.session.refresh(updated)
+        return _to_public(updated)
 
     async def reactivate_resume(self, *, user_id: UUID, resume_id: UUID) -> ResumePublic:
         """Promote an existing parsed resume version to active without re-uploading."""
@@ -299,88 +309,101 @@ async def process_resume_extraction(
     storage: StorageBackend,
     settings: Settings,
     multimodal_extractor: MultimodalExtractor | None = None,
+    activate_on_success: bool = True,
 ) -> None:
-    """Extract text for resume_id in a fresh DB session; activate only on success."""
+    """Extract text for resume_id in a fresh DB session; handle deleted rows quietly."""
     async with session_factory() as session:
         repo = ResumeRepository(session)
-        resume = await repo.get_by_id_internal(resume_id)
-        if resume is None:
-            return
-
-        resume.status = "parsing"
-        resume.error_code = None
-        resume.error_message = None
-        await session.commit()
-
-        kind: Literal["pdf", "docx"] = "pdf" if resume.mime_type == _PDF_MIME else "docx"
         try:
-            raw_bytes = await storage.open(resume.storage_key)
-            result = await asyncio.wait_for(
-                extract_resume_text(
-                    raw_bytes,
-                    kind=kind,
-                    settings=settings,
-                    multimodal_extractor=multimodal_extractor,
-                ),
-                timeout=settings.resume_extraction_timeout_seconds,
-            )
-        except TimeoutError:
-            resume.status = "failed"
-            resume.error_code = "RESUME_EXTRACTION_TIMEOUT"
-            resume.error_message = (
-                "Text extraction timed out. Click Re-parse or upload a simpler PDF."
-            )
+            resume = await repo.get_by_id_internal(resume_id)
+            if resume is None:
+                return
+
+            resume.status = "parsing"
+            resume.error_code = None
+            resume.error_message = None
+            await session.commit()
+
+            kind: Literal["pdf", "docx"] = "pdf" if resume.mime_type == _PDF_MIME else "docx"
+            try:
+                raw_bytes = await storage.open(resume.storage_key)
+                result = await asyncio.wait_for(
+                    extract_resume_text(
+                        raw_bytes,
+                        kind=kind,
+                        settings=settings,
+                        multimodal_extractor=multimodal_extractor,
+                    ),
+                    timeout=settings.resume_extraction_timeout_seconds,
+                )
+            except TimeoutError:
+                resume.status = "failed"
+                resume.error_code = "RESUME_EXTRACTION_TIMEOUT"
+                resume.error_message = (
+                    "Text extraction timed out. Click Re-parse or upload a simpler PDF."
+                )
+                await repo.add_audit_event(
+                    user_id=resume.user_id,
+                    event="resume_extract_failed",
+                    meta_json={"resume_id": str(resume_id), "error_code": resume.error_code},
+                )
+                await session.commit()
+                return
+            except ResumeExtractionError as exc:
+                resume.status = "failed"
+                resume.error_code = exc.error_code
+                resume.error_message = exc.message
+                await repo.add_audit_event(
+                    user_id=resume.user_id,
+                    event="resume_extract_failed",
+                    meta_json={"resume_id": str(resume_id), "error_code": exc.error_code},
+                )
+                await session.commit()
+                return
+            except Exception:  # noqa: BLE001 - capture unexpected extraction errors safely
+                logger.exception(
+                    "Unexpected resume extraction error",
+                    extra={"extra_fields": {"resume_id": str(resume_id)}},
+                )
+                resume.status = "failed"
+                resume.error_code = "RESUME_EXTRACT_ERROR"
+                resume.error_message = (
+                    "Unexpected error while reading file. Please try re-uploading."
+                )
+                await repo.add_audit_event(
+                    user_id=resume.user_id,
+                    event="resume_extract_failed",
+                    meta_json={"resume_id": str(resume_id), "error_code": resume.error_code},
+                )
+                await session.commit()
+                return
+
+            resume.extracted_text = result.text
+            resume.extraction_method = result.method
+            resume.status = "parsed"
+            resume.error_code = None
+            resume.error_message = None
+            if activate_on_success:
+                await repo.activate_resume(resume.user_id, resume.id)
+            else:
+                await repo.activate_if_none_active(resume.user_id, resume.id)
             await repo.add_audit_event(
                 user_id=resume.user_id,
-                event="resume_extract_failed",
-                meta_json={"resume_id": str(resume_id), "error_code": resume.error_code},
+                event="resume_extract_ok",
+                meta_json={
+                    "resume_id": str(resume.id),
+                    "method": result.method,
+                    "char_count": len(result.text),
+                    "truncated": result.truncated,
+                },
             )
             await session.commit()
-            return
-        except ResumeExtractionError as exc:
-            resume.status = "failed"
-            resume.error_code = exc.error_code
-            resume.error_message = exc.message
-            await repo.add_audit_event(
-                user_id=resume.user_id,
-                event="resume_extract_failed",
-                meta_json={"resume_id": str(resume_id), "error_code": exc.error_code},
-            )
-            await session.commit()
-            return
-        except Exception:  # noqa: BLE001 - capture unexpected extraction errors safely
-            logger.exception(
-                "Unexpected resume extraction error",
+        except StaleDataError:
+            await session.rollback()
+            logger.info(
+                "Resume deleted mid-extraction; skipping status update",
                 extra={"extra_fields": {"resume_id": str(resume_id)}},
             )
-            resume.status = "failed"
-            resume.error_code = "RESUME_EXTRACT_ERROR"
-            resume.error_message = "Unexpected error while reading file. Please try re-uploading."
-            await repo.add_audit_event(
-                user_id=resume.user_id,
-                event="resume_extract_failed",
-                meta_json={"resume_id": str(resume_id), "error_code": resume.error_code},
-            )
-            await session.commit()
-            return
-
-        resume.extracted_text = result.text
-        resume.extraction_method = result.method
-        resume.status = "parsed"
-        resume.error_code = None
-        resume.error_message = None
-        await repo.activate_resume(resume.user_id, resume.id)
-        await repo.add_audit_event(
-            user_id=resume.user_id,
-            event="resume_extract_ok",
-            meta_json={
-                "resume_id": str(resume.id),
-                "method": result.method,
-                "char_count": len(result.text),
-                "truncated": result.truncated,
-            },
-        )
-        await session.commit()
 
 
 async def recover_stuck_resumes_on_startup(

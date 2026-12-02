@@ -87,7 +87,8 @@ async def pg_client(db_session: AsyncSession, tmp_path: Path) -> AsyncIterator[A
     )
 
     async def _override_db() -> AsyncIterator[AsyncSession]:
-        yield db_session
+        async with test_session_factory() as session:
+            yield session
 
     app.dependency_overrides[get_db_session] = _override_db
     app.dependency_overrides[get_resume_session_factory] = lambda: test_session_factory

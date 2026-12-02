@@ -86,6 +86,30 @@ describe("OnboardingWorkspace states", () => {
     expect(screen.getByRole("button", { name: /Retry extraction/i })).toBeInTheDocument();
   });
 
+  it("disables Re-parse and Delete while status is uploaded or parsing", () => {
+    const uploadedResume = {
+      id: "res-up",
+      original_filename: "cv.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 2048,
+      extraction_method: null,
+      status: "uploaded" as const,
+      error_code: null,
+      error_message: null,
+      version_number: 1,
+      is_active: false,
+      uploaded_at: "2026-12-02T00:00:00Z",
+      updated_at: "2026-12-02T00:00:00Z",
+      extracted_char_count: null,
+    };
+
+    render(
+      <OnboardingWorkspace initialResumes={[uploadedResume]} initialSelectedDetail={uploadedResume} />,
+    );
+    expect(screen.getByRole("button", { name: /Re-parse/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Delete/i })).toBeDisabled();
+  });
+
   it("caps polling around 90s and shows Retry prompt when extraction stalls", async () => {
     vi.useFakeTimers();
     try {

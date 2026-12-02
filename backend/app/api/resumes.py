@@ -78,6 +78,7 @@ async def upload_resume(
         session_factory=session_factory,
         storage=storage,
         settings=settings,
+        activate_on_success=True,
     )
     return created
 
@@ -137,6 +138,7 @@ async def reparse_resume(
         session_factory=session_factory,
         storage=storage,
         settings=settings,
+        activate_on_success=False,
     )
     return updated
 

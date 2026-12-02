@@ -332,7 +332,11 @@ export function OnboardingWorkspace({
                 size="sm"
                 variant="outline"
                 className="min-h-[44px]"
-                disabled={busyId === selected.id || selected.status === "parsing"}
+                disabled={
+                  busyId === selected.id ||
+                  selected.status === "uploaded" ||
+                  selected.status === "parsing"
+                }
                 onClick={() => handleReparse(selected.id)}
               >
                 <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -343,7 +347,11 @@ export function OnboardingWorkspace({
                 size="sm"
                 variant="outline"
                 className="min-h-[44px] text-danger-text hover:bg-danger-soft"
-                disabled={busyId === selected.id}
+                disabled={
+                  busyId === selected.id ||
+                  selected.status === "uploaded" ||
+                  selected.status === "parsing"
+                }
                 onClick={() => handleDelete(selected.id)}
               >
                 <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
