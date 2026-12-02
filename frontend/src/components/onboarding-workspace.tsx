@@ -26,12 +26,18 @@ import {
   type ResumeDetail,
   type ResumePublic,
 } from "@/lib/api-client";
-import { formatExtractionSource, formatResumeError } from "@/lib/resume-labels";
+import {
+  formatExtractionSource,
+  formatResumeError,
+  isReadyResumeStatus,
+} from "@/lib/resume-labels";
 
 const RETRYABLE_ERROR_CODES = new Set([
   "RESUME_INTERRUPTED",
   "RESUME_EXTRACTION_TIMEOUT",
+  "RESUME_OCR_TIMEOUT",
   "RESUME_EXTRACT_ERROR",
+  "RESUME_PROFILE_PARSE_ERROR",
 ]);
 
 function formatBytes(bytes: number): string {
@@ -42,14 +48,19 @@ function formatBytes(bytes: number): string {
 }
 
 function StatusBadge({ status, isActive }: { status: ResumePublic["status"]; isActive: boolean }) {
-  if (isActive && status === "parsed") {
-    return <Badge variant="success">Active · Parsed</Badge>;
+  if (isActive && isReadyResumeStatus(status)) {
+    return (
+      <Badge variant="success">
+        {status === "confirmed" ? "Active · Confirmed" : "Active · Parsed"}
+      </Badge>
+    );
   }
   switch (status) {
     case "parsed":
-    case "needs_review":
     case "confirmed":
       return <Badge variant="success">Parsed</Badge>;
+    case "needs_review":
+      return <Badge variant="success">Ready for review</Badge>;
     case "uploaded":
     case "parsing":
       return <Badge variant="accent">Extracting</Badge>;
@@ -354,7 +365,7 @@ export function OnboardingWorkspace({
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
-              {!selected.is_active && selected.status === "parsed" ? (
+              {!selected.is_active && isReadyResumeStatus(selected.status) ? (
                 <Button
                   type="button"
                   size="sm"
@@ -469,7 +480,7 @@ export function OnboardingWorkspace({
               );
             })() : null}
 
-            {selected.status === "parsed" && selected.extracted_text ? (() => {
+            {isReadyResumeStatus(selected.status) && selected.extracted_text ? (() => {
               const safeLinks = (selected.extracted_links ?? []).filter(
                 (item) => item.url.startsWith("https://") || item.url.startsWith("http://"),
               );
@@ -603,7 +614,7 @@ export function OnboardingWorkspace({
                     >
                       {isCurrent ? "Viewing" : "Inspect"}
                     </Button>
-                    {!item.is_active && item.status === "parsed" ? (
+                    {!item.is_active && isReadyResumeStatus(item.status) ? (
                       <Button
                         type="button"
                         size="sm"

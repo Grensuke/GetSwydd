@@ -129,4 +129,42 @@
 - **Why:** Avoids native `libmagic` DLL issues on Windows and AGPL licensing constraints while preventing oversized payloads from exhausting server memory/temp storage before handler validation.
 - **Alternatives rejected:** Relying solely on `Content-Type` headers, reading multipart bodies in route handlers before rejecting oversized payloads, or installing `PyMuPDF`.
 
+### ADR-017: Isolated Per-Task `subprocess.Popen` Extraction Worker & Separate Stage Timeouts
+- **Date:** 2026-12-02
+- **Decision:**
+  1. Run synchronous PDF/DOCX extraction inside a per-task isolated `subprocess.Popen` worker (`python -m app.resume._extract_subproc`) invoked via `asyncio.to_thread()` and bounded by an event-loop `asyncio.Semaphore(EXTRACTION_MAX_WORKERS)`. On timeout or coroutine cancellation, kill and reap only that single child process (`proc.kill()` + `proc.communicate()`), leaving the semaphore and sibling extractions unaffected.
+  2. Replace the single shared 30s timeout with dedicated configurable timeout budgets: `RESUME_LOCAL_EXTRACT_TIMEOUT_SECONDS=15.0`, `RESUME_MULTIMODAL_TIMEOUT_SECONDS=25.0`, `LLM_PARSE_TIMEOUT_SECONDS=30.0`, and `EMBEDDING_TIMEOUT_SECONDS=15.0`.
+- **Why:**
+  - `asyncio.to_thread()` + `asyncio.wait_for()` cancels only the Python awaitable while leaving hung `pdfplumber` threads running until process exit.
+  - Terminating individual worker PIDs inside a shared `ProcessPoolExecutor` corrupts the pool (`BrokenProcessPool`) for concurrent/queued uploads.
+  - Empirically verified on Windows Python 3.13 with `app.core.loop:selector_loop_factory` (`psycopg` async requirement): `asyncio.create_subprocess_exec()` raises `NotImplementedError` under `SelectorEventLoop`, whereas `subprocess.Popen` inside `asyncio.to_thread()` works identically on Windows `SelectorEventLoop` and Linux.
+- **Alternatives rejected:** Killing PIDs in a shared `ProcessPoolExecutor` (breaks concurrent jobs), `asyncio.create_subprocess_exec` (`NotImplementedError` on Windows `SelectorEventLoop`), and `pebble.ProcessPool` (adds long-lived pool spawning under `uvicorn --reload` on Windows `spawn` without reducing per-task isolation).
+
+### ADR-018: Draft-First Profile Lifecycle, Monotonic Versioning, `generation_key` Idempotency & `ON DELETE RESTRICT`
+- **Date:** 2026-12-02
+- **Decision:**
+  1. Every profile created in M3 starts as an unconfirmed inactive draft (`confirmed_by_user=FALSE`, `is_active=FALSE`) so re-uploading or re-parsing a resume never disturbs an existing confirmed active profile until the student explicitly confirms it in M4. Matching (M5+) requires both `confirmed_by_user=TRUE` and `is_active=TRUE`.
+  2. `profiles.version_number` is monotonically allocated per user under `pg_advisory_xact_lock('profile:<user_id>')` (decoupled from `resumes.version_number`), and `UNIQUE (user_id, generation_key)` prevents background retries from creating duplicate profiles or skills.
+  3. `profiles.resume_id` uses `ON DELETE RESTRICT` instead of `CASCADE`: `DELETE /api/v1/resumes/{id}` returns `409 RESUME_HAS_CONFIRMED_PROFILE` when a confirmed profile references that resume (and cleans up unconfirmed drafts explicitly first), while account deletion (`DELETE /api/v1/me` in M9) explicitly deletes `profiles` before `resumes` and `users`.
+- **Why:** Prevents background extraction retries or new resume experiments from silently overwriting confirmed career profiles or wiping confirmed data on accidental resume deletion.
+- **Alternatives rejected:** `ON DELETE CASCADE` on `profiles.resume_id` (risks silent loss of confirmed profiles) or auto-activating unconfirmed LLM drafts.
+
+### ADR-019: Strict Structured LLM Routing, Privacy-Gated Embeddings & Deterministic Post-Filters
+- **Date:** 2026-12-02
+- **Decision:**
+  1. Transform Pydantic v2 schemas via `to_strict_json_schema()` for Groq `gpt-oss` structured outputs (no arbitrary `dict` maps; explicit `additionalProperties: false` and complete `required` lists) and wire `GeminiClient` using `langchain-google-genai` `thinking_level` (`reasoning_effort` alias), `output_dimensionality=1536` + manual L2 normalization, and `"type": "media"` multimodal PDF blocks.
+  2. Enforce fail-closed free-tier Gemini gating (`GEMINI_TIER=free`) via backend-only `OWNER_USER_EMAILS` (`app_env="production"` disables `is_owner_dev`) across outage fallback, embeddings (nullable `profile.embedding` on gate/timeout), and scanned-PDF OCR.
+  3. Reject oversized single-call resumes with `RESUME_TOO_LARGE_FOR_PARSING` instead of silent truncation, synchronize persistent UTC-day LLM spend into per-provider `ProviderRateLimiter`s across retries, and enforce post-LLM deterministic checks (`validate_profile_dates`, `verify_profile_urls`, DPDP `sanitize_resume_profile` rejecting date/12-digit ID phone lookalikes, `<=200`-char sentence-bounded `verify_skill_evidence`, and exact/alias-only matching for `<=3`-char skills).
+- **Why:** Ensures structured profile parsing remains privacy-safe on free Gemini tiers, resilient against prompt injection and unsupported skill claims, accurately bounded for token/cost budgets, and consistent between production persistence and `evals.run_eval`.
+- **Alternatives rejected:** Silent truncation of oversized resumes, fuzzy-matching short language tokens (`C`/`R`/`Go`), trusting unverified LLM URLs, or storing unvalidated free-text LLM output directly.
+
+### ADR-020: Scoped Run Call Counters, Shared PostgreSQL Daily Budget Reservations & Separate Active/Draft Endpoints
+- **Date:** 2026-12-03
+- **Decision:**
+  1. Bind `max_calls_per_run` via `contextvars.ContextVar` (`llm_run_scope`) per background resume parse job or `evals.run_eval` batch run instead of accumulating a process-lifetime counter on `ProviderRateLimiter`.
+  2. Enforce daily USD caps via PostgreSQL (`llm_daily_budgets` + `llm_budget_reservations`, `0006_llm_daily_budgets`) with `SELECT ... FOR UPDATE` atomic reservations prior to provider SDK calls, exact-once settlement after provider usage, release on network/timeout errors, automatic expiration of stale crashed leases, and fail-closed `LLMBudgetExceededError` if budget storage is unavailable.
+  3. Enforce `ck_profiles_active_requires_confirmed` (`NOT is_active OR confirmed_by_user`) in DB (`0005` + `0006` backstop) and ORM, and expose `GET /api/v1/profile/draft` + `GET /api/v1/profile/state` (`ProfileWorkspaceStatePublic`) alongside `GET /api/v1/profile` so M4 can review newer drafts separately without modifying active confirmed profiles.
+- **Why:** Prevents process-lifetime lockout in long-running API servers, prevents concurrent requests or multiple workers from overspending daily LLM budgets, recovers cleanly from mid-call crashes, and ensures newer drafts remain cleanly accessible for M4 without destabilizing M5 matching.
+- **Alternatives rejected:** Process-global `_run_calls` integers, in-memory-only daily spend trackers, or mutating `GET /api/v1/profile` to hide the confirmed active profile when a newer unconfirmed draft exists.
+
 

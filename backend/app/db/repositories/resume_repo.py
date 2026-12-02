@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import CursorResult, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -51,6 +51,13 @@ class ResumeRepository:
             {"uid": str(user_id)},
         )
 
+    async def acquire_user_active_lock(self, user_id: UUID) -> None:
+        """Serialize per-user active-resume transitions across concurrent workers."""
+        await self.session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+            {"lock_key": f"active_resume:{user_id}"},
+        )
+
     async def count_for_user(self, user_id: UUID) -> int:
         """Count stored resumes owned by user_id."""
         stmt = select(func.count(Resume.id)).where(Resume.user_id == user_id)
@@ -89,6 +96,7 @@ class ResumeRepository:
                 status="uploaded",
                 error_code=None,
                 error_message=None,
+                parse_generation_id=uuid4(),
                 updated_at=now,
             )
             .returning(Resume)
@@ -97,6 +105,7 @@ class ResumeRepository:
 
     async def activate_if_none_active(self, user_id: UUID, resume_id: UUID) -> None:
         """Activate resume_id only when the user currently has no active resume."""
+        await self.acquire_user_active_lock(user_id)
         active_stmt = select(Resume.id).where(
             Resume.user_id == user_id,
             Resume.is_active.is_(True),
@@ -110,6 +119,7 @@ class ResumeRepository:
 
     async def activate_resume(self, user_id: UUID, resume_id: UUID) -> Resume | None:
         """Atomically deactivate other active resumes for user_id and activate resume_id."""
+        await self.acquire_user_active_lock(user_id)
         await self.session.execute(
             update(Resume)
             .where(
@@ -128,6 +138,7 @@ class ResumeRepository:
 
     async def promote_latest_parsed_if_none_active(self, user_id: UUID) -> None:
         """After deleting an active resume, activate the newest parsed/confirmed version."""
+        await self.acquire_user_active_lock(user_id)
         active_stmt = select(Resume.id).where(
             Resume.user_id == user_id, Resume.is_active.is_(True)
         )

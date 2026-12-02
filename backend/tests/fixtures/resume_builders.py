@@ -214,6 +214,22 @@ def build_fake_pdf_from_text() -> bytes:
     return b"Plain text resume content disguised as a PDF file."
 
 
+def build_pdf_from_text_lines(lines: list[str]) -> bytes:
+    """Render arbitrary multi-line text onto a multi-page selectable ReportLab PDF."""
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=letter)
+    y = 756
+    for raw_line in lines:
+        c.drawString(52, y, raw_line[:110])
+        y -= 16
+        if y < 56:
+            c.showPage()
+            y = 756
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
 def build_docx_with_header_and_table() -> bytes:
     """Build a realistic DOCX with contact info in header, body paragraphs, and a skills table."""
     document = docx.Document()

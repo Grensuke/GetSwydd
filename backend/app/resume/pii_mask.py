@@ -31,7 +31,10 @@ _VERHOEFF_INV = (0, 4, 3, 2, 1, 5, 6, 7, 8, 9)
 # Canonical 12-digit Aadhaar and 16-digit Aadhaar VID formats, avoiding '+' prefix
 _AADHAAR_RE = re.compile(r"(?<![\d+])(?:[2-9]\d{11}|[2-9]\d{3}(?:[ -]\d{4}){2})(?!\d)")
 _VID_RE = re.compile(r"(?<![\d+])(?:\d{16}|\d{4}(?:[ -]\d{4}){3})(?!\d)")
-_PAN_RE = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
+_PAN_KW_RE = re.compile(
+    r"(?i)\b(pan(?:\s+(?:no\.?|number|card|id|#))?\s*[:#-]?\s*)([a-z]{5}\d{4}[a-z])\b"
+)
+_PAN_RE = re.compile(r"(?<![A-Za-z0-9/._-])([A-Za-z]{5}\d{4}[A-Za-z])(?![A-Za-z0-9/._-])")
 _PASSPORT_KW_RE = re.compile(
     r"(?i)\b(passport(?:\s+(?:no\.?|number|num|id|#))?\s*[:#-]?\s*)([A-Z]\d{7})\b"
 )
@@ -87,6 +90,7 @@ def mask_sensitive_ids(text: str) -> str:
 
     masked = _VID_RE.sub(_replace_vid, text)
     masked = _AADHAAR_RE.sub(_replace_aadhaar, masked)
+    masked = _PAN_KW_RE.sub(r"\1[REDACTED_PAN]", masked)
     masked = _PAN_RE.sub("[REDACTED_PAN]", masked)
     masked = _PASSPORT_KW_RE.sub(r"\1[REDACTED_PASSPORT]", masked)
     return masked

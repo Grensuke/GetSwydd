@@ -34,16 +34,40 @@ const RESUME_ERROR_COPY: Record<string, FriendlyResumeError> = {
     guidance:
       "Reading this file took too long. Click Retry extraction or upload a simpler PDF or Word (.docx) resume.",
   },
+  RESUME_OCR_TIMEOUT: {
+    title: "OCR timed out",
+    guidance:
+      "Reading this scanned PDF took too long. Export a text-selectable PDF or Word (.docx) copy, or click Retry extraction.",
+  },
   RESUME_INTERRUPTED: {
     title: "Processing was interrupted",
     guidance:
       "The server restarted before finishing your file. Click Retry extraction to continue.",
+  },
+  RESUME_TOO_LARGE_FOR_PARSING: {
+    title: "Resume is too large for structured parsing",
+    guidance:
+      "Your resume exceeds the single-call parsing size limit. Trim extra pages or dense text and upload again.",
+  },
+  RESUME_PROFILE_PARSE_ERROR: {
+    title: "Structured profile parsing failed",
+    guidance:
+      "We read your file, but building the draft profile hit a temporary model error. Click Retry extraction to try again.",
+  },
+  RESUME_HAS_CONFIRMED_PROFILE: {
+    title: "Resume is linked to your confirmed profile",
+    guidance:
+      "Confirm another resume version first before deleting this file.",
   },
   RESUME_EXTRACT_ERROR: {
     title: "Could not extract resume text",
     guidance: "Unexpected error while reading this file. Please try uploading again.",
   },
 };
+
+export function isReadyResumeStatus(status: string): boolean {
+  return status === "parsed" || status === "needs_review" || status === "confirmed";
+}
 
 export function formatResumeError(
   errorCode: string | null | undefined,
@@ -76,5 +100,5 @@ export function formatExtractionSource(
 export function selectReadyActiveResume<T extends { is_active: boolean; status: string }>(
   resumes: readonly T[],
 ): T | null {
-  return resumes.find((r) => r.is_active && r.status === "parsed") ?? null;
+  return resumes.find((r) => r.is_active && isReadyResumeStatus(r.status)) ?? null;
 }

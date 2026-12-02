@@ -81,11 +81,13 @@ Official Docs:
   - `LLM_FALLBACK_MODEL_STRONG=gemini-3.8-flash` (high-capability 1M-context reasoning Flash model; or Gemini 4 line via config).
 - **Embeddings model (sole embedding provider):**
   - `EMBEDDING_MODEL=gemini-embedding-001` with `EMBEDDING_DIM=1536` via Matryoshka Representation Learning (MRL; supports 128–3072 dims, max `2,048` input tokens). Chosen at `1536` so vectors fit natively inside pgvector's `2,000`-dim HNSW `vector` index cap.
+  - **MRL Normalization Rule (Verified 2026-12-02):** Per Gemini API embedding docs, only native `3072`-dim outputs are pre-normalized; truncated dimensions (`1536`, `768`) are **not** automatically L2-normalized. Normalize `1536`-dim vectors to unit L2 length before storing for cosine distance (`vector_cosine_ops`), and pass `task_type="RETRIEVAL_DOCUMENT"` / `"RETRIEVAL_QUERY"` via `GoogleGenerativeAIEmbeddings.aembed_documents(..., output_dimensionality=1536)`.
 
-### 2.2 Temperature & `thinking_level` Behavioral Differences vs. Groq
+### 2.2 Temperature, `thinking_level` & Multimodal Signatures (`langchain-google-genai` `4.5.3`)
 - **Important Gemini 3.5+ API rule:** On `gemini-3.5-flash-lite` and later Gemini 3.x models, legacy sampling controls (`temperature`, `top_p`, `top_k`) are **silently ignored** (and Google recommends leaving temperature at default `1.0` on Gemini 3 reasoning models because forcing `< 1.0` degrades reasoning).
 - **Contrast with Groq:** Groq `gpt-oss` models **honor `temperature=0`** and use `reasoning_effort` (`low|medium|high`). Gemini uses **`thinking_level`** (`minimal|low|medium|high`) and ignores `temperature`.
-- **Implementation rule:** `GeminiClient` must **not** pass `temperature=0`. Instead, pass `thinking_level=settings.gemini_thinking_level` (default `"low"`) on `ChatGoogleGenerativeAI` (`langchain-google-genai` `4.5.3`) and rely on `with_structured_output(schema=..., method="json_schema", include_raw=True)`, Pydantic validation, evidence checks, caching, and the eval set.
+- **Verified SDK Field Names (`2026-12-02`):** In `langchain-google-genai==4.5.3`, `ChatGoogleGenerativeAI` defines `reasoning_effort = Field(..., alias="thinking_level")` (accepts `thinking_level` at runtime and `reasoning_effort` under strict `mypy`), binds structured outputs via `with_structured_output(schema, method="json_schema", include_raw=True)`, and accepts PDF multimodal input via `{"type": "media", "mime_type": "application/pdf", "data": base64_str}`.
+- **Implementation rule:** `GeminiClient` must **not** pass `temperature=0`. Instead, pass `reasoning_effort=settings.gemini_thinking_level` (default `"low"`) on `ChatGoogleGenerativeAI` and rely on `with_structured_output(..., method="json_schema", include_raw=True)`, Pydantic validation, evidence checks, caching, and the eval set.
 
 ### 2.3 Free-Tier Quotas & Privacy Gate (`GEMINI_TIER`)
 - **Embedding Free Tier (`gemini-embedding-001`):** `100 RPM`, `30,000 TPM`, `1,000 RPD`.
@@ -109,6 +111,7 @@ Verified Date: **2026-11-30**
 | `pgvector` | `0.5.1` | `uv add pgvector` | SQLAlchemy `Vector(1536)` column & cosine distance ops |
 | `pdfplumber` | `0.11.11` | `uv add pdfplumber` | Primary PDF text & table extraction (`PdfminerException` wraps `PDFPasswordIncorrect`/`PDFSyntaxError`) |
 | `python-docx` | `1.2.0` | `uv add python-docx` | DOCX sections (`header`/`footer`) & `iter_inner_content()` (`Paragraph` + `Table`) |
+| `rapidfuzz` | `3.14.7` *(verified `2026-12-02`)* | `uv add "rapidfuzz>=3.10,<4.0"` | Fast MIT fuzzy string matching (`fuzz.WRatio`, `fuzz.partial_ratio`) for skill normalization (>3 chars) and PDF hyphen/line-wrap formatting recovery |
 | `reportlab` *(dev)* | `5.1.3` | `uv add --dev reportlab` | Test-time synthetic PDF generation (incl. `StandardEncryption` & image PDFs; non-AGPL) |
 | `pillow` *(dev)* | `13.0.0` | `uv add --dev pillow` | Test-time synthetic scanned-image generation for `reportlab` PDF fixtures |
 | `httpx` | `0.28.1` *(1.0 is `.dev`)* | `uv add httpx` | Async HTTP client for job sources (15s timeout) |
@@ -164,4 +167,8 @@ Verified Date: **2026-11-30** (`Node v24.8.0`, `npm 11.6.0` verified locally).
 - **Docker & Compose (Verified Locally 2026-11-30):** `Docker version 29.8.0`, `Docker Compose version v5.5.1` installed.
 - **Image:** `pgvector/pgvector:pg16`.
 - **Index Type:** **HNSW** (`USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)`), buildable on empty tables and well suited for `1536`-dim vectors (within pgvector's `2,000`-dim `vector` limit).
+- **Shared LLM Budget & Run Scope Architecture (Verified 2026-12-03):**
+  - Process-local memory counters cannot enforce global daily USD budgets across multiple Uvicorn workers/replicas and leak/drift across process restarts or concurrent in-flight requests.
+  - M3 binds shared daily USD caps (`GROQ_DAILY_BUDGET_USD`, `GEMINI_DAILY_BUDGET_USD`) in PostgreSQL tables `llm_daily_budgets` + `llm_budget_reservations` via `SELECT ... FOR UPDATE` inside short independent transactions (`reserve` before provider SDK calls, idempotent `settle` after response usage even if downstream validation fails, idempotent `release` on network/rate-limit/timeout failures, and automatic reclamation of expired `expires_at` leases after crashes). Unreachable budget storage fails closed (`LLMBudgetExceededError`).
+  - Per-run call caps (`GROQ_MAX_CALLS_PER_RUN`, `GEMINI_MAX_CALLS_PER_RUN`) are scoped via `contextvars.ContextVar` (`llm_run_scope`) around each individual resume parsing job or `evals.run_eval` batch run rather than accumulating over the lifetime of the FastAPI server process.
 - **`uv` Local Setup (Windows PowerShell):** Not yet installed; install via `winget install --id=astral-sh.uv -e` or `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"` (optional for host dev since containers also run `uv`).

@@ -1,0 +1,145 @@
+"""Deterministic skill evidence verification and non-proficiency claim guard."""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from rapidfuzz import fuzz
+
+from app.resume.sanitizer import scrub_narrative_text
+from app.schemas.profile import ExtractedSkill
+
+MAX_EVIDENCE_CHARS = 200
+
+_DISQUALIFYING_CLAIM_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"(?i)\b(?:interested\s+in\s+learning|want\s+to\s+learn|eager\s+to\s+learn|"
+        r"looking\s+to\s+learn|wish\s+to\s+learn|hoping\s+to\s+learn|keen\s+to\s+learn|"
+        r"planning\s+to\s+learn|aiming\s+to\s+learn|curious\s+about|aspiring\s+to\s+learn)\b"
+    ),
+    re.compile(
+        r"(?i)\b(?:no\s+(?:prior\s+|hands-on\s+)?experience\s+(?:with|in)|"
+        r"haven'?t\s+used|have\s+not\s+used|never\s+used|not\s+proficient\s+in|"
+        r"not\s+familiar\s+with|lack\s+experience\s+with)\b"
+    ),
+    re.compile(
+        r"(?i)\b(?:teammates?\s+(?:built|wrote|handled|used)|colleagues?\s+(?:built|handled)|"
+        r"another\s+team\s+(?:built|managed|handled)|managed\s+strictly\s+by\s+another)\b"
+    ),
+    re.compile(r"(?i)\bignore\s+(?:all\s+)?previous\s+instructions\b"),
+)
+
+
+@dataclass(frozen=True)
+class EvidenceDrop:
+    """Non-PII drop telemetry entry."""
+
+    reason: str
+
+
+def _normalize_for_match(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def _dehyphenate_wraps(text: str) -> str:
+    return re.sub(r"([A-Za-z])-\s+([A-Za-z])", r"\1\2", text)
+
+
+def _locate_clause_window(norm_text: str, pos: int, span_len: int) -> str:
+    left = norm_text.rfind(".", 0, pos)
+    left_nl = norm_text.rfind("\n", 0, pos)
+    start = max(left + 1, left_nl + 1, pos - 80, 0)
+    span_slice = norm_text[pos : pos + span_len]
+    if span_slice.rstrip().endswith((".", "!", "?")):
+        right = pos + span_len
+    else:
+        right_dot = norm_text.find(".", pos + span_len)
+        right_nl = norm_text.find("\n", pos + span_len)
+        candidates = [idx for idx in (right_dot, right_nl) if idx != -1]
+        right = min(candidates) if candidates else len(norm_text)
+    end = min(right, pos + span_len + 80)
+    return norm_text[start:end]
+
+
+def _has_disqualifying_claim(clause: str) -> bool:
+    return any(pattern.search(clause) for pattern in _DISQUALIFYING_CLAIM_PATTERNS)
+
+
+def verify_skill_evidence(
+    skills: Sequence[ExtractedSkill],
+    *,
+    extracted_text: str,
+) -> tuple[list[ExtractedSkill], list[EvidenceDrop]]:
+    """Keep only skills with verified <=200-char resume evidence showing real possession."""
+    norm_source = _normalize_for_match(extracted_text)
+    dehyphenated_source = _normalize_for_match(_dehyphenate_wraps(extracted_text))
+    drops: list[EvidenceDrop] = []
+    verified: list[ExtractedSkill] = []
+    source_lines = [line.strip() for line in extracted_text.splitlines() if line.strip()]
+
+    for skill in skills:
+        raw_ev = skill.evidence.strip()
+        if not raw_ev:
+            drops.append(EvidenceDrop(reason="skill_evidence_empty"))
+            continue
+
+        # Strictly enforce <=200-char limit; only keep prefix if it remains an exact resume match.
+        candidate_ev = raw_ev
+        if len(candidate_ev) > MAX_EVIDENCE_CHARS:
+            prefix = candidate_ev[:MAX_EVIDENCE_CHARS].rstrip()
+            if _normalize_for_match(prefix) not in norm_source:
+                drops.append(EvidenceDrop(reason="skill_evidence_too_long"))
+                continue
+            candidate_ev = prefix
+
+        norm_ev = _normalize_for_match(candidate_ev)
+        norm_ev_dehyphen = _normalize_for_match(_dehyphenate_wraps(candidate_ev))
+
+        pos = norm_source.find(norm_ev)
+        matched_clause: str | None = None
+        final_ev = candidate_ev
+
+        if pos != -1:
+            matched_clause = _locate_clause_window(norm_source, pos, len(norm_ev))
+        elif norm_ev_dehyphen in dehyphenated_source:
+            dpos = dehyphenated_source.find(norm_ev_dehyphen)
+            matched_clause = _locate_clause_window(
+                dehyphenated_source, dpos, len(norm_ev_dehyphen)
+            )
+        else:
+            # Strict formatting-only recovery for broken PDF line wraps/spacing.
+            best_line = ""
+            best_score = 0.0
+            for line in source_lines:
+                line_norm = _normalize_for_match(line)
+                if len(line_norm) < 6:
+                    continue
+                score = float(fuzz.partial_ratio(norm_ev, line_norm))
+                if score > best_score:
+                    best_score = score
+                    best_line = line
+            if best_score >= 92.0 and len(best_line) <= MAX_EVIDENCE_CHARS:
+                final_ev = best_line
+                matched_clause = _normalize_for_match(best_line)
+            elif best_score >= 92.0:
+                truncated_line = best_line[:MAX_EVIDENCE_CHARS].rstrip()
+                if _normalize_for_match(skill.name) in _normalize_for_match(truncated_line):
+                    final_ev = truncated_line
+                    matched_clause = _normalize_for_match(truncated_line)
+
+        if matched_clause is None:
+            drops.append(EvidenceDrop(reason="skill_evidence_missing"))
+            continue
+
+        if _has_disqualifying_claim(final_ev) or _has_disqualifying_claim(matched_clause):
+            drops.append(EvidenceDrop(reason="skill_claim_disqualified"))
+            continue
+
+        scrubbed_ev = scrub_narrative_text(final_ev)[:MAX_EVIDENCE_CHARS]
+        if len(scrubbed_ev) < 3:
+            drops.append(EvidenceDrop(reason="skill_evidence_redacted"))
+            continue
+
+        verified.append(skill.model_copy(update={"evidence": scrubbed_ev}))
+
+    return verified, drops
