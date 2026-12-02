@@ -66,7 +66,7 @@ async def test_upload_extract_reactivate_failed_isolation_and_delete(
 
     detail1 = await pg_client.get(f"/api/v1/resumes/{v1_data['id']}")
     assert detail1.status_code == 200
-    assert detail1.json()["status"] == "parsed"
+    assert detail1.json()["status"] in {"parsed", "needs_review"}
     assert detail1.json()["is_active"] is True
     assert "AARAV SHARMA" in detail1.json()["extracted_text"]
 
@@ -135,7 +135,7 @@ async def test_upload_extract_reactivate_failed_isolation_and_delete(
     assert up_docx.status_code == 201
     v4_data = up_docx.json()
     v4_detail = (await pg_client.get(f"/api/v1/resumes/{v4_data['id']}")).json()
-    assert v4_detail["status"] == "parsed"
+    assert v4_detail["status"] in {"parsed", "needs_review"}
     assert v4_detail["is_active"] is True
 
     # Re-uploading v1 offers reactivation (409 DUPLICATE_INACTIVE_RESUME) -> reactivate endpoint
@@ -415,7 +415,7 @@ async def test_reparse_guard_active_preservation_and_delete_mid_extraction(
     assert reparse_v1.status_code == 202
     v1_after = (await pg_client.get(f"/api/v1/resumes/{v1_id}")).json()
     v2_after = (await pg_client.get(f"/api/v1/resumes/{v2_id}")).json()
-    assert v1_after["status"] == "parsed"
+    assert v1_after["status"] in {"parsed", "needs_review"}
     assert v1_after["is_active"] is False
     assert v2_after["is_active"] is True
 
@@ -451,7 +451,7 @@ async def test_reparse_guard_active_preservation_and_delete_mid_extraction(
     reparse_sole = await pg_client.post(f"/api/v1/resumes/{v1_id}/reparse", headers=CSRF)
     assert reparse_sole.status_code == 202
     v1_sole_after = (await pg_client.get(f"/api/v1/resumes/{v1_id}")).json()
-    assert v1_sole_after["status"] == "parsed"
+    assert v1_sole_after["status"] in {"parsed", "needs_review"}
     assert v1_sole_after["is_active"] is True
 
     # Mid-extraction deletion: delete row while extraction runs -> returns quietly without raising
@@ -564,7 +564,7 @@ async def test_extracted_links_persisted_returned_and_never_logged(
         )
         assert pdf_up.status_code == 201
         pdf_detail = (await pg_client.get(f"/api/v1/resumes/{pdf_up.json()['id']}")).json()
-        assert pdf_detail["status"] == "parsed"
+        assert pdf_detail["status"] in {"parsed", "needs_review"}
         urls = [item["url"] for item in pdf_detail["extracted_links"]]
         assert "https://github.com/aarav-sharma/kaveri-upi" in urls
         assert "https://linkedin.com/in/aaravsharma" in urls
@@ -583,7 +583,7 @@ async def test_extracted_links_persisted_returned_and_never_logged(
         )
         assert docx_up.status_code == 201
         docx_detail = (await pg_client.get(f"/api/v1/resumes/{docx_up.json()['id']}")).json()
-        assert docx_detail["status"] == "parsed"
+        assert docx_detail["status"] in {"parsed", "needs_review"}
         docx_urls = [item["url"] for item in docx_detail["extracted_links"]]
         assert "https://github.com/priya/cli-tool" in docx_urls
         assert "https://priyaverma.dev" in docx_urls

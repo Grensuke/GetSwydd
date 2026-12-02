@@ -4,15 +4,23 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
-from app.api.resumes import get_resume_session_factory, get_storage_backend
+from app.api.resumes import (
+    get_llm_router_override,
+    get_resume_session_factory,
+    get_storage_backend,
+)
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.db.base import Base
 from app.db.session import get_db_session, validate_test_database_name
+from app.llm.fake_client import FakeLLMClient
+from app.llm.rate_limit import reset_provider_rate_limiters
+from app.llm.router import LLMRouter
 from app.main import create_app
 from app.services.auth_service import forgot_password_limiter, resend_email_limiter
 from app.storage.local import LocalDiskStorage
 from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
@@ -74,10 +82,20 @@ async def db_session() -> AsyncIterator[AsyncSession]:
 
 @pytest.fixture
 async def pg_client(db_session: AsyncSession, tmp_path: Path) -> AsyncIterator[AsyncClient]:
-    """Provide an AsyncClient backed by isolated test Postgres and temp StorageBackend."""
+    """Provide an AsyncClient backed by isolated test Postgres, temp storage, and Fake LLM."""
     limiter.reset()
     resend_email_limiter.reset()
     forgot_password_limiter.reset()
+    reset_provider_rate_limiters()
+    test_settings = get_settings().model_copy(
+        update={
+            "llm_primary_provider": "fake",
+            "llm_fallback_provider": "",
+            "groq_api_key": SecretStr(""),
+            "gemini_api_key": SecretStr(""),
+        }
+    )
+    fake_router = LLMRouter(test_settings, primary=FakeLLMClient(test_settings))
     app = create_app()
     test_storage = LocalDiskStorage(tmp_path / "storage")
     bind = db_session.bind
@@ -90,9 +108,11 @@ async def pg_client(db_session: AsyncSession, tmp_path: Path) -> AsyncIterator[A
         async with test_session_factory() as session:
             yield session
 
+    app.dependency_overrides[get_settings] = lambda: test_settings
     app.dependency_overrides[get_db_session] = _override_db
     app.dependency_overrides[get_resume_session_factory] = lambda: test_session_factory
     app.dependency_overrides[get_storage_backend] = lambda: test_storage
+    app.dependency_overrides[get_llm_router_override] = lambda: fake_router
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
@@ -100,3 +120,4 @@ async def pg_client(db_session: AsyncSession, tmp_path: Path) -> AsyncIterator[A
     limiter.reset()
     resend_email_limiter.reset()
     forgot_password_limiter.reset()
+    reset_provider_rate_limiters()
