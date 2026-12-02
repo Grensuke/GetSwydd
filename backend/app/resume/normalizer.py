@@ -78,6 +78,32 @@ class SkillNormalizer:
                     self._compact_lookup.setdefault(_compact_key(alias), item)
                     self._fuzzy_candidates.append(alias)
 
+    def match_deterministic(self, raw_name: str) -> tuple[Skill | None, str]:
+        """Match a single skill name against taxonomy using exact/alias & fuzzy (>3 chars) rules."""
+        return self._match_deterministic(raw_name)
+
+    def normalize_deterministic(
+        self,
+        extracted: Sequence[ExtractedSkill],
+    ) -> list[NormalizedSkillRecord]:
+        """Normalize skills strictly deterministically without calling an LLM."""
+        results: list[NormalizedSkillRecord] = []
+        for skill in extracted:
+            matched, tier = self.match_deterministic(skill.name)
+            results.append(
+                NormalizedSkillRecord(
+                    skill_id=matched.id if matched is not None else None,
+                    raw_name=skill.name.strip()[:128],
+                    normalized_name=matched.canonical_name if matched is not None else None,
+                    category=matched.category if matched is not None else skill.category,
+                    evidence=skill.evidence,
+                    source=skill.source,
+                    confidence=skill.confidence,
+                    match_tier=tier,
+                )
+            )
+        return results
+
     def _match_deterministic(self, raw_name: str) -> tuple[Skill | None, str]:
         cleaned = _clean_key(raw_name)
         if not cleaned:
