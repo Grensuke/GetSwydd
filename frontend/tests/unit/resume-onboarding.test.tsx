@@ -148,6 +148,52 @@ describe("OnboardingWorkspace states", () => {
     expect(screen.getByText(/Read from your PDF/)).toBeInTheDocument();
   });
 
+  it("requires confirmation in a dialog before deleting a resume version", async () => {
+    const apiMod = await import("@/lib/api-client");
+    const delSpy = vi.spyOn(apiMod.apiClient, "DELETE").mockResolvedValue({
+      data: { message: "Resume deleted." },
+      error: undefined,
+      response: new Response("{}", { status: 200 }),
+    } as never);
+    const listSpy = vi.spyOn(apiMod.apiClient, "GET").mockResolvedValue({
+      data: [],
+      error: undefined,
+      response: new Response("[]", { status: 200 }),
+    } as never);
+
+    const parsedPdf = {
+      id: "res-del",
+      original_filename: "cv.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 2048,
+      extraction_method: "pdfplumber" as const,
+      status: "parsed" as const,
+      error_code: null,
+      error_message: null,
+      version_number: 1,
+      is_active: true,
+      uploaded_at: "2026-12-02T00:00:00Z",
+      updated_at: "2026-12-02T00:00:00Z",
+      extracted_char_count: 1500,
+      extracted_text: "Aarav Sharma\nBackend engineer",
+    };
+
+    try {
+      render(<OnboardingWorkspace initialResumes={[parsedPdf]} initialSelectedDetail={parsedPdf} />);
+      fireEvent.click(screen.getByRole("button", { name: /^Delete$/i }));
+      expect(delSpy).not.toHaveBeenCalled();
+      expect(screen.getByRole("heading", { name: "Delete resume version?" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Delete version" }));
+      await waitFor(() => {
+        expect(delSpy).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      delSpy.mockRestore();
+      listSpy.mockRestore();
+    }
+  });
+
   it("disables Re-parse and Delete while status is uploaded or parsing", () => {
     const uploadedResume = {
       id: "res-up",

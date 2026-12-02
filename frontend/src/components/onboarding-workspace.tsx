@@ -17,6 +17,7 @@ import { ResumeUploadDropzone } from "@/components/resume-upload-dropzone";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   apiClient,
   extractApiError,
@@ -70,6 +71,7 @@ export function OnboardingWorkspace({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [pollingTimedOutId, setPollingTimedOutId] = useState<string | null>(null);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<ResumePublic | null>(null);
   const [inactiveDuplicate, setInactiveDuplicate] = useState<{
     resumeId: string;
     versionNumber: number;
@@ -388,7 +390,7 @@ export function OnboardingWorkspace({
                   selected.status === "uploaded" ||
                   selected.status === "parsing"
                 }
-                onClick={() => handleDelete(selected.id)}
+                onClick={() => setConfirmDeleteTarget(selected)}
               >
                 <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 <span>Delete</span>
@@ -530,7 +532,7 @@ export function OnboardingWorkspace({
                           month: "short",
                           day: "numeric",
                         })}
-                        {item.error_code ? ` · ${item.error_code}` : ""}
+                        {item.error_code ? ` · ${formatResumeError(item.error_code, item.error_message).title}` : ""}
                       </p>
                     </div>
                   </div>
@@ -565,6 +567,50 @@ export function OnboardingWorkspace({
           </CardContent>
         </Card>
       ) : null}
+
+      <Dialog
+        open={Boolean(confirmDeleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>Delete resume version?</DialogTitle>
+          <DialogDescription>
+            {confirmDeleteTarget
+              ? `Permanently remove ${confirmDeleteTarget.original_filename} (v${confirmDeleteTarget.version_number}) and its extracted text? ${
+                  confirmDeleteTarget.is_active
+                    ? "If you have an older parsed version, it will become active automatically."
+                    : "This action cannot be undone."
+                }`
+              : ""}
+          </DialogDescription>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-[44px]"
+              onClick={() => setConfirmDeleteTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              className="min-h-[44px]"
+              disabled={!confirmDeleteTarget || busyId === confirmDeleteTarget.id}
+              onClick={() => {
+                if (!confirmDeleteTarget) return;
+                const targetId = confirmDeleteTarget.id;
+                setConfirmDeleteTarget(null);
+                void handleDelete(targetId);
+              }}
+            >
+              Delete version
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
