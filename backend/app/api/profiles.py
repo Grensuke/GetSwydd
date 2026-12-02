@@ -2,12 +2,13 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.api.resumes import get_llm_router_override
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import get_user_or_ip_rate_limit_key, limiter
 from app.core.security import require_csrf
 from app.db.models.user import User
 from app.db.repositories.profile_repo import ProfileRepository
@@ -85,19 +86,19 @@ async def list_profile_versions(
     response_model=ProfileMutationPublic,
     dependencies=[Depends(require_csrf)],
 )
+@limiter.limit("30/minute", key_func=get_user_or_ip_rate_limit_key)
 async def update_profile(
+    request: Request,
     payload: ProfileUpdateRequest,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
-    llm_router: LLMRouter | None = Depends(get_llm_router_override),
 ) -> ProfileMutationPublic:
     """Save edits to a draft profile (or fork a new draft when editing a confirmed profile)."""
+    del request
     return await _profile_service(session, settings).update_profile(
         user_id=current_user.id,
-        user_email=current_user.email,
         payload=payload,
-        router=llm_router,
     )
 
 
@@ -106,7 +107,9 @@ async def update_profile(
     response_model=ProfileMutationPublic,
     dependencies=[Depends(require_csrf)],
 )
+@limiter.limit("10/minute", key_func=get_user_or_ip_rate_limit_key)
 async def confirm_profile(
+    request: Request,
     payload: ProfileConfirmRequest | None = Body(default=None),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
@@ -114,6 +117,7 @@ async def confirm_profile(
     llm_router: LLMRouter | None = Depends(get_llm_router_override),
 ) -> ProfileMutationPublic:
     """Confirm and activate a profile version atomically while syncing active resume state."""
+    del request
     effective = payload or ProfileConfirmRequest()
     return await _profile_service(session, settings).confirm_profile(
         user_id=current_user.id,
@@ -129,13 +133,16 @@ async def confirm_profile(
     response_model=ProfileDiscardResponse,
     dependencies=[Depends(require_csrf)],
 )
+@limiter.limit("20/minute", key_func=get_user_or_ip_rate_limit_key)
 async def discard_draft_profile(
+    request: Request,
     profile_id: UUID,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
 ) -> ProfileDiscardResponse:
     """Discard an unconfirmed draft profile; refuses to delete confirmed or active versions."""
+    del request
     return await _profile_service(session, settings).discard_draft_profile(
         user_id=current_user.id,
         profile_id=profile_id,

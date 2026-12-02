@@ -6,7 +6,8 @@ from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 
 from app.core.config import get_settings
-from app.core.errors import error_envelope
+from app.core.errors import UnauthorizedError, error_envelope
+from app.core.security import ACCESS_COOKIE_NAME, decode_access_token
 
 
 def get_client_ip(request: Request) -> str:
@@ -22,6 +23,18 @@ def get_client_ip(request: Request) -> str:
         if hops:
             return hops[0]
     return peer_ip
+
+
+def get_user_or_ip_rate_limit_key(request: Request) -> str:
+    """Rate-limit by authenticated user_id from access JWT, falling back to client IP."""
+    token = request.cookies.get(ACCESS_COOKIE_NAME)
+    if token:
+        try:
+            user_id = decode_access_token(token, get_settings())
+            return f"user:{user_id}"
+        except UnauthorizedError:
+            pass
+    return f"ip:{get_client_ip(request)}"
 
 
 limiter = Limiter(key_func=get_client_ip)

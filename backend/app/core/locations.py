@@ -84,11 +84,18 @@ CITY_ALIASES: dict[str, str] = {
 }
 
 
+_REMOTE_LOCATION_TOKENS = frozenset(
+    {"remote", "wfh", "work from home", "work-from-home", "anywhere"}
+)
+
+
 def normalize_city_name(raw_city: str) -> str:
     """Resolve known city aliases (e.g. Bangalore -> Bengaluru) or clean custom names."""
     cleaned = re.sub(r"\s+", " ", raw_city.strip()).rstrip(",")
     if not cleaned:
         return ""
+    if cleaned.lower() in _REMOTE_LOCATION_TOKENS:
+        raise ValueError("Use remote_ok instead of entering 'remote' as a city location.")
     alias = CITY_ALIASES.get(cleaned.lower())
     if alias is not None:
         return alias

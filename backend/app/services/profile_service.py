@@ -449,17 +449,16 @@ class ProfileService:
         self,
         *,
         user_id: UUID,
-        user_email: str | None,
         payload: ProfileUpdateRequest,
-        router: LLMRouter | None = None,
     ) -> ProfileMutationPublic:
-        """Apply student edits to a draft (or fork a new draft if editing a confirmed version)."""
+        """Apply student edits to a draft (or fork a new draft if no pending draft exists)."""
         await self.profile_repo.acquire_user_profile_lock(user_id)
 
+        pending_draft = await self.profile_repo.get_latest_draft_for_user(user_id)
         if payload.profile_id is not None:
             resolved = await self.profile_repo.get_by_id_for_user(payload.profile_id, user_id)
         else:
-            resolved = await self.profile_repo.get_latest_draft_for_user(user_id)
+            resolved = pending_draft
             if resolved is None:
                 resolved = await self.profile_repo.get_active_or_latest_for_user(user_id)
 
@@ -470,22 +469,28 @@ class ProfileService:
             )
 
         target, existing_skills = resolved
-        if payload.expected_updated_at is not None:
-            expected_utc = (
-                payload.expected_updated_at.replace(tzinfo=UTC)
-                if payload.expected_updated_at.tzinfo is None
-                else payload.expected_updated_at.astimezone(UTC)
+        if target.confirmed_by_user and pending_draft is not None:
+            raise ConflictError(
+                "A pending draft profile already exists. Edit or discard that draft before "
+                "modifying the active profile.",
+                code="PROFILE_DRAFT_EXISTS",
             )
-            target_utc = (
-                target.updated_at.replace(tzinfo=UTC)
-                if target.updated_at.tzinfo is None
-                else target.updated_at.astimezone(UTC)
+
+        expected_utc = (
+            payload.expected_updated_at.replace(tzinfo=UTC)
+            if payload.expected_updated_at.tzinfo is None
+            else payload.expected_updated_at.astimezone(UTC)
+        )
+        target_utc = (
+            target.updated_at.replace(tzinfo=UTC)
+            if target.updated_at.tzinfo is None
+            else target.updated_at.astimezone(UTC)
+        )
+        if abs((target_utc - expected_utc).total_seconds()) > 0.001:
+            raise ConflictError(
+                "This profile was updated elsewhere. Reload before saving changes.",
+                code="PROFILE_STALE_DRAFT",
             )
-            if abs((target_utc - expected_utc).total_seconds()) > 0.001:
-                raise ConflictError(
-                    "This profile was updated elsewhere. Reload before saving changes.",
-                    code="PROFILE_STALE_DRAFT",
-                )
 
         parent_resume = await self.profile_repo.get_owned_resume(target.resume_id, user_id)
         if parent_resume is None:
@@ -499,23 +504,51 @@ class ProfileService:
             if not clean_name:
                 continue
             supplied_ev = (skill_in.evidence or "").strip()
-            if supplied_ev:
-                ev_text = supplied_ev[:200]
-            elif skill_in.id is not None and skill_in.id in existing_by_id:
-                ev_text = existing_by_id[skill_in.id].evidence
+
+            if skill_in.id is not None:
+                existing_skill = existing_by_id.get(skill_in.id)
+                if existing_skill is None:
+                    raise NotFoundError(
+                        "Referenced skill was not found on this profile.",
+                        code="SKILL_ID_NOT_FOUND",
+                    )
+                skill_changed = (
+                    clean_name != existing_skill.raw_name
+                    or skill_in.category != existing_skill.category
+                )
+                if not skill_changed:
+                    # Unchanged skill: ignore client evidence/source/confidence;
+                    # honor user_confirmed only.
+                    ev_text = existing_skill.evidence
+                    eff_source = existing_skill.source
+                    eff_conf = existing_skill.confidence
+                    eff_confirmed = bool(skill_in.user_confirmed)
+                else:
+                    eff_source = "explicit"
+                    eff_conf = 1.0
+                    eff_confirmed = True
+                    if supplied_ev and supplied_ev != existing_skill.evidence:
+                        ev_text = supplied_ev[:200]
+                    elif clean_name.lower() in existing_skill.evidence.lower():
+                        ev_text = existing_skill.evidence
+                    else:
+                        ev_text = MANUAL_SKILL_EVIDENCE_DEFAULT
             else:
-                ev_text = MANUAL_SKILL_EVIDENCE_DEFAULT
+                eff_source = "explicit"
+                eff_conf = 1.0
+                eff_confirmed = True
+                ev_text = supplied_ev[:200] if supplied_ev else MANUAL_SKILL_EVIDENCE_DEFAULT
 
             raw_skills.append(
                 ExtractedSkill(
                     name=clean_name[:128],
                     category=skill_in.category,
                     evidence=ev_text[:200],
-                    source=skill_in.source,
-                    confidence=skill_in.confidence,
+                    source=eff_source,
+                    confidence=eff_conf,
                 )
             )
-            confirmed_flags.append(bool(skill_in.user_confirmed))
+            confirmed_flags.append(eff_confirmed)
 
         raw_profile = ResumeProfile(
             contact=payload.contact,
@@ -563,20 +596,6 @@ class ProfileService:
         final_profile = sanitized_profile.model_copy(update={"skills": synced_profile_skills})
         profile_text = build_profile_text(final_profile, deduped_records)
 
-        if profile_text != target.profile_text or target.embedding is None:
-            embed_outcome = await self._maybe_recompute_embedding(
-                profile_text=profile_text,
-                user_email=user_email,
-                router=router,
-            )
-            new_vector = embed_outcome.vector
-            new_model = embed_outcome.model
-            new_dim = embed_outcome.dim
-        else:
-            new_vector = list(target.embedding) if target.embedding is not None else None
-            new_model = target.embedding_model
-            new_dim = target.embedding_dim
-
         now = datetime.now(UTC)
         new_skill_rows = [
             ProfileSkill(
@@ -593,7 +612,7 @@ class ProfileService:
         ]
 
         if target.confirmed_by_user:
-            # Fork a new unconfirmed draft version so active matching stays untouched.
+            # Fork a new unconfirmed draft version; embeddings compute only upon confirm_profile.
             next_ver = await self.profile_repo.next_version_number(user_id)
             draft_row = Profile(
                 user_id=user_id,
@@ -602,9 +621,9 @@ class ProfileService:
                 generation_key=f"manual-edit:{target.id}:{uuid4()}",
                 profile_json=final_profile.model_dump(mode="json"),
                 profile_text=profile_text,
-                embedding=new_vector,
-                embedding_model=new_model,
-                embedding_dim=new_dim,
+                embedding=None,
+                embedding_model=None,
+                embedding_dim=None,
                 confirmed_by_user=False,
                 confirmed_at=None,
                 is_active=False,
@@ -615,10 +634,11 @@ class ProfileService:
             saved_skills = new_skill_rows
         else:
             target.profile_json = final_profile.model_dump(mode="json")
+            if profile_text != target.profile_text:
+                target.embedding = None
+                target.embedding_model = None
+                target.embedding_dim = None
             target.profile_text = profile_text
-            target.embedding = new_vector
-            target.embedding_model = new_model
-            target.embedding_dim = new_dim
             target.updated_at = now
             saved_profile = target
             saved_skills = await self.profile_repo.replace_profile_skills(target.id, new_skill_rows)

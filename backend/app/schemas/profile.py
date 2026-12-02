@@ -221,7 +221,7 @@ class ProfileUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     profile_id: UUID | None = None
-    expected_updated_at: datetime | None = None
+    expected_updated_at: datetime
     contact: ContactInfo
     summary: str | None = None
     education: list[Education] = Field(default_factory=list)

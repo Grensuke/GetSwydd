@@ -1,5 +1,6 @@
 """PostgreSQL integration tests for M4 profile review, confirm, versioning, cascade, and prefs."""
 
+import asyncio
 import os
 import subprocess
 import sys
@@ -8,6 +9,7 @@ from uuid import UUID
 
 import pytest
 from app.core.config import get_settings
+from app.core.rate_limit import limiter
 from app.db.models.preference import Preference
 from app.db.models.profile import Profile, ProfileSkill
 from app.db.models.resume import Resume
@@ -15,6 +17,7 @@ from app.db.models.user import AuditEvent
 from app.db.repositories.skill_repo import SkillRepository
 from app.db.session import validate_test_database_name
 from app.resume.evidence import MANUAL_SKILL_EVIDENCE_DEFAULT
+from app.resume.pii_mask import compute_verhoeff_check_digit
 from app.resume.taxonomy_seed import load_taxonomy_entries
 from httpx import AsyncClient
 from sqlalchemy import func, select, text
@@ -187,21 +190,42 @@ async def test_m4_profile_edit_confirm_skill_semantics_versioning_and_discard(
         "target_roles_suggested": ["Backend Intern", "Software Engineer Intern"],
     }
 
+    # Missing expected_updated_at rejected cleanly (422)
+    missing_ts_payload = {k: v for k, v in edit_payload.items() if k != "expected_updated_at"}
+    assert (
+        await pg_client.put("/api/v1/profile", headers=CSRF, json=missing_ts_payload)
+    ).status_code == 422
+
+    # Tamper-guard on unchanged skill: client cannot forge evidence/source/confidence
+    tampered_payload = {
+        **edit_payload,
+        "skills": [
+            {
+                **edit_payload["skills"][0],
+                "evidence": "FORGED_EVIDENCE_SHOULD_BE_IGNORED",
+                "confidence": 0.99,
+            },
+            *edit_payload["skills"][1:],
+        ],
+    }
+
     # Stale timestamp check fails cleanly with 409
     stale_res = await pg_client.put(
         "/api/v1/profile",
         headers=CSRF,
-        json={**edit_payload, "expected_updated_at": "2020-01-01T00:00:00Z"},
+        json={**tampered_payload, "expected_updated_at": "2020-01-01T00:00:00Z"},
     )
     assert stale_res.status_code == 409
     assert stale_res.json()["error"]["code"] == "PROFILE_STALE_DRAFT"
 
-    edit_res = await pg_client.put("/api/v1/profile", headers=CSRF, json=edit_payload)
+    edit_res = await pg_client.put("/api/v1/profile", headers=CSRF, json=tampered_payload)
     assert edit_res.status_code == 200
     edit_body = edit_res.json()
     updated_v1 = edit_body["profile"]
     assert updated_v1["version_number"] == 1  # Edited draft in place without bumping version
     assert updated_v1["confirmed_by_user"] is False
+    # Changing profile text clears stale embedding without calling embedder on draft save
+    assert updated_v1["has_embedding"] is False
     assert updated_v1["profile"]["contact"]["links"]["portfolio"] == "https://aaravsharma.dev"
     assert "bad" not in updated_v1["profile"]["contact"]["links"]
     assert updated_v1["profile"]["projects"][0]["links"] == [
@@ -211,6 +235,9 @@ async def test_m4_profile_edit_confirm_skill_semantics_versioning_and_discard(
     assert len(edit_body["warnings"]) >= 2
 
     skills_by_raw = {s["raw_name"]: s for s in updated_v1["skills"]}
+    assert skills_by_raw[first_skill["raw_name"]]["evidence"] == first_skill["evidence"]
+    assert skills_by_raw[first_skill["raw_name"]]["confidence"] == first_skill["confidence"]
+    assert skills_by_raw[first_skill["raw_name"]]["source"] == first_skill["source"]
     assert skills_by_raw["JS"]["normalized_name"] == "JavaScript"
     assert skills_by_raw["JS"]["skill_id"] is not None
     assert skills_by_raw["JS"]["evidence"] == MANUAL_SKILL_EVIDENCE_DEFAULT
@@ -220,7 +247,7 @@ async def test_m4_profile_edit_confirm_skill_semantics_versioning_and_discard(
     assert skills_by_raw["InternalWorkflowDSL"]["user_confirmed"] is True
     assert skills_by_raw[second_skill["raw_name"]]["user_confirmed"] is False
 
-    # Confirm draft v1 -> must NOT blanket-set user_confirmed on second_skill!
+    # Confirm draft v1 -> computes embedding on confirm and must NOT blanket-set user_confirmed!
     confirm_res = await pg_client.post(
         "/api/v1/profile/confirm",
         headers=CSRF,
@@ -230,6 +257,7 @@ async def test_m4_profile_edit_confirm_skill_semantics_versioning_and_discard(
     confirmed_v1 = confirm_res.json()["profile"]
     assert confirmed_v1["confirmed_by_user"] is True
     assert confirmed_v1["is_active"] is True
+    assert confirmed_v1["has_embedding"] is True
     confirmed_by_raw = {s["raw_name"]: s for s in confirmed_v1["skills"]}
     assert confirmed_by_raw[first_skill["raw_name"]]["user_confirmed"] is True
     assert confirmed_by_raw["JS"]["user_confirmed"] is True
@@ -249,14 +277,32 @@ async def test_m4_profile_edit_confirm_skill_semantics_versioning_and_discard(
     assert discard_confirmed.json()["error"]["code"] == "PROFILE_CANNOT_DISCARD_CONFIRMED"
 
     # Editing an already-confirmed profile forks draft v2 while keeping active v1 intact
+    confirmed_skills_payload = [
+        {
+            "id": sk["id"],
+            "name": sk["raw_name"],
+            "category": sk["category"],
+            "evidence": sk["evidence"],
+            "source": sk["source"],
+            "confidence": sk["confidence"],
+            "user_confirmed": sk["user_confirmed"],
+        }
+        for sk in confirmed_v1["skills"]
+    ]
+    # Changing the first skill forces source='explicit' and confidence=1.0
+    confirmed_skills_payload[0] = {
+        **confirmed_skills_payload[0],
+        "name": f"{confirmed_skills_payload[0]['name']} 3",
+    }
     fork_res = await pg_client.put(
         "/api/v1/profile",
         headers=CSRF,
         json={
             **edit_payload,
             "profile_id": confirmed_v1["id"],
-            "expected_updated_at": None,
+            "expected_updated_at": confirmed_v1["updated_at"],
             "summary": "Edited summary for pending draft v2",
+            "skills": confirmed_skills_payload,
         },
     )
     assert fork_res.status_code == 200
@@ -264,6 +310,35 @@ async def test_m4_profile_edit_confirm_skill_semantics_versioning_and_discard(
     assert draft_v2["version_number"] == 2
     assert draft_v2["confirmed_by_user"] is False
     assert draft_v2["is_active"] is False
+    assert draft_v2["has_embedding"] is False
+    renamed_skill = next(
+        s for s in draft_v2["skills"] if s["raw_name"] == confirmed_skills_payload[0]["name"]
+    )
+    assert renamed_skill["source"] == "explicit"
+    assert renamed_skill["confidence"] == 1.0
+    assert renamed_skill["user_confirmed"] is True
+
+    # Pending draft already exists -> attempting to edit confirmed v1 directly must return 409
+    competing_fork = await pg_client.put(
+        "/api/v1/profile",
+        headers=CSRF,
+        json={
+            **edit_payload,
+            "profile_id": confirmed_v1["id"],
+            "expected_updated_at": confirmed_v1["updated_at"],
+            "skills": [
+                {
+                    "name": "Docker",
+                    "category": "tool",
+                    "source": "explicit",
+                    "confidence": 1.0,
+                    "user_confirmed": True,
+                }
+            ],
+        },
+    )
+    assert competing_fork.status_code == 409
+    assert competing_fork.json()["error"]["code"] == "PROFILE_DRAFT_EXISTS"
 
     # Discard draft v2 cleanly -> active v1 remains intact
     discard_v2 = await pg_client.delete(f"/api/v1/profile/{draft_v2['id']}", headers=CSRF)
@@ -470,3 +545,183 @@ async def test_preferences_pure_read_defaults_city_normalization_and_idor(
     assert get_b.status_code == 200
     assert get_b.json()["is_saved"] is False
     assert get_b.json()["locations"] == []
+
+    # Reject "remote" inside locations (students must toggle remote_ok instead)
+    bad_remote = await pg_client.put(
+        "/api/v1/preferences",
+        headers=CSRF,
+        json={"opportunity_types": ["internship"], "locations": ["Bengaluru", "Remote"]},
+    )
+    assert bad_remote.status_code == 422
+
+
+async def test_put_profile_scrubs_dpdp_attributes_and_concurrent_confirm_rate_limits(
+    pg_client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Verify DPDP PII stripping on PUT /profile, concurrent confirm safety, and per-user 429."""
+    await SkillRepository(db_session).upsert_taxonomy(load_taxonomy_entries())
+    await db_session.commit()
+
+    aadhaar_digits = "23412341234" + compute_verhoeff_check_digit("23412341234")
+    aadhaar_formatted = f"{aadhaar_digits[:4]} {aadhaar_digits[4:8]} {aadhaar_digits[8:]}"
+
+    user_a = await _signup(pg_client, "security.m4@example.edu", "Security Test")
+    up1 = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("sec_v1.pdf", build_single_column_pdf(), "application/pdf")},
+    )
+    assert up1.status_code == 201
+
+    pdf_v2 = build_single_column_pdf().replace(b"Aarav Sharma", b"Security Test v2")
+    up2 = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("sec_v2.pdf", pdf_v2, "application/pdf")},
+    )
+    assert up2.status_code == 201
+
+    versions = (await pg_client.get("/api/v1/profile/versions")).json()
+    assert len(versions) == 2
+    p_v2_id, p_v1_id = versions[0]["id"], versions[1]["id"]
+    draft_v2 = (await pg_client.get("/api/v1/profile/draft")).json()
+
+    # Inject DOB, caste, Aadhaar across narrative/education/experience/projects/skills
+    injected = {
+        "profile_id": draft_v2["id"],
+        "expected_updated_at": draft_v2["updated_at"],
+        "contact": {
+            "full_name": "Security Test",
+            "email": "security.m4@example.edu",
+            "phone": "+919876543210",
+            "location": "Bengaluru",
+            "links": {},
+        },
+        "summary": f"DOB: 2002-05-01 | Caste: OBC | Aadhaar {aadhaar_formatted}",
+        "education": [
+            {
+                "institution": "NIT Bengaluru Caste: General",
+                "degree": "B.Tech DOB: 2002-05-01",
+                "field_of_study": "CSE",
+                "start_year": 2022,
+                "end_year": 2026,
+                "grade": f"CGPA 8.9 Aadhaar {aadhaar_formatted}",
+            }
+        ],
+        "experience": [
+            {
+                "company": "Acme India",
+                "role": "Intern Caste: SC",
+                "start": "2025-05",
+                "end": "2025-07",
+                "summary": [f"Handled systems Aadhaar {aadhaar_formatted} DOB: 2002-05-01"],
+                "skills_used": ["Python"],
+            }
+        ],
+        "projects": [
+            {
+                "name": "ProjX",
+                "description": f"Built FastAPI tool DOB: 2002-05-01 Aadhaar {aadhaar_formatted}",
+                "tech": ["FastAPI"],
+                "links": [],
+            }
+        ],
+        "skills": [
+            {
+                "name": "Python",
+                "category": "language",
+                "evidence": f"Used Python Aadhaar {aadhaar_formatted} Caste: OBC",
+                "source": "explicit",
+                "confidence": 1.0,
+                "user_confirmed": True,
+            }
+        ],
+        "certifications": [f"AWS Cert Caste: EWS {aadhaar_formatted}"],
+        "achievements": ["Winner SIH DOB: 2002-05-01"],
+        "languages_spoken": ["English"],
+        "inferred_seniority": "student",
+        "target_roles_suggested": ["Backend Intern"],
+    }
+    put_res = await pg_client.put("/api/v1/profile", headers=CSRF, json=injected)
+    assert put_res.status_code == 200
+    assert put_res.json()["warnings"]
+
+    persisted_row = (
+        await db_session.execute(select(Profile).where(Profile.id == UUID(draft_v2["id"])))
+    ).scalar_one()
+    persisted_skills = (
+        (
+            await db_session.execute(
+                select(ProfileSkill.evidence).where(ProfileSkill.profile_id == UUID(draft_v2["id"]))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    combined_blob = (
+        f"{persisted_row.profile_json} {persisted_row.profile_text} {' '.join(persisted_skills)}"
+    )
+    assert "2002-05-01" not in combined_blob
+    assert "OBC" not in combined_blob
+    assert "Caste: SC" not in combined_blob
+    assert aadhaar_digits not in combined_blob
+    assert aadhaar_formatted not in combined_blob
+
+    # Concurrent POST /profile/confirm never violates uq_profiles_one_active_per_user
+    c1, c2 = await asyncio.gather(
+        pg_client.post("/api/v1/profile/confirm", headers=CSRF, json={"profile_id": p_v1_id}),
+        pg_client.post("/api/v1/profile/confirm", headers=CSRF, json={"profile_id": p_v2_id}),
+    )
+    assert c1.status_code == 200
+    assert c2.status_code == 200
+
+    db_session.expire_all()
+    active_profiles = (
+        (
+            await db_session.execute(
+                select(Profile).where(Profile.user_id == user_a, Profile.is_active.is_(True))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    active_resumes = (
+        (
+            await db_session.execute(
+                select(Resume).where(Resume.user_id == user_a, Resume.is_active.is_(True))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(active_profiles) == 1
+    assert len(active_resumes) == 1
+    assert active_profiles[0].resume_id == active_resumes[0].id
+
+    # Per-user rate limit: User A used 2/10 confirm calls; 9 more hit 429 on 11th total
+    hit_429 = False
+    for _ in range(10):
+        resp = await pg_client.post(
+            "/api/v1/profile/confirm",
+            headers=CSRF,
+            json={"profile_id": str(active_profiles[0].id)},
+        )
+        if resp.status_code == 429:
+            hit_429 = True
+            assert resp.json()["error"]["code"] == "RATE_LIMITED"
+            break
+        assert resp.status_code == 200
+    assert hit_429
+
+    # User B on the exact same client IP MUST NOT be blocked by User A's per-user limit
+    await _signup(pg_client, "ratelimit.b@example.edu", "Rate Limit B")
+    up_b = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("user_b.pdf", build_single_column_pdf(), "application/pdf")},
+    )
+    assert up_b.status_code == 201
+    confirm_b = await pg_client.post("/api/v1/profile/confirm", headers=CSRF, json={})
+    assert confirm_b.status_code == 200
+    limiter.reset()

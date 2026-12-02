@@ -9,7 +9,13 @@ from app.resume.evidence import MANUAL_SKILL_EVIDENCE_DEFAULT, find_evidence_spa
 from app.resume.normalizer import SkillNormalizer
 from app.resume.sanitizer import sanitize_resume_profile
 from app.schemas.preference import PreferencesUpdate
-from app.schemas.profile import ContactInfo, ExtractedSkill, Project, ResumeProfile
+from app.schemas.profile import (
+    ContactInfo,
+    ExtractedSkill,
+    ProfileUpdateRequest,
+    Project,
+    ResumeProfile,
+)
 from pydantic import ValidationError
 
 
@@ -199,3 +205,10 @@ def test_canonical_city_aliases_and_preference_validation() -> None:
 
     with pytest.raises(ValidationError):
         PreferencesUpdate(opportunity_types=["job"], digest_time_local="25:99")
+
+    for bad_remote in (["Remote"], ["wfh"], ["Work from Home"], ["anywhere"]):
+        with pytest.raises(ValidationError, match="remote_ok"):
+            PreferencesUpdate(opportunity_types=["job"], locations=bad_remote)
+
+    with pytest.raises(ValidationError):
+        ProfileUpdateRequest.model_validate({"contact": {"links": {}}})

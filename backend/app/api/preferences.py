@@ -1,9 +1,10 @@
 """Candidate job matching and notification preferences endpoints (/api/v1/preferences)."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.rate_limit import get_user_or_ip_rate_limit_key, limiter
 from app.core.security import require_csrf
 from app.db.models.user import User
 from app.db.repositories.preference_repo import PreferenceRepository
@@ -32,12 +33,15 @@ async def get_preferences(
     response_model=PreferencesPublic,
     dependencies=[Depends(require_csrf)],
 )
+@limiter.limit("30/minute", key_func=get_user_or_ip_rate_limit_key)
 async def update_preferences(
+    request: Request,
     payload: PreferencesUpdate,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> PreferencesPublic:
     """Validate, canonicalize city names, and upsert user preferences."""
+    del request
     return await _preference_service(session).update_preferences(
         user_id=current_user.id,
         payload=payload,
