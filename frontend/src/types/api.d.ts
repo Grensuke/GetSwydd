@@ -336,6 +336,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/profile/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Draft Profile
+         * @description Fetch the student's newest pending unconfirmed draft profile without activating it.
+         */
+        get: operations["get_latest_draft_profile_api_v1_profile_draft_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profile/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Profile Workspace State
+         * @description Fetch active confirmed profile and pending unconfirmed draft separately for M4.
+         */
+        get: operations["get_profile_workspace_state_api_v1_profile_state_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/skills/taxonomy": {
         parameters: {
             query?: never;
@@ -588,6 +628,14 @@ export interface components {
             confidence: number;
             /** User Confirmed */
             user_confirmed: boolean;
+        };
+        /**
+         * ProfileWorkspaceStatePublic
+         * @description Distinct active confirmed profile and latest unconfirmed draft profile for M4.
+         */
+        ProfileWorkspaceStatePublic: {
+            active?: components["schemas"]["ProfilePublic"] | null;
+            draft?: components["schemas"]["ProfilePublic"] | null;
         };
         /**
          * Project
@@ -1392,6 +1440,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfilePublic"];
+                };
+            };
+        };
+    };
+    get_latest_draft_profile_api_v1_profile_draft_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfilePublic"];
+                };
+            };
+        };
+    };
+    get_profile_workspace_state_api_v1_profile_state_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileWorkspaceStatePublic"];
                 };
             };
         };

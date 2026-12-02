@@ -218,6 +218,13 @@ class ProfilePublic(BaseModel):
     updated_at: datetime
 
 
+class ProfileWorkspaceStatePublic(BaseModel):
+    """Distinct active confirmed profile and latest unconfirmed draft profile for M4."""
+
+    active: ProfilePublic | None = None
+    draft: ProfilePublic | None = None
+
+
 class SkillTaxonomyItem(BaseModel):
     """Canonical skill entry exposed by GET /api/v1/skills/taxonomy."""
 

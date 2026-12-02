@@ -4,9 +4,10 @@ from datetime import UTC, datetime, time
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import ConflictError, NotFoundError
 from app.db.models.profile import LLMCall, Profile, ProfileSkill
 
 
@@ -79,32 +80,78 @@ class ProfileRepository:
         await self.session.flush()
         return profile
 
+    async def _load_skills(self, profile_id: UUID) -> list[ProfileSkill]:
+        stmt = (
+            select(ProfileSkill)
+            .where(ProfileSkill.profile_id == profile_id)
+            .order_by(ProfileSkill.confidence.desc(), ProfileSkill.raw_name.asc())
+        )
+        return list((await self.session.execute(stmt)).scalars().all())
+
+    async def get_active_for_user(
+        self, user_id: UUID
+    ) -> tuple[Profile, list[ProfileSkill]] | None:
+        """Fetch the active confirmed profile for user_id, or None."""
+        stmt = select(Profile).where(
+            Profile.user_id == user_id,
+            Profile.is_active.is_(True),
+        )
+        profile = (await self.session.execute(stmt)).scalar_one_or_none()
+        if profile is None:
+            return None
+        return profile, await self._load_skills(profile.id)
+
+    async def get_latest_draft_for_user(
+        self, user_id: UUID
+    ) -> tuple[Profile, list[ProfileSkill]] | None:
+        """Fetch newest pending unconfirmed draft strictly newer than active (if active exists)."""
+        active_ver_stmt = select(Profile.version_number).where(
+            Profile.user_id == user_id,
+            Profile.is_active.is_(True),
+        )
+        active_ver = (await self.session.execute(active_ver_stmt)).scalar_one_or_none()
+
+        draft_stmt = select(Profile).where(
+            Profile.user_id == user_id,
+            Profile.confirmed_by_user.is_(False),
+            Profile.is_active.is_(False),
+        )
+        if active_ver is not None:
+            draft_stmt = draft_stmt.where(Profile.version_number > active_ver)
+        draft_stmt = draft_stmt.order_by(Profile.version_number.desc()).limit(1)
+        draft = (await self.session.execute(draft_stmt)).scalar_one_or_none()
+        if draft is None:
+            return None
+        return draft, await self._load_skills(draft.id)
+
+    async def get_profile_workspace_state(
+        self, user_id: UUID
+    ) -> tuple[
+        tuple[Profile, list[ProfileSkill]] | None,
+        tuple[Profile, list[ProfileSkill]] | None,
+    ]:
+        """Return (active_confirmed, latest_pending_draft) distinctly for user_id."""
+        active = await self.get_active_for_user(user_id)
+        draft = await self.get_latest_draft_for_user(user_id)
+        return active, draft
+
     async def get_active_or_latest_for_user(
         self, user_id: UUID
     ) -> tuple[Profile, list[ProfileSkill]] | None:
         """Fetch active confirmed profile, or newest draft if none active yet."""
-        active_stmt = select(Profile).where(
-            Profile.user_id == user_id,
-            Profile.is_active.is_(True),
+        active = await self.get_active_for_user(user_id)
+        if active is not None:
+            return active
+        latest_stmt = (
+            select(Profile)
+            .where(Profile.user_id == user_id)
+            .order_by(Profile.version_number.desc())
+            .limit(1)
         )
-        profile = (await self.session.execute(active_stmt)).scalar_one_or_none()
-        if profile is None:
-            latest_stmt = (
-                select(Profile)
-                .where(Profile.user_id == user_id)
-                .order_by(Profile.version_number.desc())
-                .limit(1)
-            )
-            profile = (await self.session.execute(latest_stmt)).scalar_one_or_none()
+        profile = (await self.session.execute(latest_stmt)).scalar_one_or_none()
         if profile is None:
             return None
-        skills_stmt = (
-            select(ProfileSkill)
-            .where(ProfileSkill.profile_id == profile.id)
-            .order_by(ProfileSkill.confidence.desc(), ProfileSkill.raw_name.asc())
-        )
-        skills = list((await self.session.execute(skills_stmt)).scalars().all())
-        return profile, skills
+        return profile, await self._load_skills(profile.id)
 
     async def get_by_id_for_user(
         self, profile_id: UUID, user_id: UUID
@@ -114,13 +161,33 @@ class ProfileRepository:
         profile = (await self.session.execute(stmt)).scalar_one_or_none()
         if profile is None:
             return None
-        skills_stmt = (
-            select(ProfileSkill)
-            .where(ProfileSkill.profile_id == profile.id)
-            .order_by(ProfileSkill.confidence.desc(), ProfileSkill.raw_name.asc())
+        return profile, await self._load_skills(profile.id)
+
+    async def activate_confirmed_profile(self, *, user_id: UUID, profile_id: UUID) -> Profile:
+        """Atomically activate a confirmed profile for user_id and deactivate prior active rows."""
+        await self.acquire_user_profile_lock(user_id)
+        stmt = select(Profile).where(Profile.id == profile_id, Profile.user_id == user_id)
+        target = (await self.session.execute(stmt)).scalar_one_or_none()
+        if target is None:
+            raise NotFoundError("Profile not found.", code="PROFILE_NOT_FOUND")
+        if not target.confirmed_by_user:
+            raise ConflictError(
+                "Only confirmed profiles can be activated.",
+                code="PROFILE_UNCONFIRMED",
+            )
+        await self.session.execute(
+            update(Profile)
+            .where(
+                Profile.user_id == user_id,
+                Profile.id != profile_id,
+                Profile.is_active.is_(True),
+            )
+            .values(is_active=False)
         )
-        skills = list((await self.session.execute(skills_stmt)).scalars().all())
-        return profile, skills
+        await self.session.flush()
+        target.is_active = True
+        await self.session.flush()
+        return target
 
     async def record_llm_call(
         self,

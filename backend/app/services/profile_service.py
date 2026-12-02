@@ -25,10 +25,7 @@ from app.llm.prompts.resume_extract_v1 import (
 from app.llm.prompts.resume_extract_v1 import (
     build_resume_extract_user_content,
 )
-from app.llm.rate_limit import (
-    check_resume_input_token_budget,
-    get_provider_rate_limiter,
-)
+from app.llm.rate_limit import check_resume_input_token_budget
 from app.llm.router import LLMRouter
 from app.resume.embedder import (
     ProfileEmbeddingOutcome,
@@ -43,6 +40,7 @@ from app.schemas.profile import (
     LLMResumeProfile,
     ProfilePublic,
     ProfileSkillPublic,
+    ProfileWorkspaceStatePublic,
     ResumeProfile,
     SkillTaxonomyItem,
 )
@@ -211,11 +209,6 @@ class ProfileService:
         if existing is not None:
             return existing
 
-        # Sync persistent daily USD totals from llm_calls before invoking external providers.
-        for provider in ("groq", "gemini"):
-            daily_usd = await self.profile_repo.sum_daily_cost_usd(provider)
-            get_provider_rate_limiter(provider, self.settings).sync_daily_spend(daily_usd)
-
         taxonomy_skills = await self.skill_repo.list_all()
         pipeline = await run_profile_extraction_pipeline(
             extracted_text=resume.extracted_text or "",
@@ -298,6 +291,25 @@ class ProfileService:
             )
         profile, skills = result
         return to_profile_public(profile, skills)
+
+    async def get_latest_draft_profile(self, user_id: UUID) -> ProfilePublic:
+        """Return newest unconfirmed draft profile for user_id without activating it."""
+        result = await self.profile_repo.get_latest_draft_for_user(user_id)
+        if result is None:
+            raise NotFoundError(
+                "No unconfirmed draft profile found.",
+                code="PROFILE_DRAFT_NOT_FOUND",
+            )
+        profile, skills = result
+        return to_profile_public(profile, skills)
+
+    async def get_profile_workspace_state(self, user_id: UUID) -> ProfileWorkspaceStatePublic:
+        """Return active confirmed profile and latest pending draft profile distinctly."""
+        active_pair, draft_pair = await self.profile_repo.get_profile_workspace_state(user_id)
+        return ProfileWorkspaceStatePublic(
+            active=to_profile_public(active_pair[0], active_pair[1]) if active_pair else None,
+            draft=to_profile_public(draft_pair[0], draft_pair[1]) if draft_pair else None,
+        )
 
     async def list_skill_taxonomy(self) -> list[SkillTaxonomyItem]:
         """Return all seeded canonical skills and aliases."""
