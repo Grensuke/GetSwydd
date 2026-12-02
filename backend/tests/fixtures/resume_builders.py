@@ -189,9 +189,7 @@ def build_long_text_pdf(char_target: int = 60_000) -> bytes:
     """Build a multi-page PDF whose extracted text exceeds MAX_EXTRACTED_CHARS."""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=letter)
-    chunk = (
-        "Python FastAPI PostgreSQL NextJS TypeScript microservices backend engineering. "
-    )
+    chunk = "Python FastAPI PostgreSQL NextJS TypeScript microservices backend engineering. "
     written = 0
     while written < char_target:
         y = 750

@@ -23,15 +23,11 @@ def load_taxonomy_entries(path: Path = DEFAULT_TAXONOMY_PATH) -> list[TaxonomyEn
         if not canonical or key in seen_lower:
             continue
         seen_lower.add(key)
-        entries.append(
-            TaxonomyEntry(canonical_name=canonical, category=category, aliases=aliases)
-        )
+        entries.append(TaxonomyEntry(canonical_name=canonical, category=category, aliases=aliases))
     return entries
 
 
-async def seed_taxonomy(
-    session: AsyncSession, *, path: Path = DEFAULT_TAXONOMY_PATH
-) -> int:
+async def seed_taxonomy(session: AsyncSession, *, path: Path = DEFAULT_TAXONOMY_PATH) -> int:
     """Upsert all canonical taxonomy entries into the skills table cleanly."""
     entries = load_taxonomy_entries(path)
     repo = SkillRepository(session)

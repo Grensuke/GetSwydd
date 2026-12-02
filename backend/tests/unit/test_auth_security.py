@@ -98,11 +98,15 @@ def test_trusted_proxy_ip_extraction(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_ensure_safe_test_database_refuses_non_test_db() -> None:
     """Test harness refuses to run destructive drop_all unless DB name ends with _test."""
     assert (
-        validate_test_database_name("postgresql+psycopg://getswydd:getswydd@localhost:5432/getswydd_test")
+        validate_test_database_name(
+            "postgresql+psycopg://getswydd:getswydd@localhost:5432/getswydd_test"
+        )
         == "getswydd_test"
     )
     with pytest.raises(RuntimeError, match="_test"):
-        validate_test_database_name("postgresql+psycopg://getswydd:getswydd@localhost:5432/getswydd")
+        validate_test_database_name(
+            "postgresql+psycopg://getswydd:getswydd@localhost:5432/getswydd"
+        )
 
 
 async def test_require_csrf_enforces_header_and_origin() -> None:

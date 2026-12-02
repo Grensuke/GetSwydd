@@ -179,9 +179,7 @@ def normalize_http_url(raw_url: str | bytes | None, *, max_chars: int = 300) -> 
     scheme = parsed.scheme.lower()
     if scheme not in _ALLOWED_LINK_SCHEMES or not parsed.netloc:
         return None
-    normalized = urlunsplit(
-        (scheme, parsed.netloc, parsed.path, parsed.query, parsed.fragment)
-    )
+    normalized = urlunsplit((scheme, parsed.netloc, parsed.path, parsed.query, parsed.fragment))
     if len(normalized) > max_chars:
         return None
     return normalized
@@ -489,8 +487,7 @@ def _extract_pdf_sync(
                             (right_text, right_annots, right_words),
                         ):
                             placements = [
-                                (_match_annot_label(a, reg_words), a.get("uri"))
-                                for a in reg_annots
+                                (_match_annot_label(a, reg_words), a.get("uri")) for a in reg_annots
                             ]
                             raw_link_items.extend(placements)
                             if reg_text.strip():
@@ -676,10 +673,7 @@ def _extract_docx_sync(
     )
 
     raw_link_items: list[tuple[str | None, str | bytes | None]] = [
-        (text.strip() or None, uri)
-        for segs in all_lines
-        for text, uri in segs
-        if uri is not None
+        (text.strip() or None, uri) for segs in all_lines for text, uri in segs if uri is not None
     ]
     links, accepted_urls = _collect_unique_links(
         raw_link_items, max_links=max_links, max_link_chars=max_link_chars

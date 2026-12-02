@@ -114,9 +114,7 @@ class FakeLLMClient:
         for line in match.group(1).splitlines():
             m = re.match(r"-\s*label=(.*?)\s*\|\s*url=(https?://\S+)", line.strip())
             if m:
-                entries.append(
-                    ContactLinkEntry(label=m.group(1).strip(), url=m.group(2).strip())
-                )
+                entries.append(ContactLinkEntry(label=m.group(1).strip(), url=m.group(2).strip()))
         return entries
 
     def _fake_parse_resume(self, user_content: str) -> LLMResumeProfile:

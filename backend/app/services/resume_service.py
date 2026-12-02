@@ -347,8 +347,7 @@ class ResumeService:
             raise NotFoundError("Resume not found.", code="RESUME_NOT_FOUND")
         if resume.status not in ("parsed", "needs_review", "confirmed"):
             raise ValidationDomainError(
-                "Only successfully parsed resumes can be reactivated directly. "
-                "Use Re-parse first.",
+                "Only successfully parsed resumes can be reactivated directly. Use Re-parse first.",
                 code="RESUME_NOT_PARSED",
             )
         updated = await self.repo.activate_resume(user_id, resume.id)

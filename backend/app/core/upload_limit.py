@@ -33,14 +33,10 @@ class UploadSizeLimitMiddleware:
             return
 
         settings = get_settings()
-        max_bytes = (
-            settings.max_upload_mb * 1024 * 1024
-            + settings.upload_multipart_overhead_bytes
-        )
+        max_bytes = settings.max_upload_mb * 1024 * 1024 + settings.upload_multipart_overhead_bytes
 
         headers_dict = {
-            k.decode("latin-1").lower(): v.decode("latin-1")
-            for k, v in scope.get("headers", [])
+            k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])
         }
         content_length_raw = headers_dict.get("content-length")
         if content_length_raw is not None:

@@ -39,6 +39,8 @@ jobs:
         run: uv sync --all-groups --frozen
       - name: Ruff lint
         run: uv run ruff check app tests
+      - name: Ruff format check
+        run: uv run ruff format --check app tests
       - name: Mypy strict typecheck
         run: uv run mypy app tests
       - name: Run Alembic migrations on test DB

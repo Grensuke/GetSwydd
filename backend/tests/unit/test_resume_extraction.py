@@ -41,9 +41,7 @@ def test_pii_masking_verhoeff_aadhaar_vid_pan_and_keyword_passport() -> None:
     valid_aadhaar = _make_verhoeff_valid("49911866524")
     valid_aadhaar_dashed = f"{valid_aadhaar[:4]}-{valid_aadhaar[4:8]}-{valid_aadhaar[8:]}"
     valid_vid = _make_verhoeff_valid("314159265358979")
-    valid_vid_spaced = (
-        f"{valid_vid[:4]} {valid_vid[4:8]} {valid_vid[8:12]} {valid_vid[12:]}"
-    )
+    valid_vid_spaced = f"{valid_vid[:4]} {valid_vid[4:8]} {valid_vid[8:12]} {valid_vid[12:]}"
 
     assert is_valid_verhoeff(valid_aadhaar)
     assert is_valid_verhoeff(valid_vid)
@@ -89,24 +87,18 @@ async def test_pdf_and_docx_fixtures_extract_cleanly() -> None:
     """Single-col, two-col, table PDFs and header/table DOCX extract expected content."""
     settings = Settings()
 
-    single = await extract_resume_text(
-        build_single_column_pdf(), kind="pdf", settings=settings
-    )
+    single = await extract_resume_text(build_single_column_pdf(), kind="pdf", settings=settings)
     assert single.method == "pdfplumber"
     assert "AARAV SHARMA" in single.text
     assert "KaveriPay" in single.text
 
-    two_col = await extract_resume_text(
-        build_two_column_pdf(), kind="pdf", settings=settings
-    )
+    two_col = await extract_resume_text(build_two_column_pdf(), kind="pdf", settings=settings)
     assert "Rohan Kulkarni" in two_col.text
     assert "NimblyAPI" in two_col.text
     # Left column ("CONTACT") should appear cleanly before right column ("SUMMARY")
     assert two_col.text.index("CONTACT") < two_col.text.index("SUMMARY")
 
-    table_pdf = await extract_resume_text(
-        build_table_pdf(), kind="pdf", settings=settings
-    )
+    table_pdf = await extract_resume_text(build_table_pdf(), kind="pdf", settings=settings)
     assert "KaveriPay Systems" in table_pdf.text
     assert "Database Management Systems" in table_pdf.text
 
@@ -235,6 +227,7 @@ async def test_production_startup_warns_when_trusted_proxy_ips_empty(
 
         dummy_app = FastAPI()
         with pytest.MonkeyPatch.context() as mp:
+
             async def _fake_recover(*_args: object, **_kwargs: object) -> int:
                 return 0
 

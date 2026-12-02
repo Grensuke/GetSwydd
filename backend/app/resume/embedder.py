@@ -61,9 +61,7 @@ def _strip_identity_and_contact(
         cleaned = re.sub(rf"\b{re.escape(full)}\b", "[CANDIDATE]", cleaned, flags=re.I)
         for token in re.findall(r"[A-Za-z]{3,}", full):
             if token.lower() not in protected_tokens_lower:
-                cleaned = re.sub(
-                    rf"\b{re.escape(token)}\b", "[CANDIDATE]", cleaned, flags=re.I
-                )
+                cleaned = re.sub(rf"\b{re.escape(token)}\b", "[CANDIDATE]", cleaned, flags=re.I)
 
     # Remove candidate contact address without stripping legitimate employer/university cities.
     if contact.location and contact.location.strip():
