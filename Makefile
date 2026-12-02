@@ -37,7 +37,7 @@ fixtures:
 	cd backend && uv run python -m tests.fixtures.resume_builders --out ../frontend/tests/.fixtures
 
 eval:
-	@echo "Evaluation harness added in M3/M6/M7"
+	cd backend && uv run python -m evals.run_eval --mode synthetic --split all
 
 seed:
 	@echo "Demo seed command added in M5/M7"

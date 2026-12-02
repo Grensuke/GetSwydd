@@ -149,4 +149,13 @@
 - **Why:** Prevents background extraction retries or new resume experiments from silently overwriting confirmed career profiles or wiping confirmed data on accidental resume deletion.
 - **Alternatives rejected:** `ON DELETE CASCADE` on `profiles.resume_id` (risks silent loss of confirmed profiles) or auto-activating unconfirmed LLM drafts.
 
+### ADR-019: Strict Structured LLM Routing, Privacy-Gated Embeddings & Deterministic Post-Filters
+- **Date:** 2026-12-02
+- **Decision:**
+  1. Transform Pydantic v2 schemas via `to_strict_json_schema()` for Groq `gpt-oss` structured outputs (no arbitrary `dict` maps; explicit `additionalProperties: false` and complete `required` lists) and wire `GeminiClient` using `langchain-google-genai` `thinking_level` (`reasoning_effort` alias), `output_dimensionality=1536` + manual L2 normalization, and `"type": "media"` multimodal PDF blocks.
+  2. Enforce fail-closed free-tier Gemini gating (`GEMINI_TIER=free`) via backend-only `OWNER_USER_EMAILS` (`app_env="production"` disables `is_owner_dev`) across outage fallback, embeddings (nullable `profile.embedding` on gate/timeout), and scanned-PDF OCR.
+  3. Reject oversized single-call resumes with `RESUME_TOO_LARGE_FOR_PARSING` instead of silent truncation, synchronize persistent UTC-day LLM spend into per-provider `ProviderRateLimiter`s across retries, and enforce post-LLM deterministic checks (`validate_profile_dates`, `verify_profile_urls`, DPDP `sanitize_resume_profile` rejecting date/12-digit ID phone lookalikes, `<=200`-char sentence-bounded `verify_skill_evidence`, and exact/alias-only matching for `<=3`-char skills).
+- **Why:** Ensures structured profile parsing remains privacy-safe on free Gemini tiers, resilient against prompt injection and unsupported skill claims, accurately bounded for token/cost budgets, and consistent between production persistence and `evals.run_eval`.
+- **Alternatives rejected:** Silent truncation of oversized resumes, fuzzy-matching short language tokens (`C`/`R`/`Go`), trusting unverified LLM URLs, or storing unvalidated free-text LLM output directly.
+
 
