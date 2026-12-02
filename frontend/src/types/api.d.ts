@@ -335,6 +335,21 @@ export interface components {
             file: string;
         };
         /**
+         * ExtractedLink
+         * @description Sanitized HTTP/HTTPS hyperlink paired with its label and contact classification.
+         */
+        ExtractedLink: {
+            /** Url */
+            url: string;
+            /** Label */
+            label?: string | null;
+            /**
+             * Is Contact
+             * @default false
+             */
+            is_contact: boolean;
+        };
+        /**
          * ForgotPasswordRequest
          * @description Password reset initiation payload.
          */
@@ -411,7 +426,7 @@ export interface components {
         };
         /**
          * ResumeDetail
-         * @description Detailed resume view including sanitized extracted plain text.
+         * @description Detailed resume view including sanitized extracted plain text and links.
          */
         ResumeDetail: {
             /**
@@ -454,6 +469,8 @@ export interface components {
             extracted_char_count?: number | null;
             /** Extracted Text */
             extracted_text?: string | null;
+            /** Extracted Links */
+            extracted_links?: components["schemas"]["ExtractedLink"][];
         };
         /**
          * ResumePublic

@@ -144,9 +144,19 @@ describe("OnboardingWorkspace states", () => {
       updated_at: "2026-12-02T00:00:00Z",
       extracted_char_count: 1500,
       extracted_text: "Aarav Sharma\nBackend engineer",
+      extracted_links: [
+        { url: "https://github.com/aarav/demo", label: "GitHub", is_contact: false },
+        { url: "https://linkedin.com/in/aarav", label: "LinkedIn", is_contact: true },
+        { url: "javascript:alert(1)", label: "Unsafe", is_contact: false },
+      ],
     };
     render(<OnboardingWorkspace initialResumes={[parsedPdf]} initialSelectedDetail={parsedPdf} />);
     expect(screen.getByText(/Read from your PDF/)).toBeInTheDocument();
+    expect(screen.getByText("Extracted hyperlinks (2)")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "https://github.com/aarav/demo" })).toBeInTheDocument();
+    expect(screen.getByText("Project link")).toBeInTheDocument();
+    expect(screen.getByText("Contact link")).toBeInTheDocument();
+    expect(screen.queryByText(/javascript:alert/i)).not.toBeInTheDocument();
   });
 
   it("requires confirmation in a dialog before deleting a resume version", async () => {

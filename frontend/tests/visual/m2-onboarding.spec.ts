@@ -94,7 +94,7 @@ test.describe("M2 resume upload, extraction, reactivation & visual gate", () => 
       await route.continue();
     });
 
-    await page.locator("#resume-file-input").setInputFiles(resolve(FIXTURES_DIR, "sample-resume.pdf"));
+    await page.locator("#resume-file-input").setInputFiles(resolve(FIXTURES_DIR, "linked-resume.pdf"));
     await expect(page.getByText(/Extracting text cleanly/i)).toBeVisible({ timeout: 15000 });
     await captureVisualMatrix(page, "onboarding-processing");
 
@@ -104,6 +104,10 @@ test.describe("M2 resume upload, extraction, reactivation & visual gate", () => 
     await expect(page.getByLabel("Extracted resume text preview")).toContainText("AARAV SHARMA", {
       timeout: 15000,
     });
+    await expect(page.getByText(/Extracted hyperlinks/i)).toBeVisible({ timeout: 10000 });
+    await expect(
+      page.getByRole("link", { name: "https://github.com/aarav-sharma/kaveri-upi" }),
+    ).toBeVisible();
 
     // 2. Capture responsive & light/dark screenshots + Axe check on populated parsed /onboarding
     await captureVisualMatrix(page, "onboarding");
@@ -129,7 +133,7 @@ test.describe("M2 resume upload, extraction, reactivation & visual gate", () => 
     });
 
     // 5. Re-uploading v1 PDF triggers Reactivate v1 banner; capture duplicate-banner matrix then activate
-    await page.locator("#resume-file-input").setInputFiles(resolve(FIXTURES_DIR, "sample-resume.pdf"));
+    await page.locator("#resume-file-input").setInputFiles(resolve(FIXTURES_DIR, "linked-resume.pdf"));
     await expect(page.getByRole("button", { name: /Reactivate v1/i })).toBeVisible({ timeout: 10000 });
     await captureVisualMatrix(page, "onboarding-duplicate");
     await page.getByRole("button", { name: /Reactivate v1/i }).click();
@@ -140,7 +144,7 @@ test.describe("M2 resume upload, extraction, reactivation & visual gate", () => 
     // 6. Verify Dashboard reflects active resume state
     await page.goto("/dashboard", { waitUntil: "load" });
     await expect(page.getByText("Active resume ready")).toBeVisible();
-    await expect(page.getByText(/sample-resume\.pdf/)).toBeVisible();
+    await expect(page.getByText(/linked-resume\.pdf/)).toBeVisible();
 
     expect(errors).toEqual([]);
   });

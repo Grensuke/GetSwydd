@@ -3,6 +3,7 @@
 import {
   AlertCircle,
   CheckCircle2,
+  ExternalLink,
   FileText,
   Loader2,
   RefreshCw,
@@ -199,7 +200,7 @@ export function OnboardingWorkspace({
     }
 
     if (data) {
-      setSelected({ ...data, extracted_text: null });
+      setSelected({ ...data, extracted_text: null, extracted_links: [] });
       await refreshAll(data.id);
     }
   }
@@ -248,7 +249,7 @@ export function OnboardingWorkspace({
       return;
     }
     if (data) {
-      setSelected({ ...data, extracted_text: null });
+      setSelected({ ...data, extracted_text: null, extracted_links: [] });
       await refreshAll(data.id);
     }
   }
@@ -468,24 +469,78 @@ export function OnboardingWorkspace({
               );
             })() : null}
 
-            {selected.status === "parsed" && selected.extracted_text ? (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-text-muted">
-                  <span className="inline-flex items-center gap-1.5 font-medium text-success-text">
-                    <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                    Plain text extracted (Aadhaar, PAN, and Passport numbers masked)
-                  </span>
-                  <span>Review your extracted text carefully — structured profile editing is coming soon</span>
+            {selected.status === "parsed" && selected.extracted_text ? (() => {
+              const safeLinks = (selected.extracted_links ?? []).filter(
+                (item) => item.url.startsWith("https://") || item.url.startsWith("http://"),
+              );
+              return (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-text-muted">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-success-text">
+                        <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                        Plain text extracted (Aadhaar, PAN, and Passport numbers masked)
+                      </span>
+                      <span>
+                        Review your extracted text carefully — structured profile editing is coming soon
+                      </span>
+                    </div>
+                    <pre
+                      tabIndex={0}
+                      aria-label="Extracted resume text preview"
+                      className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-[10px] border border-border bg-bg p-4 font-mono text-[12px] leading-[1.6] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      {selected.extracted_text}
+                    </pre>
+                  </div>
+
+                  {safeLinks.length > 0 ? (
+                    <div className="space-y-2 rounded-[10px] border border-border bg-surface-muted p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[14px] font-semibold text-text">
+                          Extracted hyperlinks ({safeLinks.length})
+                        </p>
+                        <p className="text-[12px] text-text-muted">
+                          Contact links are omitted from job-matching prompts
+                        </p>
+                      </div>
+                      <ul className="space-y-2">
+                        {safeLinks.map((link) => (
+                          <li
+                            key={link.url}
+                            className="flex flex-col gap-1 rounded-[8px] border border-border bg-bg px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[14px] font-medium text-text">
+                                  {link.label || "Link"}
+                                </span>
+                                <Badge variant="neutral">
+                                  {link.is_contact ? "Contact link" : "Project link"}
+                                </Badge>
+                              </div>
+                              <a
+                                href={link.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex max-w-full items-center gap-1 break-all font-mono text-[12px] text-accent underline underline-offset-2"
+                              >
+                                <span>{link.url}</span>
+                                <ExternalLink
+                                  className="h-3.5 w-3.5 shrink-0"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                              </a>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                 </div>
-                <pre
-                  tabIndex={0}
-                  aria-label="Extracted resume text preview"
-                  className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-[10px] border border-border bg-bg p-4 font-mono text-[12px] leading-[1.6] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                  {selected.extracted_text}
-                </pre>
-              </div>
-            ) : null}
+              );
+            })() : null}
           </CardContent>
         </Card>
       ) : (
