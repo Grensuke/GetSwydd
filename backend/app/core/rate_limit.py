@@ -15,9 +15,12 @@ def get_client_ip(request: Request) -> str:
     peer_ip = request.client.host if request.client else "unknown"
     forwarded_for = request.headers.get("X-Forwarded-For")
     if forwarded_for and peer_ip in settings.trusted_proxy_ips:
-        first_hop = forwarded_for.split(",")[0].strip()
-        if first_hop:
-            return first_hop
+        hops = [hop.strip() for hop in forwarded_for.split(",") if hop.strip()]
+        for hop in reversed(hops):
+            if hop not in settings.trusted_proxy_ips:
+                return hop
+        if hops:
+            return hops[0]
     return peer_ip
 
 

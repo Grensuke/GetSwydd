@@ -67,6 +67,12 @@ def test_trusted_proxy_ip_extraction() -> None:
     )
     assert get_client_ip(proxied_req) == "198.51.100.42"
 
+    left_spoof_req = _make_request(
+        client_host="127.0.0.1",
+        headers=[(b"x-forwarded-for", b"1.1.1.1, 198.51.100.42, 127.0.0.1")],
+    )
+    assert get_client_ip(left_spoof_req) == "198.51.100.42"
+
     spoofed_req = _make_request(
         client_host="203.0.113.99",
         headers=[(b"x-forwarded-for", b"10.0.0.1")],
