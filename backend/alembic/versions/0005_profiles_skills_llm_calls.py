@@ -103,6 +103,10 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint("version_number >= 1", name="ck_profiles_version_positive"),
         sa.CheckConstraint(
+            "NOT is_active OR confirmed_by_user",
+            name="ck_profiles_active_requires_confirmed",
+        ),
+        sa.CheckConstraint(
             "embedding_dim IS NULL OR embedding_dim > 0",
             name="ck_profiles_embedding_dim_positive",
         ),

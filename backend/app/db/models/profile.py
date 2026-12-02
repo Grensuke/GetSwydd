@@ -1,6 +1,6 @@
 """SQLAlchemy ORM models for canonical skill taxonomy, candidate profiles, and LLM logs."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -9,6 +9,7 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -68,6 +69,10 @@ class Profile(Base):
     __tablename__ = "profiles"
     __table_args__ = (
         CheckConstraint("version_number >= 1", name="ck_profiles_version_positive"),
+        CheckConstraint(
+            "NOT is_active OR confirmed_by_user",
+            name="ck_profiles_active_requires_confirmed",
+        ),
         CheckConstraint(
             "embedding_dim IS NULL OR embedding_dim > 0",
             name="ck_profiles_embedding_dim_positive",
@@ -226,3 +231,70 @@ class LLMCall(Base):
         nullable=False,
         server_default=func.now(),
     )
+
+
+class LLMDailyBudget(Base):
+    """Shared atomic daily spend + active reservation counter per (utc_day, provider)."""
+
+    __tablename__ = "llm_daily_budgets"
+    __table_args__ = (
+        CheckConstraint("reserved_usd >= 0", name="ck_llm_daily_budgets_reserved_nonneg"),
+        CheckConstraint("spent_usd >= 0", name="ck_llm_daily_budgets_spent_nonneg"),
+    )
+
+    utc_day: Mapped[date] = mapped_column(Date, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32), primary_key=True)
+    reserved_usd: Mapped[Decimal] = mapped_column(
+        Numeric(12, 6), nullable=False, default=Decimal("0"), server_default=text("0")
+    )
+    spent_usd: Mapped[Decimal] = mapped_column(
+        Numeric(12, 6), nullable=False, default=Decimal("0"), server_default=text("0")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class LLMBudgetReservation(Base):
+    """Idempotent reservation ledger row reconciled to spent or released per request."""
+
+    __tablename__ = "llm_budget_reservations"
+    __table_args__ = (
+        CheckConstraint("reserved_usd >= 0", name="ck_llm_resv_reserved_nonneg"),
+        CheckConstraint(
+            "actual_usd IS NULL OR actual_usd >= 0",
+            name="ck_llm_resv_actual_nonneg",
+        ),
+        CheckConstraint(
+            "status IN ('reserved', 'settled', 'released')",
+            name="ck_llm_resv_status",
+        ),
+        Index(
+            "ix_llm_budget_reservations_day_prov_status",
+            "utc_day",
+            "provider",
+            "status",
+            "expires_at",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("gen_random_uuid()"),
+    )
+    utc_day: Mapped[date] = mapped_column(Date, nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    reserved_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
+    actual_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
