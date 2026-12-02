@@ -461,3 +461,63 @@ async def test_reparse_guard_active_preservation_and_delete_mid_extraction(
         assert del_res.status_code == 200
         proceed.set()
         await task
+
+
+async def test_concurrent_uploads_serialize_and_integrity_safety_net(
+    pg_client: AsyncClient,
+    tmp_path: object,
+) -> None:
+    """Two concurrent uploads never 500, leave no orphan blobs, and map conflicts to 409."""
+    import asyncio
+    from pathlib import Path
+
+    assert isinstance(tmp_path, Path)
+    await _signup(pg_client, "concurrent.m2@example.edu")
+    pdf_bytes = build_single_column_pdf()
+    docx_bytes = build_docx_with_header_and_table()
+
+    res_a, res_b = await asyncio.gather(
+        pg_client.post(
+            "/api/v1/resumes",
+            headers=CSRF,
+            files={"file": ("first.pdf", pdf_bytes, "application/pdf")},
+        ),
+        pg_client.post(
+            "/api/v1/resumes",
+            headers=CSRF,
+            files={
+                "file": (
+                    "second.docx",
+                    docx_bytes,
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                )
+            },
+        ),
+    )
+    assert res_a.status_code in {201, 409}
+    assert res_b.status_code in {201, 409}
+    assert 201 in {res_a.status_code, res_b.status_code}
+
+    listed = (await pg_client.get("/api/v1/resumes")).json()
+    versions = sorted(item["version_number"] for item in listed)
+    assert versions == [1, 2]
+
+    stored_blobs = list((tmp_path / "storage" / "resumes").glob("*"))
+    assert len(stored_blobs) == len(listed)
+
+    # Trigger real PostgreSQL UniqueViolation on uq_resumes_user_version -> 409 UPLOAD_CONFLICT
+    async def _colliding_version(_self: object, _uid: UUID) -> int:
+        return 1
+
+    different_pdf = build_scanned_image_pdf()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ResumeRepository, "next_version_number", _colliding_version)
+        conflict_res = await pg_client.post(
+            "/api/v1/resumes",
+            headers=CSRF,
+            files={"file": ("collide.pdf", different_pdf, "application/pdf")},
+        )
+    assert conflict_res.status_code == 409
+    assert conflict_res.json()["error"]["code"] == "UPLOAD_CONFLICT"
+    stored_blobs_after = list((tmp_path / "storage" / "resumes").glob("*"))
+    assert len(stored_blobs_after) == len(listed)

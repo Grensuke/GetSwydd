@@ -8,6 +8,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Literal, cast
 from uuid import UUID, uuid4
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -147,6 +148,7 @@ class ResumeService:
             )
 
         digest = hashlib.sha256(data).hexdigest()
+        await self.repo.acquire_user_upload_lock(user_id)
         existing = await self.repo.get_by_sha256_for_user(user_id, digest)
         if existing is not None:
             if existing.is_active:
@@ -202,7 +204,18 @@ class ResumeService:
                 },
             )
             await self.repo.session.commit()
+        except IntegrityError as exc:
+            await self.repo.session.rollback()
+            await self.storage.delete(storage_key)
+            err_text = str(exc.orig or exc)
+            if "uq_resumes_user_version" in err_text or "uq_resumes_user_sha256" in err_text:
+                raise ConflictError(
+                    "Another upload is in progress. Please try again.",
+                    code="UPLOAD_CONFLICT",
+                ) from exc
+            raise
         except Exception:
+            await self.repo.session.rollback()
             await self.storage.delete(storage_key)
             raise
 

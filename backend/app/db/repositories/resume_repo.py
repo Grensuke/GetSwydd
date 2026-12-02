@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import CursorResult, func, select, update
+from sqlalchemy import CursorResult, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.resume import Resume
@@ -43,6 +43,13 @@ class ResumeRepository:
             .order_by(Resume.uploaded_at.desc(), Resume.version_number.desc())
         )
         return list((await self.session.execute(stmt)).scalars().all())
+
+    async def acquire_user_upload_lock(self, user_id: UUID) -> None:
+        """Serialize per-user resume uploads with a transaction-scoped advisory lock."""
+        await self.session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:uid))"),
+            {"uid": str(user_id)},
+        )
 
     async def count_for_user(self, user_id: UUID) -> int:
         """Count stored resumes owned by user_id."""
