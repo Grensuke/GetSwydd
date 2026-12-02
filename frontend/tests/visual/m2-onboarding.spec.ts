@@ -110,7 +110,9 @@ test.describe("M2 resume upload, extraction, reactivation & visual gate", () => 
 
     // 3. Encrypted PDF fails cleanly with friendly copy & Reference: RESUME_ENCRYPTED; capture failed matrix
     await page.locator("#resume-file-input").setInputFiles(resolve(FIXTURES_DIR, "encrypted-resume.pdf"));
-    await expect(page.getByText("This PDF is password-protected")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("This PDF is password-protected", { exact: true })).toBeVisible({
+      timeout: 15000,
+    });
     await expect(page.getByText("Reference: RESUME_ENCRYPTED")).toBeVisible({ timeout: 15000 });
     await captureVisualMatrix(page, "onboarding-failed");
 
