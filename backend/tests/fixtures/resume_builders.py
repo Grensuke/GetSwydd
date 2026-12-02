@@ -6,6 +6,10 @@ import zipfile
 from pathlib import Path
 
 import docx
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.text.paragraph import Paragraph
 from PIL import Image, ImageDraw
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
@@ -246,10 +250,133 @@ def build_fake_docx_zip() -> bytes:
     return buf.getvalue()
 
 
+def _append_docx_hyperlink(paragraph: Paragraph, label: str, url: str) -> None:
+    """Append an external hyperlink element to a python-docx paragraph."""
+    r_id = paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True)
+    hyperlink = OxmlElement("w:hyperlink")
+    hyperlink.set(qn("r:id"), r_id)
+    run = OxmlElement("w:r")
+    text = OxmlElement("w:t")
+    text.text = label
+    run.append(text)
+    hyperlink.append(run)
+    paragraph._element.append(hyperlink)
+
+
+def build_pdf_with_links() -> bytes:
+    """Build a resume PDF with clickable GitHub/Demo/LinkedIn links and unsafe URIs."""
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=letter)
+    c.drawString(56, 750, "AARAV SHARMA")
+    c.drawString(56, 732, "Bengaluru, India | LinkedIn | Personal Site | Mail")
+    c.linkURL("https://linkedin.com/in/aaravsharma", (142, 728, 195, 744), relative=0)
+    c.linkURL("https://aaravsharma.dev", (200, 728, 275, 744), relative=0)
+    c.linkURL("mailto:aarav.sharma@example.edu", (280, 728, 315, 744), relative=0)
+
+    c.drawString(56, 704, "EDUCATION")
+    c.drawString(
+        56,
+        686,
+        "B.Tech Computer Science at NITK Surathkal (2023 - 2027), "
+        "CGPA 8.94/10, Systems & Databases.",
+    )
+    c.drawString(56, 658, "PROJECTS")
+    c.drawString(56, 640, "KaveriPay UPI Reconciler - GitHub | Live Demo")
+    c.linkURL("https://github.com/aarav-sharma/kaveri-upi", (195, 636, 240, 652), relative=0)
+    c.linkURL("https://kaveri-demo.vercel.app", (245, 636, 305, 652), relative=0)
+
+    c.drawString(56, 620, "CampusBus Tracker - GitHub | Unsafe")
+    c.linkURL("https://github.com/aarav-sharma/campusbus", (168, 616, 212, 632), relative=0)
+    c.linkURL("javascript:alert(1)", (217, 616, 265, 632), relative=0)
+
+    c.drawString(
+        56,
+        590,
+        "Built high-throughput FastAPI endpoints, PostgreSQL pgvector indexing, "
+        "and React dashboards.",
+    )
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def build_pdf_with_many_links(link_count: int = 35, *, sparse_text: bool = False) -> bytes:
+    """Build a PDF with >30 hyperlinks (including duplicates) to verify caps and alpha checks."""
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=letter)
+    y = 750
+    if sparse_text:
+        c.drawString(56, y, "Hi")
+        y -= 20
+    else:
+        c.drawString(
+            56,
+            y,
+            "Experienced Python FastAPI backend software developer with SQL, Docker, Redis, React, "
+            "TypeScript, automated testing, and distributed systems project portfolio links below.",
+        )
+        y -= 24
+
+    for idx in range(link_count):
+        label = f"Repo{idx}"
+        c.drawString(56, y, label)
+        c.linkURL(f"https://github.com/aarav/project-{idx}", (54, y - 4, 120, y + 12), relative=0)
+        y -= 18
+        if y < 60:
+            c.showPage()
+            y = 750
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def build_docx_with_links() -> bytes:
+    """Build a DOCX with hyperlinks in header, body, table, footer, plus duplicate body lines."""
+    document = docx.Document()
+    document.add_section()
+
+    # Repeated header across two sections -> consecutive identical header lines must collapse
+    for sec in document.sections:
+        hdr_p = sec.header.paragraphs[0]
+        hdr_p.text = "PRIYA VERMA | "
+        _append_docx_hyperlink(hdr_p, "LinkedIn", "https://linkedin.com/in/priyaverma")
+
+        ftr_p = sec.footer.paragraphs[0]
+        ftr_p.text = "Bengaluru | "
+        _append_docx_hyperlink(ftr_p, "Personal Site", "https://priyaverma.dev")
+
+    document.add_heading("Priya Verma — Backend Software Student", level=1)
+    # Intentionally repeated consecutive body lines (Requirement 7: must NOT collapse!)
+    document.add_paragraph("Developed production REST APIs using Python and FastAPI.")
+    document.add_paragraph("Developed production REST APIs using Python and FastAPI.")
+
+    proj_p = document.add_paragraph("Placement Tracker — ")
+    _append_docx_hyperlink(proj_p, "GitHub", "https://github.com/priya/placement-cal")
+    proj_p.add_run(" | ")
+    _append_docx_hyperlink(proj_p, "Live Demo", "https://placement-cal.example.com")
+    proj_p.add_run(" | ")
+    _append_docx_hyperlink(proj_p, "Mail", "mailto:priya@example.edu")
+    proj_p.add_run(" | ")
+    _append_docx_hyperlink(proj_p, "BadScript", "javascript:alert(1)")
+    proj_p.add_run(" | ")
+    _append_docx_hyperlink(proj_p, "TooLong", "https://example.com/" + ("a" * 310))
+
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "CLI Tool"
+    table_p = table.cell(0, 1).paragraphs[0]
+    table_p.text = "View "
+    _append_docx_hyperlink(table_p, "Source", "https://github.com/priya/cli-tool")
+
+    buf = io.BytesIO()
+    document.save(buf)
+    return buf.getvalue()
+
+
 def write_playwright_fixtures(out_dir: Path) -> None:
     """Write the synthetic fixtures needed by frontend Playwright E2E tests."""
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "sample-resume.pdf").write_bytes(build_single_column_pdf())
+    (out_dir / "linked-resume.pdf").write_bytes(build_pdf_with_links())
     (out_dir / "sample-resume.docx").write_bytes(build_docx_with_header_and_table())
     (out_dir / "encrypted-resume.pdf").write_bytes(build_encrypted_pdf())
     (out_dir / "scanned-resume.pdf").write_bytes(build_scanned_image_pdf())

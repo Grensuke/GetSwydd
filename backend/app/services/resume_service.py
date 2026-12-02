@@ -23,7 +23,13 @@ from app.resume.extract_text import (
     extract_resume_text,
     validate_docx_container,
 )
-from app.schemas.resume import ExtractionMethod, ResumeDetail, ResumePublic, ResumeStatus
+from app.schemas.resume import (
+    ExtractedLink,
+    ExtractionMethod,
+    ResumeDetail,
+    ResumePublic,
+    ResumeStatus,
+)
 from app.storage.base import MalwareScanner, NoOpMalwareScanner, StorageBackend
 
 logger = get_logger(__name__)
@@ -79,7 +85,12 @@ def _to_public(resume: Resume) -> ResumePublic:
 
 def _to_detail(resume: Resume) -> ResumeDetail:
     base = _to_public(resume)
-    return ResumeDetail(**base.model_dump(), extracted_text=resume.extracted_text)
+    links = [ExtractedLink.model_validate(item) for item in (resume.extracted_links or [])]
+    return ResumeDetail(
+        **base.model_dump(),
+        extracted_text=resume.extracted_text,
+        extracted_links=links,
+    )
 
 
 class ResumeService:
@@ -435,6 +446,10 @@ async def process_resume_extraction(
                 return
 
             resume.extracted_text = result.text
+            resume.extracted_links = [
+                {"url": link.url, "label": link.label, "is_contact": link.is_contact}
+                for link in result.links
+            ]
             resume.extraction_method = result.method
             resume.status = "parsed"
             resume.error_code = None
@@ -450,6 +465,7 @@ async def process_resume_extraction(
                     "resume_id": str(resume.id),
                     "method": result.method,
                     "char_count": len(result.text),
+                    "link_count": len(result.links),
                     "truncated": result.truncated,
                 },
             )

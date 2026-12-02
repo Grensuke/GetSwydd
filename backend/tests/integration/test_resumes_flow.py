@@ -16,8 +16,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from tests.fixtures.resume_builders import (
     build_docx_with_header_and_table,
+    build_docx_with_links,
     build_encrypted_pdf,
     build_fake_pdf_from_text,
+    build_pdf_with_links,
     build_scanned_image_pdf,
     build_single_column_pdf,
 )
@@ -543,3 +545,49 @@ async def test_concurrent_uploads_serialize_and_integrity_safety_net(
     assert conflict_res.json()["error"]["code"] == "UPLOAD_CONFLICT"
     stored_blobs_after = list((tmp_path / "storage" / "resumes").glob("*"))
     assert len(stored_blobs_after) == len(listed)
+
+
+async def test_extracted_links_persisted_returned_and_never_logged(
+    pg_client: AsyncClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Uploaded PDF/DOCX store safe http/https links in DB JSONB and omit URLs from logs."""
+    import logging
+
+    await _signup(pg_client, "links.m2@example.edu")
+    with caplog.at_level(logging.INFO):
+        pdf_up = await pg_client.post(
+            "/api/v1/resumes",
+            headers=CSRF,
+            files={"file": ("linked.pdf", build_pdf_with_links(), "application/pdf")},
+        )
+        assert pdf_up.status_code == 201
+        pdf_detail = (await pg_client.get(f"/api/v1/resumes/{pdf_up.json()['id']}")).json()
+        assert pdf_detail["status"] == "parsed"
+        urls = [item["url"] for item in pdf_detail["extracted_links"]]
+        assert "https://github.com/aarav-sharma/kaveri-upi" in urls
+        assert "https://linkedin.com/in/aaravsharma" in urls
+        assert not any(url.startswith(("javascript:", "mailto:", "file:")) for url in urls)
+
+        docx_up = await pg_client.post(
+            "/api/v1/resumes",
+            headers=CSRF,
+            files={
+                "file": (
+                    "linked.docx",
+                    build_docx_with_links(),
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                )
+            },
+        )
+        assert docx_up.status_code == 201
+        docx_detail = (await pg_client.get(f"/api/v1/resumes/{docx_up.json()['id']}")).json()
+        assert docx_detail["status"] == "parsed"
+        docx_urls = [item["url"] for item in docx_detail["extracted_links"]]
+        assert "https://github.com/priya/cli-tool" in docx_urls
+        assert "https://priyaverma.dev" in docx_urls
+
+    log_blob = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "kaveri-upi" not in log_blob
+    assert "priyaverma.dev" not in log_blob
+    assert "aaravsharma" not in log_blob

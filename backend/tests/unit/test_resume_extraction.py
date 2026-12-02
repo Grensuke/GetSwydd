@@ -8,6 +8,7 @@ from app.main import lifespan
 from app.resume.extract_text import (
     DisabledMultimodalExtractor,
     ResumeExtractionError,
+    exclude_contact_links,
     extract_resume_text,
     is_extraction_garbled_or_short,
     validate_docx_container,
@@ -17,10 +18,13 @@ from app.services.resume_service import sanitize_filename
 from tests.fixtures.resume_builders import (
     build_corrupt_pdf,
     build_docx_with_header_and_table,
+    build_docx_with_links,
     build_encrypted_pdf,
     build_fake_docx_zip,
     build_long_text_pdf,
     build_multipage_pdf,
+    build_pdf_with_links,
+    build_pdf_with_many_links,
     build_scanned_image_pdf,
     build_single_column_pdf,
     build_table_pdf,
@@ -252,3 +256,64 @@ async def test_local_disk_storage_writes_atomically_and_cleans_temp_files(tmp_pa
     await storage.save("resumes/sample.pdf", b"second-payload")
     assert await storage.open("resumes/sample.pdf") == b"second-payload"
     assert [p.name for p in (tmp_path / "resumes").iterdir()] == ["sample.pdf"]
+
+
+async def test_pdf_and_docx_link_extraction_filters_caps_context_and_dedupe() -> None:
+    """Extract http/https links with labels/context, drop unsafe/overcap, and keep body dupes."""
+    settings = Settings()
+
+    pdf_res = await extract_resume_text(build_pdf_with_links(), kind="pdf", settings=settings)
+    pdf_urls = [item.url for item in pdf_res.links]
+    assert pdf_urls == [
+        "https://linkedin.com/in/aaravsharma",
+        "https://aaravsharma.dev",
+        "https://github.com/aarav-sharma/kaveri-upi",
+        "https://kaveri-demo.vercel.app",
+        "https://github.com/aarav-sharma/campusbus",
+    ]
+    assert all(url.startswith("https://") for url in pdf_urls)
+    assert "javascript:alert(1)" not in pdf_res.text
+    assert "mailto:aarav.sharma@example.edu" not in pdf_res.text
+    # Project labels preserve paired URLs inline in exact project lines
+    assert "KaveriPay UPI Reconciler - GitHub (https://github.com/aarav-sharma/kaveri-upi)" in (
+        pdf_res.text
+    )
+    assert "CampusBus Tracker - GitHub (https://github.com/aarav-sharma/campusbus)" in pdf_res.text
+
+    # Contact classification separates LinkedIn & personal site from GitHub/demo links
+    non_contact_urls = [item.url for item in exclude_contact_links(pdf_res.links)]
+    assert "https://linkedin.com/in/aaravsharma" not in non_contact_urls
+    assert "https://aaravsharma.dev" not in non_contact_urls
+    assert "https://github.com/aarav-sharma/kaveri-upi" in non_contact_urls
+    assert "https://kaveri-demo.vercel.app" in non_contact_urls
+
+    # Cap of 30 links + min-chars ignores link text
+    capped_res = await extract_resume_text(
+        build_pdf_with_many_links(35, sparse_text=False), kind="pdf", settings=settings
+    )
+    assert len(capped_res.links) == 30
+    assert capped_res.links[0].url == "https://github.com/aarav/project-0"
+    assert capped_res.links[-1].url == "https://github.com/aarav/project-29"
+
+    with pytest.raises(ResumeExtractionError) as sparse_err:
+        await extract_resume_text(
+            build_pdf_with_many_links(12, sparse_text=True), kind="pdf", settings=settings
+        )
+    assert sparse_err.value.error_code == "RESUME_SCANNED_NEEDS_OCR"
+
+    # DOCX header, body, table, footer links + repeated body lines NOT collapsed
+    docx_res = await extract_resume_text(build_docx_with_links(), kind="docx", settings=settings)
+    docx_urls = [item.url for item in docx_res.links]
+    assert docx_urls == [
+        "https://linkedin.com/in/priyaverma",
+        "https://github.com/priya/placement-cal",
+        "https://placement-cal.example.com",
+        "https://github.com/priya/cli-tool",
+        "https://priyaverma.dev",
+    ]
+    assert "https://github.com/priya/placement-cal" in docx_res.text
+    assert "javascript:alert(1)" not in docx_res.text
+    assert "mailto:priya@example.edu" not in docx_res.text
+    # Repeated body line must stay count=2 (only header/footer duplicates collapse)
+    assert docx_res.text.count("Developed production REST APIs using Python and FastAPI.") == 2
+    assert docx_res.text.count("Bengaluru | Personal Site (https://priyaverma.dev)") == 1
