@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     resend_max_per_window: int = 3
     consent_version: str = "2026-12-01-v2"
     allowed_origins_raw: str = Field(default="http://localhost:3000", alias="ALLOWED_ORIGINS")
-    trusted_proxy_ips_raw: str = Field(default="127.0.0.1,::1", alias="TRUSTED_PROXY_IPS")
+    trusted_proxy_ips_raw: str = Field(default="", alias="TRUSTED_PROXY_IPS")
 
     # Data Retention
     unconfirmed_resume_retention_days: int = 30

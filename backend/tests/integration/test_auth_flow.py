@@ -303,6 +303,14 @@ async def test_verify_resend_reset_and_me_endpoints(pg_client: AsyncClient) -> N
     assert forgot.status_code == 200
     assert len(captured_tokens) == 2
 
+    # Immediate second forgot-password request hits per-email cooldown (429)
+    forgot_fast = await pg_client.post(
+        "/api/v1/auth/forgot-password",
+        headers=CSRF,
+        json={"email": "meera@nitk.edu.in"},
+    )
+    assert forgot_fast.status_code == 429
+
     reset = await pg_client.post(
         "/api/v1/auth/reset-password",
         headers=CSRF,

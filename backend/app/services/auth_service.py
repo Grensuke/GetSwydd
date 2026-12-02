@@ -29,8 +29,15 @@ from app.schemas.auth import SignupRequest, UpdateMeRequest, UserPublic
 class EmailResendLimiter:
     """In-process per-email cooldown and sliding-window limiter (hashed email key)."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        cooldown_message: str = "Please wait a minute before requesting another email.",
+        window_message: str = "Too many email requests. Please try again later.",
+    ) -> None:
         self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._cooldown_message = cooldown_message
+        self._window_message = window_message
 
     def check_and_record(
         self,
@@ -49,13 +56,9 @@ class EmailResendLimiter:
             bucket.popleft()
 
         if bucket and (now - bucket[-1]) < cooldown_seconds:
-            raise RateLimitExceededError(
-                "Please wait a minute before requesting another verification email."
-            )
+            raise RateLimitExceededError(self._cooldown_message)
         if len(bucket) >= max_per_window:
-            raise RateLimitExceededError(
-                "Too many verification emails requested. Please try again later."
-            )
+            raise RateLimitExceededError(self._window_message)
         bucket.append(now)
 
     def record_send(self, email: str) -> None:
@@ -68,7 +71,14 @@ class EmailResendLimiter:
         self._hits.clear()
 
 
-resend_email_limiter = EmailResendLimiter()
+resend_email_limiter = EmailResendLimiter(
+    cooldown_message="Please wait a minute before requesting another verification email.",
+    window_message="Too many verification emails requested. Please try again later.",
+)
+forgot_password_limiter = EmailResendLimiter(
+    cooldown_message="Please wait a minute before requesting another password reset email.",
+    window_message="Too many password reset requests. Please try again later.",
+)
 
 
 @dataclass(frozen=True)
@@ -333,7 +343,13 @@ class AuthService:
         return user, raw_verify
 
     async def prepare_forgot_password(self, *, email: str) -> tuple[User, str] | None:
-        """Issue a single-use password reset token if active account exists (anti-enumeration)."""
+        """Rate-limit per email and issue a reset token if active account exists."""
+        forgot_password_limiter.check_and_record(
+            email,
+            cooldown_seconds=self.settings.resend_cooldown_seconds,
+            window_minutes=self.settings.resend_window_minutes,
+            max_per_window=self.settings.resend_max_per_window,
+        )
         user = await self.repo.get_by_email_ci(email)
         if user is None or not user.is_active:
             return None

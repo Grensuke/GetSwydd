@@ -1,7 +1,7 @@
 """Unit tests for production startup guards, CSRF, trusted-proxy IP, and hashing."""
 
 import pytest
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.errors import ForbiddenError
 from app.core.rate_limit import get_client_ip
 from app.core.security import (
@@ -12,6 +12,7 @@ from app.core.security import (
     verify_dummy_password,
     verify_password,
 )
+from app.db.session import validate_test_database_name
 from pydantic import SecretStr, ValidationError
 from starlette.requests import Request
 
@@ -59,25 +60,49 @@ def test_production_guard_rejects_default_secret_or_insecure_cookie() -> None:
     assert ok.app_env == "production"
 
 
-def test_trusted_proxy_ip_extraction() -> None:
-    """X-Forwarded-For is honored only when peer IP is in TRUSTED_PROXY_IPS."""
-    proxied_req = _make_request(
-        client_host="127.0.0.1",
-        headers=[(b"x-forwarded-for", b"198.51.100.42, 127.0.0.1")],
-    )
-    assert get_client_ip(proxied_req) == "198.51.100.42"
+def test_trusted_proxy_ip_extraction(monkeypatch: pytest.MonkeyPatch) -> None:
+    """X-Forwarded-For is ignored by default and honored only for configured TRUSTED_PROXY_IPS."""
+    get_settings.cache_clear()
+    try:
+        default_req = _make_request(
+            client_host="127.0.0.1",
+            headers=[(b"x-forwarded-for", b"198.51.100.42")],
+        )
+        assert get_client_ip(default_req) == "127.0.0.1"
 
-    left_spoof_req = _make_request(
-        client_host="127.0.0.1",
-        headers=[(b"x-forwarded-for", b"1.1.1.1, 198.51.100.42, 127.0.0.1")],
-    )
-    assert get_client_ip(left_spoof_req) == "198.51.100.42"
+        monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1")
+        get_settings.cache_clear()
 
-    spoofed_req = _make_request(
-        client_host="203.0.113.99",
-        headers=[(b"x-forwarded-for", b"10.0.0.1")],
+        proxied_req = _make_request(
+            client_host="127.0.0.1",
+            headers=[(b"x-forwarded-for", b"198.51.100.42, 127.0.0.1")],
+        )
+        assert get_client_ip(proxied_req) == "198.51.100.42"
+
+        left_spoof_req = _make_request(
+            client_host="127.0.0.1",
+            headers=[(b"x-forwarded-for", b"1.1.1.1, 198.51.100.42, 127.0.0.1")],
+        )
+        assert get_client_ip(left_spoof_req) == "198.51.100.42"
+
+        spoofed_req = _make_request(
+            client_host="203.0.113.99",
+            headers=[(b"x-forwarded-for", b"10.0.0.1")],
+        )
+        assert get_client_ip(spoofed_req) == "203.0.113.99"
+    finally:
+        monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+        get_settings.cache_clear()
+
+
+def test_ensure_safe_test_database_refuses_non_test_db() -> None:
+    """Test harness refuses to run destructive drop_all unless DB name ends with _test."""
+    assert (
+        validate_test_database_name("postgresql+psycopg://getswydd:getswydd@localhost:5432/getswydd_test")
+        == "getswydd_test"
     )
-    assert get_client_ip(spoofed_req) == "203.0.113.99"
+    with pytest.raises(RuntimeError, match="_test"):
+        validate_test_database_name("postgresql+psycopg://getswydd:getswydd@localhost:5432/getswydd")
 
 
 async def test_require_csrf_enforces_header_and_origin() -> None:
