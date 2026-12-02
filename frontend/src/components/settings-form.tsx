@@ -3,10 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+import { UnsavedChangesDialog } from "@/components/unsaved-changes-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { apiClient, extractApiError, type UserPublic } from "@/lib/api-client";
+import { useUnsavedChangesGuard } from "@/lib/use-unsaved-changes";
 
 const COMMON_TIMEZONES = [
   "Asia/Kolkata",
@@ -25,6 +27,10 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
+
+  const isDirty =
+    fullName.trim() !== initialUser.full_name || timezone.trim() !== initialUser.timezone;
+  const unsavedGuard = useUnsavedChangesGuard(isDirty);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -153,6 +159,12 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
           </p>
         </CardContent>
       </Card>
+
+      <UnsavedChangesDialog
+        open={unsavedGuard.dialogOpen}
+        onStay={unsavedGuard.cancelLeave}
+        onDiscardAndLeave={unsavedGuard.confirmLeave}
+      />
     </div>
   );
 }

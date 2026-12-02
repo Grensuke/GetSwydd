@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 
+import { PreferencesForm } from "@/components/preferences-form";
 import { SessionUnavailable } from "@/components/session-unavailable";
 import { SettingsForm } from "@/components/settings-form";
-import { getServerSession } from "@/lib/server-auth";
+import { getServerPreferences, getServerSession } from "@/lib/server-auth";
 
 export default async function SettingsPage() {
   const { user, needsRefresh, temporaryError } = await getServerSession();
@@ -16,14 +17,25 @@ export default async function SettingsPage() {
     redirect("/login");
   }
 
+  const preferences = await getServerPreferences();
+
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text">Settings</h1>
+        <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
+          Settings &amp; preferences
+        </h1>
         <p className="mt-1 text-[16px] text-text-muted">
-          Manage your profile details, preferred timezone, and privacy notice status.
+          Configure job matching filters, daily digest delivery, timezone, and account privacy details.
         </p>
       </div>
+
+      <PreferencesForm
+        initialPreferences={preferences}
+        timezone={user.timezone}
+        enableUnsavedGuard
+      />
+
       <SettingsForm initialUser={user} />
     </div>
   );
