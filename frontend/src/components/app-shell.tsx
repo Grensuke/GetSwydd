@@ -175,7 +175,7 @@ export function AppShell({
                 <MailWarning className="mt-0.5 h-5 w-5 shrink-0 sm:mt-0" strokeWidth={1.75} aria-hidden="true" />
                 <div className="text-[14px] leading-snug">
                   <p className="font-medium">Verify your email address</p>
-                  <p className="text-[12px] opacity-90">
+                  <p className="text-[12px]">
                     Job alert emails are paused until you verify <span className="font-mono">{initialUser.email}</span>.
                   </p>
                 </div>

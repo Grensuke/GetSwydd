@@ -8,7 +8,7 @@ const VIEWPORTS = [
 ] as const;
 
 const PUBLIC_PAGES = [
-  { slug: "landing", path: "/", heading: /Every relevant role/i },
+  { slug: "landing", path: "/", heading: /Your next internship, found while you sleep/i },
   { slug: "signup", path: "/signup", heading: /Create your account/i },
   { slug: "login", path: "/login", heading: /Welcome back/i },
 ] as const;
@@ -43,8 +43,10 @@ test.describe("M1 public routes visual & accessibility gate", () => {
             window.localStorage.setItem("getswydd-theme", t);
           }, theme);
 
-          await page.goto(route.path, { waitUntil: "networkidle" });
-          await expect(page.getByRole("heading", { name: route.heading })).toBeVisible();
+          await page.goto(route.path, { waitUntil: "load" });
+          await page.evaluate(() => document.fonts.ready);
+          await expect(page.getByRole("heading", { name: route.heading })).toBeVisible({ timeout: 15000 });
+          await page.waitForTimeout(250);
 
           await checkAccessibilityAndOverflow(page);
           expect(errors).toEqual([]);

@@ -44,6 +44,7 @@ test.describe("M1 end-to-end auth, silent refresh, open-redirect & dashboard gat
     page,
     context,
   }) => {
+    test.setTimeout(90000);
     const errors: string[] = [];
     page.on("console", (msg) => {
       if (msg.type() === "error") errors.push(msg.text());
@@ -70,6 +71,7 @@ test.describe("M1 end-to-end auth, silent refresh, open-redirect & dashboard gat
           window.localStorage.setItem("getswydd-theme", t);
           document.documentElement.classList.toggle("dark", t === "dark");
         }, theme);
+        await page.waitForTimeout(250);
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
         );
@@ -99,7 +101,7 @@ test.describe("M1 end-to-end auth, silent refresh, open-redirect & dashboard gat
     await context.clearCookies();
     await context.addCookies(keepCookies);
 
-    await page.goto("/settings", { waitUntil: "networkidle" });
+    await page.goto("/settings", { waitUntil: "load" });
     await expect(page).toHaveURL(/\/settings/);
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
 

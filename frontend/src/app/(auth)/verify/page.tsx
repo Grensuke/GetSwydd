@@ -9,6 +9,25 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { apiClient, extractApiError } from "@/lib/api-client";
 
+const verifyCache = new Map<string, Promise<{ ok: boolean; errorMessage?: string }>>();
+
+function verifyTokenOnce(token: string): Promise<{ ok: boolean; errorMessage?: string }> {
+  const existing = verifyCache.get(token);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    const { error, response } = await apiClient.POST("/api/v1/auth/verify-email", {
+      body: { token },
+    });
+    if (error) {
+      return { ok: false, errorMessage: extractApiError(error, response.status).message };
+    }
+    return { ok: true };
+  })();
+  verifyCache.set(token, promise);
+  return promise;
+}
+
 function VerifyEmailInner() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
@@ -24,13 +43,11 @@ function VerifyEmailInner() {
     if (!token) return;
     let active = true;
     (async () => {
-      const { error, response } = await apiClient.POST("/api/v1/auth/verify-email", {
-        body: { token },
-      });
+      const result = await verifyTokenOnce(token);
       if (!active) return;
-      if (error) {
+      if (!result.ok) {
         setStatus("error");
-        setMessage(extractApiError(error, response.status).message);
+        setMessage(result.errorMessage ?? "That verification link is invalid or expired.");
       } else {
         setStatus("verified");
         setMessage("Your email is verified. Deadline reminders and daily digests are now unlocked.");
