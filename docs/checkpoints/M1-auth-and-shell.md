@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 **Branch:** `feat/m1-auth-and-shell`
-**Status:** Ready for Review (awaiting Hero's approval before tagging `m1-approved` and starting M2)
+**Status:** Approved (`m1-approved`)
 
 ---
 
@@ -46,8 +46,8 @@
 | Live Proxy + E2E + Visual + Axe Gate | `cd frontend && npx playwright test --workers=2` (vs live `uvicorn` `:8000` + `next dev` `:3000` + Postgres + Mailpit) | **Passed** (`25 passed` in `39.8s`: signup, unverified banner, `375/768/1280 px` light/dark `/dashboard`, silent refresh, `/settings` `PATCH`, Mailpit verify, logout, `?next=//evil.com` open-redirect check, signed-in `/reset-password` & `/forgot-password`, `"Draft — not legal advice"` on `/privacy` & `/terms`, `16` spoofed `X-Forwarded-For` attempts hitting `429`, plus `/`, `/signup`, `/login`, `/styleguide` across all `6` viewport/theme pairs with `0` Axe violations, `0` overflow, `0` console errors) |
 
 ### Production Proxy Deployment Note (`TRUSTED_PROXY_IPS`)
-- In local dev and unproxied deployments (`TRUST_UPSTREAM_PROXY` unset, `TRUSTED_PROXY_IPS=""`), `frontend/src/proxy.ts` strips client-supplied `x-forwarded-for` headers on `/api/v1/*` and FastAPI ignores `X-Forwarded-For` so spoofing cannot bypass rate limits.
-- In production behind a reverse proxy (Nginx, Caddy, cloud ALB), configure that edge proxy to **overwrite** incoming `X-Forwarded-For` with `$remote_addr`, set `TRUST_UPSTREAM_PROXY=true` on Next.js, and set `TRUSTED_PROXY_IPS` on FastAPI to the exact IP(s) of that upstream proxy (plus `127.0.0.1,::1` only if Next.js proxies traffic behind that trusted edge).
+- In local dev and unproxied deployments (`TRUST_UPSTREAM_PROXY` unset, `TRUSTED_PROXY_IPS=""`), `frontend/src/proxy.ts` strips client-supplied `x-forwarded-for` headers on `/api/v1/*` and FastAPI ignores `X-Forwarded-For` so spoofing cannot bypass rate limits. **Because FastAPI sees Next.js (`127.0.0.1`) as the direct peer, M1 IP-based rate limits (`slowapi`) are shared across all clients until the production proxy setup below is configured.**
+- In production behind a reverse proxy (Nginx, Caddy, cloud ALB), configure that edge proxy to **overwrite** incoming `X-Forwarded-For` with `$remote_addr`, set `TRUST_UPSTREAM_PROXY=true` on Next.js, and set `TRUSTED_PROXY_IPS` on FastAPI to include the direct peer IP FastAPI sees (usually `127.0.0.1,::1` where Next.js runs, or the upstream proxy's IP if routing `/api/v1/*` directly) so the forwarded client IP is honored.
 
 ---
 
@@ -67,4 +67,4 @@ M2 (**Resume Upload, Parsing & Editable Profile**) depends on:
 - `(app)` protected workspace routes (`/onboarding`, `/profile`, `/dashboard`) and `AppShell` navigation.
 - Groq primary + `GEMINI_TIER=free` privacy gate (`friends' resumes` Groq-only rule per `docs/privacy.md`) configured in `app/core/config.py`.
 
-**Next step:** Awaiting Hero's explicit approval before tagging `m1-approved` and starting the M2 implementation plan.
+**Next step:** Merged `feat/m1-auth-and-shell` into `main`, tagged `m1-approved`, and preparing the M2 implementation plan.

@@ -53,7 +53,7 @@ Local URLs:
 ## Production Proxy & Rate-Limiting Note
 
 - Next.js `rewrites()` does not overwrite `X-Forwarded-For`, so `frontend/src/proxy.ts` strips client-supplied `x-forwarded-for` headers on `/api/v1/*` whenever `TRUST_UPSTREAM_PROXY` is unset/`false`, and FastAPI `TRUSTED_PROXY_IPS` defaults to empty (`""`).
-- In production, terminate TLS behind a reverse proxy (Nginx/Caddy/load balancer) that **overwrites** `X-Forwarded-For` with the true peer IP (`proxy_set_header X-Forwarded-For $remote_addr;` in Nginx), set `TRUST_UPSTREAM_PROXY=true` on the Next.js server, and set `TRUSTED_PROXY_IPS` on the FastAPI backend to the **exact comma-separated IP(s) of that trusted upstream proxy** (plus `127.0.0.1,::1` only when Next.js proxies behind that trusted edge).
+- In production, terminate TLS behind a reverse proxy (Nginx/Caddy/load balancer) that **overwrites** `X-Forwarded-For` with the true peer IP (`proxy_set_header X-Forwarded-For $remote_addr;` in Nginx), set `TRUST_UPSTREAM_PROXY=true` on the Next.js server, and set `TRUSTED_PROXY_IPS` on FastAPI to include the IP address that FastAPI sees as its direct TCP peer (usually `127.0.0.1,::1` where Next.js runs on the same host, or the reverse proxy's internal IP if routing `/api/v1/*` directly to FastAPI), so the forwarded client IP is honored instead of falling back to the proxy's peer address.
 
 ---
 
