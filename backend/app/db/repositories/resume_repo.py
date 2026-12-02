@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import CursorResult, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -96,6 +96,7 @@ class ResumeRepository:
                 status="uploaded",
                 error_code=None,
                 error_message=None,
+                parse_generation_id=uuid4(),
                 updated_at=now,
             )
             .returning(Resume)

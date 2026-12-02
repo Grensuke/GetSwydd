@@ -9,7 +9,9 @@ from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
-from app.db.session import get_engine
+from app.core.loop import selector_loop_factory
+from app.db.session import get_engine, get_session_factory
+from app.resume.taxonomy_seed import seed_taxonomy
 
 cli = typer.Typer(name="getswydd", help="GetSwydd operator CLI.", no_args_is_help=True)
 logger = get_logger(__name__)
@@ -48,7 +50,23 @@ def check_db() -> None:
         await engine.dispose()
         typer.echo(f"PostgreSQL reachable. pgvector={has_vector}")
 
-    asyncio.run(_check())
+    asyncio.run(_check(), loop_factory=selector_loop_factory)
+
+
+@cli.command(name="seed-taxonomy")
+def seed_taxonomy_cmd() -> None:
+    """Idempotently seed canonical skills from data/skills_taxonomy.json."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+
+    async def _seed() -> None:
+        factory = get_session_factory()
+        async with factory() as session:
+            count = await seed_taxonomy(session)
+        await get_engine().dispose()
+        typer.echo(f"Seeded {count} canonical skills.")
+
+    asyncio.run(_seed(), loop_factory=selector_loop_factory)
 
 
 @cli.command()

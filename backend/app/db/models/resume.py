@@ -77,6 +77,7 @@ class Resume(Base):
     )
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    parse_generation_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     version_number: Mapped[int] = mapped_column(
         Integer,
         nullable=False,

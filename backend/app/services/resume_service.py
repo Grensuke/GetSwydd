@@ -17,6 +17,7 @@ from app.core.errors import AppError, ConflictError, NotFoundError, ValidationDo
 from app.core.logging import get_logger
 from app.db.models.resume import Resume
 from app.db.models.user import User
+from app.db.repositories.profile_repo import ProfileRepository
 from app.db.repositories.resume_repo import ResumeRepository
 from app.llm.privacy import resolve_privacy_context
 from app.resume.extract_text import (
@@ -246,6 +247,7 @@ class ResumeService:
                 file_sha256=digest,
                 size_bytes=len(data),
                 status="uploaded",
+                parse_generation_id=uuid4(),
                 version_number=version,
                 is_active=False,
             )
@@ -353,13 +355,31 @@ class ResumeService:
         return _to_public(updated)
 
     async def delete_resume(self, *, user_id: UUID, resume_id: UUID) -> None:
-        """Delete DB row + stored blob and promote newest parsed version if needed."""
+        """Delete unconfirmed drafts + resume + blob; refuse if a confirmed profile relies on it."""
         resume = await self.repo.get_by_id_for_user(resume_id, user_id)
         if resume is None:
             raise NotFoundError("Resume not found.", code="RESUME_NOT_FOUND")
+        profile_repo = ProfileRepository(self.repo.session)
+        if await profile_repo.has_confirmed_profile_for_resume(resume.id):
+            raise ConflictError(
+                "This resume backs a confirmed profile. Confirm another resume version before "
+                "deleting this file.",
+                code="RESUME_HAS_CONFIRMED_PROFILE",
+                details={"resume_id": str(resume.id)},
+            )
         storage_key = resume.storage_key
         was_active = resume.is_active
-        await self.repo.delete(resume)
+        await profile_repo.delete_unconfirmed_profiles_for_resume(resume.id, user_id)
+        try:
+            await self.repo.delete(resume)
+        except IntegrityError as exc:
+            await self.repo.session.rollback()
+            raise ConflictError(
+                "This resume backs a confirmed profile. Confirm another resume version before "
+                "deleting this file.",
+                code="RESUME_HAS_CONFIRMED_PROFILE",
+                details={"resume_id": str(resume_id)},
+            ) from exc
         if was_active:
             await self.repo.promote_latest_parsed_if_none_active(user_id)
         await self.repo.add_audit_event(

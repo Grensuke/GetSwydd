@@ -140,4 +140,13 @@
   - Empirically verified on Windows Python 3.13 with `app.core.loop:selector_loop_factory` (`psycopg` async requirement): `asyncio.create_subprocess_exec()` raises `NotImplementedError` under `SelectorEventLoop`, whereas `subprocess.Popen` inside `asyncio.to_thread()` works identically on Windows `SelectorEventLoop` and Linux.
 - **Alternatives rejected:** Killing PIDs in a shared `ProcessPoolExecutor` (breaks concurrent jobs), `asyncio.create_subprocess_exec` (`NotImplementedError` on Windows `SelectorEventLoop`), and `pebble.ProcessPool` (adds long-lived pool spawning under `uvicorn --reload` on Windows `spawn` without reducing per-task isolation).
 
+### ADR-018: Draft-First Profile Lifecycle, Monotonic Versioning, `generation_key` Idempotency & `ON DELETE RESTRICT`
+- **Date:** 2026-12-02
+- **Decision:**
+  1. Every profile created in M3 starts as an unconfirmed inactive draft (`confirmed_by_user=FALSE`, `is_active=FALSE`) so re-uploading or re-parsing a resume never disturbs an existing confirmed active profile until the student explicitly confirms it in M4. Matching (M5+) requires both `confirmed_by_user=TRUE` and `is_active=TRUE`.
+  2. `profiles.version_number` is monotonically allocated per user under `pg_advisory_xact_lock('profile:<user_id>')` (decoupled from `resumes.version_number`), and `UNIQUE (user_id, generation_key)` prevents background retries from creating duplicate profiles or skills.
+  3. `profiles.resume_id` uses `ON DELETE RESTRICT` instead of `CASCADE`: `DELETE /api/v1/resumes/{id}` returns `409 RESUME_HAS_CONFIRMED_PROFILE` when a confirmed profile references that resume (and cleans up unconfirmed drafts explicitly first), while account deletion (`DELETE /api/v1/me` in M9) explicitly deletes `profiles` before `resumes` and `users`.
+- **Why:** Prevents background extraction retries or new resume experiments from silently overwriting confirmed career profiles or wiping confirmed data on accidental resume deletion.
+- **Alternatives rejected:** `ON DELETE CASCADE` on `profiles.resume_id` (risks silent loss of confirmed profiles) or auto-activating unconfirmed LLM drafts.
+
 

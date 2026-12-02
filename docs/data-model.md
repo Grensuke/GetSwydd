@@ -66,6 +66,7 @@
 - `status` `VARCHAR(32) NOT NULL DEFAULT 'uploaded' CHECK (status IN ('uploaded', 'parsing', 'parsed', 'needs_review', 'confirmed', 'failed'))`
 - `error_code` `VARCHAR(64) NULL` (`RESUME_ENCRYPTED`, `RESUME_CORRUPT`, `RESUME_SCANNED_NEEDS_OCR`, `RESUME_TOO_LITTLE_TEXT`, `RESUME_TOO_MANY_PAGES`, `RESUME_EXTRACTION_TIMEOUT`, `RESUME_INTERRUPTED`, `RESUME_EXTRACT_ERROR`)
 - `error_message` `TEXT NULL`
+- `parse_generation_id` `UUID NULL` *(new nonce stamped at upload / `reparse` queue for idempotent M3 profile generation)*
 - `version_number` `INTEGER NOT NULL DEFAULT 1 CHECK (version_number >= 1)`
 - `is_active` `BOOLEAN NOT NULL DEFAULT FALSE` *(transitions to `TRUE` only after extraction succeeds, atomically deactivating any prior active resume for that user)*
 - `uploaded_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
@@ -75,3 +76,67 @@
   - `uq_resumes_user_version` on `(user_id, version_number)`
   - Partial unique index `uq_resumes_one_active_per_user` on `(user_id) WHERE is_active = TRUE`
   - Query index `ix_resumes_user_uploaded` on `(user_id, uploaded_at)` *(queries apply explicit `ORDER BY uploaded_at DESC, version_number DESC`)*
+
+---
+
+## Milestone M3 Profile, Taxonomy & Telemetry Tables (`0005_profiles_skills_llm_calls`)
+
+### `skills`
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `canonical_name` `VARCHAR(128) NOT NULL UNIQUE`
+- `category` `VARCHAR(32) NOT NULL CHECK (category IN ('language', 'framework', 'database', 'tool', 'cloud', 'concept', 'soft_skill', 'other'))`
+- `aliases` `TEXT[] NOT NULL DEFAULT '{}'::text[]` *(GIN index `ix_skills_aliases_gin`)*
+- `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+
+### `profiles`
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `user_id` `UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`
+- `resume_id` `UUID NOT NULL REFERENCES resumes(id) ON DELETE RESTRICT` *(protects confirmed profiles; `DELETE /api/v1/resumes/{id}` returns `409 RESUME_HAS_CONFIRMED_PROFILE` when a confirmed profile references it, or removes unconfirmed drafts first; M9 `DELETE /api/v1/me` must delete `profiles` before `resumes`/`users`)*
+- `version_number` `INTEGER NOT NULL CHECK (version_number >= 1)` *(monotonically allocated per user under `pg_advisory_xact_lock('profile:<user_id>')`)*
+- `generation_key` `VARCHAR(128) NOT NULL` *(idempotency key `{resume_id}:{parse_generation_id}:{prompt_version}:{model}`)*
+- `profile_json` `JSONB NOT NULL` *(validated `ResumeProfile`; zero forbidden personal fields)*
+- `profile_text` `TEXT NOT NULL` *(compact non-contact summary/skills/roles/projects used for embeddings and matching; omits `contact` and `is_contact` links)*
+- `embedding` `vector(1536) NULL` *(L2-normalized `gemini-embedding-001` vector when permitted by `GEMINI_TIER`)*
+- `embedding_model` `VARCHAR(64) NULL`
+- `embedding_dim` `INTEGER NULL CHECK (embedding_dim IS NULL OR embedding_dim > 0)`
+- `confirmed_by_user` `BOOLEAN NOT NULL DEFAULT FALSE` *(M3 drafts always start `FALSE` + `is_active=FALSE`; M4 confirm activates atomically)*
+- `confirmed_at` `TIMESTAMPTZ NULL`
+- `is_active` `BOOLEAN NOT NULL DEFAULT FALSE`
+- `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- `updated_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- Indexes / Constraints:
+  - `uq_profiles_user_version` on `(user_id, version_number)`
+  - `uq_profiles_user_generation_key` on `(user_id, generation_key)`
+  - Partial unique `uq_profiles_one_active_per_user` on `(user_id) WHERE is_active = TRUE`
+  - `ix_profiles_user_created` on `(user_id, created_at)`
+  - `ix_profiles_resume_id` on `(resume_id)`
+  - HNSW `ix_profiles_embedding_hnsw` `USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)`
+
+### `profile_skills`
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `profile_id` `UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE`
+- `skill_id` `UUID NULL REFERENCES skills(id) ON DELETE SET NULL` *(nullable for unknown/unmapped skills)*
+- `raw_name` `VARCHAR(128) NOT NULL`
+- `normalized_name` `VARCHAR(128) NULL`
+- `category` `VARCHAR(32) NOT NULL`
+- `evidence` `VARCHAR(200) NOT NULL` *(exact <=200-char verified resume snippet)*
+- `source` `VARCHAR(16) NOT NULL CHECK (source IN ('explicit', 'inferred'))`
+- `confidence` `DOUBLE PRECISION NOT NULL CHECK (confidence >= 0.0 AND confidence <= 1.0)`
+- `user_confirmed` `BOOLEAN NOT NULL DEFAULT FALSE`
+- `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- Indexes: `ix_profile_skills_profile (profile_id)`, `ix_profile_skills_skill (skill_id)`
+
+### `llm_calls`
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `purpose` `VARCHAR(64) NOT NULL`
+- `provider` `VARCHAR(32) NOT NULL`
+- `model` `VARCHAR(96) NOT NULL`
+- `prompt_version` `VARCHAR(32) NOT NULL`
+- `input_tokens` `INTEGER NOT NULL DEFAULT 0`
+- `output_tokens` `INTEGER NOT NULL DEFAULT 0`
+- `latency_ms` `INTEGER NOT NULL DEFAULT 0`
+- `estimated_cost_usd` `NUMERIC(10, 6) NOT NULL DEFAULT 0`
+- `success` `BOOLEAN NOT NULL`
+- `error_type` `VARCHAR(64) NULL`
+- `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- Indexes: `ix_llm_calls_created (created_at)`, `ix_llm_calls_purpose_created (purpose, created_at)`, `ix_llm_calls_provider_created (provider, created_at)`
