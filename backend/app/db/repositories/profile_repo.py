@@ -1,7 +1,9 @@
 """Database repository for versioned candidate profiles, normalized skills, and LLM telemetry."""
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, time
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import delete, func, select, text, update
@@ -9,6 +11,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ConflictError, NotFoundError
 from app.db.models.profile import LLMCall, Profile, ProfileSkill
+from app.db.models.resume import Resume
+from app.db.models.user import AuditEvent
+
+
+@dataclass(frozen=True)
+class ProfileVersionRow:
+    """Version summary tuple combining Profile metadata with linked Resume info."""
+
+    profile: Profile
+    resume_filename: str
+    resume_version_number: int
+    skill_count: int
 
 
 class ProfileRepository:
@@ -42,10 +56,14 @@ class ProfileRepository:
 
     async def has_confirmed_profile_for_resume(self, resume_id: UUID) -> bool:
         """Return True if any confirmed profile references resume_id."""
-        stmt = select(Profile.id).where(
-            Profile.resume_id == resume_id,
-            Profile.confirmed_by_user.is_(True),
-        ).limit(1)
+        stmt = (
+            select(Profile.id)
+            .where(
+                Profile.resume_id == resume_id,
+                Profile.confirmed_by_user.is_(True),
+            )
+            .limit(1)
+        )
         return (await self.session.execute(stmt)).scalar_one_or_none() is not None
 
     async def delete_unconfirmed_profiles_for_resume(self, resume_id: UUID, user_id: UUID) -> int:
@@ -88,9 +106,121 @@ class ProfileRepository:
         )
         return list((await self.session.execute(stmt)).scalars().all())
 
-    async def get_active_for_user(
-        self, user_id: UUID
-    ) -> tuple[Profile, list[ProfileSkill]] | None:
+    async def get_resume_text_map(self, resume_ids: set[UUID]) -> dict[UUID, str | None]:
+        """Fetch extracted_text keyed by resume_id for computing skill evidence offsets."""
+        if not resume_ids:
+            return {}
+        stmt = select(Resume.id, Resume.extracted_text).where(Resume.id.in_(resume_ids))
+        rows = (await self.session.execute(stmt)).all()
+        return {row[0]: row[1] for row in rows}
+
+    async def get_owned_resume(self, resume_id: UUID, user_id: UUID) -> Resume | None:
+        """Fetch Resume owned by user_id."""
+        stmt = select(Resume).where(Resume.id == resume_id, Resume.user_id == user_id)
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def replace_profile_skills(
+        self,
+        profile_id: UUID,
+        skills: list[ProfileSkill],
+    ) -> list[ProfileSkill]:
+        """Replace all ProfileSkill rows belonging to profile_id cleanly."""
+        await self.session.execute(
+            delete(ProfileSkill).where(ProfileSkill.profile_id == profile_id)
+        )
+        await self.session.flush()
+        for item in skills:
+            item.profile_id = profile_id
+            self.session.add(item)
+        await self.session.flush()
+        return await self._load_skills(profile_id)
+
+    async def mark_skills_confirmed(
+        self,
+        profile_id: UUID,
+        accepted_skill_ids: list[UUID],
+    ) -> list[ProfileSkill]:
+        """Mark only explicitly accepted ProfileSkill rows as user_confirmed=True."""
+        if accepted_skill_ids:
+            await self.session.execute(
+                update(ProfileSkill)
+                .where(
+                    ProfileSkill.profile_id == profile_id,
+                    ProfileSkill.id.in_(accepted_skill_ids),
+                )
+                .values(user_confirmed=True)
+            )
+            await self.session.flush()
+        return await self._load_skills(profile_id)
+
+    async def delete_unconfirmed_draft(self, *, profile: Profile, user_id: UUID) -> None:
+        """Hard-delete an unconfirmed draft profile and reset parent resume if orphaned."""
+        resume_id = profile.resume_id
+        await self.session.delete(profile)
+        await self.session.flush()
+
+        remaining = (
+            await self.session.execute(
+                select(Profile.id).where(Profile.resume_id == resume_id).limit(1)
+            )
+        ).scalar_one_or_none()
+        if remaining is None:
+            await self.session.execute(
+                update(Resume)
+                .where(
+                    Resume.id == resume_id,
+                    Resume.user_id == user_id,
+                    Resume.status == "needs_review",
+                )
+                .values(status="parsed")
+            )
+            await self.session.flush()
+
+    async def list_versions_for_user(self, user_id: UUID) -> list[ProfileVersionRow]:
+        """List all profile versions for user_id newest-first with resume metadata & counts."""
+        skill_counts = (
+            select(
+                ProfileSkill.profile_id,
+                func.count(ProfileSkill.id).label("skill_count"),
+            )
+            .group_by(ProfileSkill.profile_id)
+            .subquery()
+        )
+        stmt = (
+            select(
+                Profile,
+                Resume.original_filename,
+                Resume.version_number,
+                func.coalesce(skill_counts.c.skill_count, 0),
+            )
+            .join(Resume, Resume.id == Profile.resume_id)
+            .outerjoin(skill_counts, skill_counts.c.profile_id == Profile.id)
+            .where(Profile.user_id == user_id)
+            .order_by(Profile.version_number.desc())
+        )
+        rows = (await self.session.execute(stmt)).all()
+        return [
+            ProfileVersionRow(
+                profile=row[0],
+                resume_filename=row[1],
+                resume_version_number=row[2],
+                skill_count=int(row[3] or 0),
+            )
+            for row in rows
+        ]
+
+    async def add_audit_event(
+        self,
+        *,
+        user_id: UUID | None,
+        event: str,
+        meta_json: dict[str, Any] | None = None,
+    ) -> None:
+        """Insert a non-PII operational audit event."""
+        self.session.add(AuditEvent(user_id=user_id, event=event, meta_json=meta_json or {}))
+        await self.session.flush()
+
+    async def get_active_for_user(self, user_id: UUID) -> tuple[Profile, list[ProfileSkill]] | None:
         """Fetch the active confirmed profile for user_id, or None."""
         stmt = select(Profile).where(
             Profile.user_id == user_id,
