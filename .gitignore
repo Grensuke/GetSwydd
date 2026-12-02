@@ -25,7 +25,8 @@ test-results/
 frontend/next-env.d.ts
 
 # Local storage & private resumes (NEVER commit real user data)
-storage/
+/storage/
+/backend/storage/
 data/private/
 *.pdf
 *.docx
