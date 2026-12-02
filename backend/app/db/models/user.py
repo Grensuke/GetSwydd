@@ -1,0 +1,107 @@
+"""User, auth token, and audit event ORM models."""
+
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, TimestampMixin, UUIDMixin
+
+
+class User(UUIDMixin, TimestampMixin, Base):
+    """Registered student user account."""
+
+    __tablename__ = "users"
+
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    full_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False, server_default="Asia/Kolkata")
+    email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    consent_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    failed_logins: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    tokens: Mapped[list["AuthToken"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        Index("uq_users_email_lower", text("LOWER(email)"), unique=True),
+        Index("ix_users_active", "is_active"),
+    )
+
+
+class AuthToken(UUIDMixin, Base):
+    """Hashed single-use email verification, password reset, and rotating refresh tokens."""
+
+    __tablename__ = "auth_tokens"
+
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    family_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="tokens")
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('verify_email', 'reset_password', 'refresh')",
+            name="ck_auth_tokens_kind",
+        ),
+        Index("uq_auth_tokens_hash", "token_hash", unique=True),
+        Index("ix_auth_tokens_user_kind", "user_id", "kind"),
+        Index("ix_auth_tokens_family", "family_id"),
+        Index("ix_auth_tokens_expires", "expires_at"),
+    )
+
+
+class AuditEvent(UUIDMixin, Base):
+    """Append-only security and lifecycle audit log (IDs/counts only, zero PII)."""
+
+    __tablename__ = "audit_events"
+
+    user_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    event: Mapped[str] = mapped_column(String(64), nullable=False)
+    meta_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_audit_events_user_created", "user_id", text("created_at DESC")),
+        Index("ix_audit_events_event", "event", text("created_at DESC")),
+    )

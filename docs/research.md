@@ -119,7 +119,9 @@ Verified Date: **2026-11-30**
 | `apscheduler` | `3.11.3` *(3.x stable)* | `uv add "apscheduler>=3.11,<4.0"` | **Pinned to 3.x!** (4.0 is still `4.0.0a6` alpha) |
 | `aiosmtplib` | `5.1.3` | `uv add aiosmtplib` | Async SMTP email delivery (Mailpit in dev) |
 | `pwdlib` + `argon2-cffi` | `0.4.2` / `25.1.0` | `uv add "pwdlib[argon2]"` | Argon2id password hashing (replaces broken `passlib`) |
+| `pyjwt` | `2.15.1` | `uv add pyjwt` | HS256 JWT signing & verification (M1+) |
 | `slowapi` | `0.1.10` | `uv add slowapi` | In-process rate limiting for auth & `/matches/refresh` |
+| `tzdata` | `>=2024.1` | `uv add tzdata` | Explicit IANA timezone DB (`ZoneInfo("Asia/Kolkata")`) |
 | `pytest` | `9.0.2+` | `uv add --dev pytest` | Test runner |
 | `pytest-asyncio` | `1.5.0` | `uv add --dev pytest-asyncio` | Async test execution |
 | `respx` | `0.23.1` | `uv add --dev respx` | `httpx` HTTP mocking in unit/integration tests |

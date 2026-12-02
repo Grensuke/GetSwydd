@@ -6,11 +6,15 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi.errors import RateLimitExceeded
 
+from app.api.auth import router as auth_router
 from app.api.health import router as health_router
+from app.api.me import router as me_router
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, get_logger, request_id_ctx
+from app.core.rate_limit import handle_rate_limit_exceeded, limiter
 from app.db.session import get_engine
 
 logger = get_logger(__name__)
@@ -18,8 +22,9 @@ logger = get_logger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize logging on startup and dispose DB engine on shutdown."""
+    """Validate production security settings, init logging, and dispose DB engine."""
     settings = get_settings()
+    settings.assert_production_security()
     configure_logging(settings.log_level)
     logger.info("GetSwydd backend starting", extra={"extra_fields": {"env": settings.app_env}})
     yield
@@ -30,6 +35,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     """Construct and configure the FastAPI application."""
     settings = get_settings()
+    settings.assert_production_security()
     app = FastAPI(
         title="GetSwydd API",
         version="0.1.0",
@@ -37,6 +43,8 @@ def create_app() -> FastAPI:
         openapi_url="/api/v1/openapi.json" if settings.app_env != "production" else None,
         lifespan=lifespan,
     )
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, handle_rate_limit_exceeded)
 
     app.add_middleware(
         CORSMiddleware,
@@ -61,6 +69,8 @@ def create_app() -> FastAPI:
 
     register_exception_handlers(app)
     app.include_router(health_router, prefix="/api/v1")
+    app.include_router(auth_router, prefix="/api/v1")
+    app.include_router(me_router, prefix="/api/v1")
     return app
 
 

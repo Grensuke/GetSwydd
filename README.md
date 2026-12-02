@@ -39,7 +39,21 @@ Local URLs:
 - **Frontend UI:** http://localhost:3000 (Design Styleguide: http://localhost:3000/styleguide)
 - **Backend API & Docs:** http://localhost:8000/api/v1/health | http://localhost:8000/api/v1/ready | http://localhost:8000/api/docs
 - **Mailpit Web Inbox:** http://localhost:8025
-- **PostgreSQL + pgvector:** `localhost:5432` (`getswydd` / `getswydd`)
+- **PostgreSQL + pgvector:** `localhost:5432` (`getswydd` / `getswydd`, plus isolated `getswydd_test` DB for tests)
+
+---
+
+## Testing & Database Safety
+
+- Integration tests run against `TEST_DATABASE_URL` (default `getswydd_test`), **never** the dev database `getswydd`.
+- `docker-compose.yml` creates `getswydd_test` on fresh initialization via `infra/postgres/init-test-db.sql`, and `backend/tests/conftest.py` auto-creates missing `*_test` databases while refusing to run `drop_all()` unless the target database name ends with `_test`.
+
+---
+
+## Production Proxy & Rate-Limiting Note
+
+- Next.js `rewrites()` does not overwrite `X-Forwarded-For`, so `frontend/src/proxy.ts` strips client-supplied `x-forwarded-for` headers on `/api/v1/*` whenever `TRUST_UPSTREAM_PROXY` is unset/`false`, and FastAPI `TRUSTED_PROXY_IPS` defaults to empty (`""`).
+- In production, terminate TLS behind a reverse proxy (Nginx/Caddy/load balancer) that **overwrites** `X-Forwarded-For` with the true peer IP (`proxy_set_header X-Forwarded-For $remote_addr;` in Nginx), set `TRUST_UPSTREAM_PROXY=true` on the Next.js server, and set `TRUSTED_PROXY_IPS` on FastAPI to include the IP address that FastAPI sees as its direct TCP peer (usually `127.0.0.1,::1` where Next.js runs on the same host, or the reverse proxy's internal IP if routing `/api/v1/*` directly to FastAPI), so the forwarded client IP is honored instead of falling back to the proxy's peer address.
 
 ---
 
