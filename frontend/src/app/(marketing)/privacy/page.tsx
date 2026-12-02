@@ -58,10 +58,10 @@ export default function PrivacyPage() {
             <section>
               <h2 className="text-[18px] font-semibold text-text">4. Retention &amp; deletion</h2>
               <p className="mt-1.5">
-                Unconfirmed resumes are purged after 30 days, and inactive matches or notifications
-                after 90 days. Confirmed profiles stay until deleted. Self-serve JSON export and
-                account deletion endpoints ship in M9 (this pre-M9 build is for owner/dev testing
-                only).
+                Unconfirmed resumes are planned to be purged after 30 days, and inactive matches or
+                notifications after 90 days. Confirmed profiles stay until deleted. Self-serve JSON
+                export and account deletion controls are coming soon (this preview build is for
+                owner/development testing only).
               </p>
             </section>
           </CardContent>

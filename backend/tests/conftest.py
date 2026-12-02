@@ -1,18 +1,26 @@
 """Shared pytest fixtures for unit and PostgreSQL integration tests."""
 
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
+from app.api.resumes import get_resume_session_factory, get_storage_backend
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.db.base import Base
 from app.db.session import get_db_session, validate_test_database_name
 from app.main import create_app
 from app.services.auth_service import forgot_password_limiter, resend_email_limiter
+from app.storage.local import LocalDiskStorage
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 
 async def _ensure_safe_test_database(test_db_url: str) -> None:
@@ -65,17 +73,27 @@ async def db_session() -> AsyncIterator[AsyncSession]:
 
 
 @pytest.fixture
-async def pg_client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
-    """Provide an AsyncClient backed by the isolated test PostgreSQL session."""
+async def pg_client(db_session: AsyncSession, tmp_path: Path) -> AsyncIterator[AsyncClient]:
+    """Provide an AsyncClient backed by isolated test Postgres and temp StorageBackend."""
     limiter.reset()
     resend_email_limiter.reset()
     forgot_password_limiter.reset()
     app = create_app()
+    test_storage = LocalDiskStorage(tmp_path / "storage")
+    bind = db_session.bind
+    assert isinstance(bind, AsyncEngine)
+    test_session_factory = async_sessionmaker(
+        bind=bind, expire_on_commit=False, autoflush=False
+    )
 
     async def _override_db() -> AsyncIterator[AsyncSession]:
-        yield db_session
+        async with test_session_factory() as session:
+            yield session
 
     app.dependency_overrides[get_db_session] = _override_db
+    app.dependency_overrides[get_resume_session_factory] = lambda: test_session_factory
+    app.dependency_overrides[get_storage_backend] = lambda: test_storage
+
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client

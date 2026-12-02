@@ -147,8 +147,9 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
         </CardHeader>
         <CardContent className="space-y-3 text-[14px] text-text-muted">
           <p>
-            Self-serve JSON export and immediate account deletion ship in M9 before GetSwydd opens beyond
-            owner testing.
+            This preview build is for owner/development testing only. Self-serve JSON export and
+            immediate account deletion controls are coming soon; until then, contact the operator
+            for deletion.
           </p>
         </CardContent>
       </Card>

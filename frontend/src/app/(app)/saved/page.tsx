@@ -14,7 +14,7 @@ export default function SavedPage() {
       </div>
       <EmptyState
         title="No saved jobs yet"
-        description="Bookmark matches from your dashboard (coming in M7) to keep deadlines and status notes organized here."
+        description="Bookmark matches from your dashboard to keep deadlines and status notes organized here."
         action={
           <Button asChild variant="outline" className="min-h-[44px]">
             <Link href="/dashboard">Back to dashboard</Link>

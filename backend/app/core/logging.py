@@ -18,6 +18,11 @@ SENSITIVE_KEYS = frozenset(
         "resume_text",
         "extracted_text",
         "raw_text",
+        "extracted_links",
+        "links",
+        "link",
+        "url",
+        "urls",
         "token",
         "access_token",
         "refresh_token",
@@ -28,12 +33,16 @@ SENSITIVE_KEYS = frozenset(
     }
 )
 
+_URL_RE = re.compile(
+    r"(?:https?|file)://[^\s<>\"'\])}]+|(?:javascript|mailto):[^\s<>\"']+",
+    re.IGNORECASE,
+)
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"(?<!\w)(?:\+?\d[\d\s\-()]{8,15}\d)(?!\w)")
 
 
 def scrub_pii(value: Any) -> Any:
-    """Recursively mask sensitive keys and email/phone patterns from log payloads."""
+    """Recursively mask sensitive keys, URLs, emails, and phone patterns from log payloads."""
     if isinstance(value, dict):
         cleaned: dict[str, Any] = {}
         for k, v in value.items():
@@ -45,7 +54,8 @@ def scrub_pii(value: Any) -> Any:
     if isinstance(value, list):
         return [scrub_pii(item) for item in value]
     if isinstance(value, str):
-        masked = _EMAIL_RE.sub("[REDACTED_EMAIL]", value)
+        masked = _URL_RE.sub("[REDACTED_URL]", value)
+        masked = _EMAIL_RE.sub("[REDACTED_EMAIL]", masked)
         return _PHONE_RE.sub("[REDACTED_PHONE]", masked)
     return value
 

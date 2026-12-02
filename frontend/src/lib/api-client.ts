@@ -4,6 +4,8 @@ import type { components, paths } from "@/types/api";
 
 export type UserPublic = components["schemas"]["UserPublic"];
 export type AuthSessionResponse = components["schemas"]["AuthSessionResponse"];
+export type ResumePublic = components["schemas"]["ResumePublic"];
+export type ResumeDetail = components["schemas"]["ResumeDetail"];
 
 export interface ApiErrorBody {
   error?: {
@@ -88,3 +90,35 @@ export const apiClient = createClient<paths>({
     return firstRes;
   },
 });
+
+export async function uploadResumeFile(
+  file: File,
+): Promise<{ data?: ResumePublic; error?: ApiClientError }> {
+  const sendRequest = async () => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return fetch("/api/v1/resumes", {
+      method: "POST",
+      body: formData,
+      credentials: "include",
+      headers: { "X-Requested-With": "GetSwydd" },
+    });
+  };
+
+  let res = await sendRequest();
+  if (res.status === 401 && (await tryRefreshSession())) {
+    res = await sendRequest();
+  }
+
+  let body: unknown = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
+  }
+
+  if (!res.ok) {
+    return { error: extractApiError(body, res.status) };
+  }
+  return { data: body as ResumePublic };
+}

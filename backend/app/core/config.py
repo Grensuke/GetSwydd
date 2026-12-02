@@ -85,6 +85,15 @@ class Settings(BaseSettings):
     # Storage & Uploads
     storage_path: str = "./storage"
     max_upload_mb: int = 5
+    upload_multipart_overhead_bytes: int = 262_144
+    max_pdf_pages: int = 10
+    max_extracted_chars: int = 50_000
+    max_extracted_links: int = 30
+    max_extracted_link_chars: int = 300
+    resume_extraction_timeout_seconds: float = 30.0
+    max_resumes_per_user: int = 10
+    min_extracted_chars: int = 200
+    min_extracted_alpha_ratio: float = 0.65
 
     # Email / SMTP
     smtp_host: str = "localhost"

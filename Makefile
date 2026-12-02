@@ -1,4 +1,4 @@
-.PHONY: up down logs migrate dev-backend dev-worker dev-frontend test lint ui-check eval seed run-daily
+.PHONY: up down logs migrate dev-backend dev-worker dev-frontend test lint ui-check fixtures eval seed run-daily
 
 up:
 	@if [ ! -f .env ]; then cp .env.example .env; fi
@@ -30,8 +30,11 @@ lint:
 	cd backend && uv run ruff check app tests && uv run mypy app tests
 	cd frontend && npm run lint && npm run typecheck
 
-ui-check:
+ui-check: fixtures
 	cd frontend && npm run test:ui
+
+fixtures:
+	cd backend && uv run python -m tests.fixtures.resume_builders --out ../frontend/tests/.fixtures
 
 eval:
 	@echo "Evaluation harness added in M3/M6/M7"
