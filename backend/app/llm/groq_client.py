@@ -90,47 +90,57 @@ class GroqClient:
             retry=retry_if_exception_type((LLMRateLimitError, LLMUpstreamError)),
         )
         async def _call_once() -> LLMResult[TModel]:
-            await self._limiter.acquire(
+            client = self._get_client(ctx.timeout_seconds)
+            lease = await self._limiter.acquire(
                 estimated_tokens=reserved_total,
                 estimated_cost_usd=est_cost,
             )
-            started = time.monotonic()
-            client = self._get_client(ctx.timeout_seconds)
+            committed = False
             try:
-                response = await client.chat.completions.create(
-                    model=model,
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_content},
-                    ],
-                    temperature=0,
-                    reasoning_effort=self._settings.llm_primary_reasoning_effort,
-                    reasoning_format="parsed",
-                    response_format={
-                        "type": "json_schema",
-                        "json_schema": {
-                            "name": schema.__name__,
-                            "strict": True,
-                            "schema": strict_schema,
+                started = time.monotonic()
+                try:
+                    response = await client.chat.completions.create(
+                        model=model,
+                        messages=[
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_content},
+                        ],
+                        temperature=0,
+                        reasoning_effort=self._settings.llm_primary_reasoning_effort,
+                        reasoning_format="parsed",
+                        response_format={
+                            "type": "json_schema",
+                            "json_schema": {
+                                "name": schema.__name__,
+                                "strict": True,
+                                "schema": strict_schema,
+                            },
                         },
-                    },
-                    timeout=ctx.timeout_seconds,
-                )
-            except groq.RateLimitError as exc:
-                raise LLMRateLimitError(f"Groq rate limit reached: {exc}") from exc
-            except (groq.APITimeoutError, groq.APIConnectionError, groq.APIStatusError) as exc:
-                raise LLMUpstreamError(f"Groq upstream error: {type(exc).__name__}") from exc
+                        timeout=ctx.timeout_seconds,
+                    )
+                except groq.RateLimitError as exc:
+                    raise LLMRateLimitError(f"Groq rate limit reached: {exc}") from exc
+                except (
+                    groq.APITimeoutError,
+                    groq.APIConnectionError,
+                    groq.APIStatusError,
+                ) as exc:
+                    raise LLMUpstreamError(f"Groq upstream error: {type(exc).__name__}") from exc
 
-            latency_ms = max(1, int((time.monotonic() - started) * 1000))
-            usage_obj = getattr(response, "usage", None)
-            in_tok = int(getattr(usage_obj, "prompt_tokens", est_input) or est_input)
-            out_tok = int(getattr(usage_obj, "completion_tokens", 0) or 0)
-            actual_cost = estimate_cost_usd(model, in_tok, out_tok)
-            await self._limiter.record_actual_usage(
-                reserved_tokens=reserved_total,
-                actual_tokens=in_tok + out_tok,
-                actual_cost_usd=actual_cost,
-            )
+                latency_ms = max(1, int((time.monotonic() - started) * 1000))
+                usage_obj = getattr(response, "usage", None)
+                in_tok = int(getattr(usage_obj, "prompt_tokens", est_input) or est_input)
+                out_tok = int(getattr(usage_obj, "completion_tokens", 0) or 0)
+                actual_cost = estimate_cost_usd(model, in_tok, out_tok)
+                await self._limiter.commit_lease(
+                    lease,
+                    actual_tokens=in_tok + out_tok,
+                    actual_cost_usd=actual_cost,
+                )
+                committed = True
+            finally:
+                if not committed:
+                    await self._limiter.release_lease(lease)
 
             content = (
                 response.choices[0].message.content

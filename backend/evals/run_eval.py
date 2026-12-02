@@ -20,6 +20,7 @@ from app.llm.privacy import LLMPrivacyContext, resolve_privacy_context
 from app.llm.rate_limit import (
     estimate_cost_usd,
     estimate_tokens,
+    llm_run_scope,
     reset_provider_rate_limiters,
 )
 from app.llm.router import LLMRouter
@@ -235,87 +236,97 @@ async def evaluate_cases(
     )
 
     results: list[CaseEvalResult] = []
-    for case, privacy_ctx in cases:
-        out = await run_profile_extraction_pipeline(
-            extracted_text=case.raw_text,
-            extracted_links=case.extracted_links,
-            taxonomy_skills=taxonomy,
-            privacy_ctx=privacy_ctx,
-            router=router,
-            settings=eval_settings,
-            generate_embedding=False,
-        )
-
-        # Score contact accuracy on post-filter output
-        contact = out.sanitized_profile.contact
-        contact_pairs = [
-            (case.expected_name, contact.full_name),
-            (case.expected_email, contact.email),
-            (case.expected_phone, contact.phone),
-        ]
-        contact_total = sum(1 for exp, _ in contact_pairs if exp is not None)
-        contact_hits = sum(
-            1
-            for exp, got in contact_pairs
-            if exp is not None and got is not None and exp.strip().lower() == got.strip().lower()
-        )
-        seniority_hit = (
-            out.sanitized_profile.inferred_seniority or ""
-        ).lower() == case.expected_seniority.lower()
-
-        # Pre-filter raw skills normalized directly (without verify_skill_evidence gate)
-        raw_norm = await normalizer.normalize_skills(out.raw_extracted_skills)
-        pre_predicted = {(r.normalized_name or r.raw_name).lower() for r in raw_norm}
-        expected_set = {s.lower() for s in case.expected_canonical_skills}
-        forbidden_set = {s.lower() for s in case.forbidden_skills}
-
-        pre_tp, pre_fp, pre_fn = _score_skills(pre_predicted, expected_set)
-        pre_unsupported = len(pre_predicted & forbidden_set)
-
-        post_predicted = {(r.normalized_name or r.raw_name).lower() for r in out.normalized_skills}
-        post_tp, post_fp, post_fn = _score_skills(post_predicted, expected_set)
-        post_unsupported = len(post_predicted & forbidden_set)
-
-        serialized_lower = (
-            out.sanitized_profile.model_dump_json() + "\n" + out.profile_text
-        ).lower()
-        forbidden_leaks = sum(
-            1 for sub in case.forbidden_substrings if sub.lower() in serialized_lower
-        )
-        profile_text_lower = out.profile_text.lower()
-        contact_text_leaks = sum(
-            1 for sub in case.disallowed_in_profile_text if sub.lower() in profile_text_lower
-        )
-
-        allowed_urls = {str(item["url"]) for item in case.extracted_links} | set(
-            case.extra_urls_allowed
-        )
-        emitted_urls = list(contact.links.values()) + [
-            url for proj in out.sanitized_profile.projects for url in proj.links
-        ]
-        url_leaks = sum(1 for u in emitted_urls if u not in allowed_urls and u not in case.raw_text)
-
-        results.append(
-            CaseEvalResult(
-                case_id=case.case_id,
-                split=case.split,
-                layout_tag=case.layout_tag,
-                contact_hits=contact_hits,
-                contact_total=contact_total,
-                seniority_hit=seniority_hit,
-                pre_tp=pre_tp,
-                pre_fp=pre_fp,
-                pre_fn=pre_fn,
-                pre_unsupported=pre_unsupported,
-                post_tp=post_tp,
-                post_fp=post_fp,
-                post_fn=post_fn,
-                post_unsupported=post_unsupported,
-                forbidden_leaks=forbidden_leaks,
-                contact_text_leaks=contact_text_leaks,
-                url_leaks=url_leaks,
+    async with llm_run_scope(
+        groq_limit=eval_settings.groq_max_calls_per_run,
+        gemini_limit=eval_settings.gemini_max_calls_per_run,
+    ):
+        for case, privacy_ctx in cases:
+            out = await run_profile_extraction_pipeline(
+                extracted_text=case.raw_text,
+                extracted_links=case.extracted_links,
+                taxonomy_skills=taxonomy,
+                privacy_ctx=privacy_ctx,
+                router=router,
+                settings=eval_settings,
+                generate_embedding=False,
             )
-        )
+
+            # Score contact accuracy on post-filter output
+            contact = out.sanitized_profile.contact
+            contact_pairs = [
+                (case.expected_name, contact.full_name),
+                (case.expected_email, contact.email),
+                (case.expected_phone, contact.phone),
+            ]
+            contact_total = sum(1 for exp, _ in contact_pairs if exp is not None)
+            contact_hits = sum(
+                1
+                for exp, got in contact_pairs
+                if exp is not None
+                and got is not None
+                and exp.strip().lower() == got.strip().lower()
+            )
+            seniority_hit = (
+                out.sanitized_profile.inferred_seniority or ""
+            ).lower() == case.expected_seniority.lower()
+
+            # Pre-filter raw skills normalized directly (without verify_skill_evidence gate)
+            raw_norm = await normalizer.normalize_skills(out.raw_extracted_skills)
+            pre_predicted = {(r.normalized_name or r.raw_name).lower() for r in raw_norm}
+            expected_set = {s.lower() for s in case.expected_canonical_skills}
+            forbidden_set = {s.lower() for s in case.forbidden_skills}
+
+            pre_tp, pre_fp, pre_fn = _score_skills(pre_predicted, expected_set)
+            pre_unsupported = len(pre_predicted & forbidden_set)
+
+            post_predicted = {
+                (r.normalized_name or r.raw_name).lower() for r in out.normalized_skills
+            }
+            post_tp, post_fp, post_fn = _score_skills(post_predicted, expected_set)
+            post_unsupported = len(post_predicted & forbidden_set)
+
+            serialized_lower = (
+                out.sanitized_profile.model_dump_json() + "\n" + out.profile_text
+            ).lower()
+            forbidden_leaks = sum(
+                1 for sub in case.forbidden_substrings if sub.lower() in serialized_lower
+            )
+            profile_text_lower = out.profile_text.lower()
+            contact_text_leaks = sum(
+                1 for sub in case.disallowed_in_profile_text if sub.lower() in profile_text_lower
+            )
+
+            allowed_urls = {str(item["url"]) for item in case.extracted_links} | set(
+                case.extra_urls_allowed
+            )
+            emitted_urls = list(contact.links.values()) + [
+                url for proj in out.sanitized_profile.projects for url in proj.links
+            ]
+            url_leaks = sum(
+                1 for u in emitted_urls if u not in allowed_urls and u not in case.raw_text
+            )
+
+            results.append(
+                CaseEvalResult(
+                    case_id=case.case_id,
+                    split=case.split,
+                    layout_tag=case.layout_tag,
+                    contact_hits=contact_hits,
+                    contact_total=contact_total,
+                    seniority_hit=seniority_hit,
+                    pre_tp=pre_tp,
+                    pre_fp=pre_fp,
+                    pre_fn=pre_fn,
+                    pre_unsupported=pre_unsupported,
+                    post_tp=post_tp,
+                    post_fp=post_fp,
+                    post_fn=post_fn,
+                    post_unsupported=post_unsupported,
+                    forbidden_leaks=forbidden_leaks,
+                    contact_text_leaks=contact_text_leaks,
+                    url_leaks=url_leaks,
+                )
+            )
 
     total_c_hits = sum(r.contact_hits for r in results)
     total_c_all = max(1, sum(r.contact_total for r in results))

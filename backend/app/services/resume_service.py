@@ -23,6 +23,7 @@ from app.db.repositories.skill_repo import SkillRepository
 from app.llm.base import LLMBudgetExceededError, LLMError
 from app.llm.gemini_client import GeminiMultimodalExtractor
 from app.llm.privacy import resolve_privacy_context
+from app.llm.rate_limit import llm_run_scope
 from app.llm.router import LLMRouter
 from app.resume.extract_text import (
     MultimodalExtractor,
@@ -420,7 +421,35 @@ async def process_resume_extraction(
     run_profile_parse: bool = True,
     activate_on_success: bool = True,
 ) -> None:
-    """Extract text and build an unconfirmed draft Profile for resume_id."""
+    """Extract text and build a draft Profile inside an isolated per-job LLM run scope."""
+    async with llm_run_scope(
+        groq_limit=settings.groq_max_calls_per_run,
+        gemini_limit=settings.gemini_max_calls_per_run,
+    ):
+        await _run_resume_extraction_job(
+            resume_id=resume_id,
+            session_factory=session_factory,
+            storage=storage,
+            settings=settings,
+            multimodal_extractor=multimodal_extractor,
+            llm_router=llm_router,
+            run_profile_parse=run_profile_parse,
+            activate_on_success=activate_on_success,
+        )
+
+
+async def _run_resume_extraction_job(
+    *,
+    resume_id: UUID,
+    session_factory: async_sessionmaker[AsyncSession],
+    storage: StorageBackend,
+    settings: Settings,
+    multimodal_extractor: MultimodalExtractor | None = None,
+    llm_router: LLMRouter | None = None,
+    run_profile_parse: bool = True,
+    activate_on_success: bool = True,
+) -> None:
+    """Execute extraction and structured profile generation for a single resume job."""
     async with session_factory() as session:
         repo = ResumeRepository(session)
         try:

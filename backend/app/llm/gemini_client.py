@@ -102,41 +102,46 @@ class GeminiClient:
         )
         reserved = est_input + ctx.max_output_tokens
         est_cost = estimate_cost_usd(model_name, est_input, ctx.max_output_tokens)
-        await self._limiter.acquire(estimated_tokens=reserved, estimated_cost_usd=est_cost)
-
-        started = time.monotonic()
         chat = self._build_chat_model(model=model_name, timeout_seconds=ctx.timeout_seconds)
         structured = chat.with_structured_output(schema, method="json_schema", include_raw=True)
+        lease = await self._limiter.acquire(estimated_tokens=reserved, estimated_cost_usd=est_cost)
+        committed = False
         try:
-            raw_result: Any = await asyncio.wait_for(
-                structured.ainvoke(
-                    [SystemMessage(content=system_prompt), HumanMessage(content=user_content)]
-                ),
-                timeout=ctx.timeout_seconds,
-            )
-        except TimeoutError as exc:
-            raise LLMUpstreamError("Gemini structured call timed out.") from exc
-        except Exception as exc:
-            msg = str(exc).lower()
-            if "429" in msg or "quota" in msg or "resource_exhausted" in msg:
-                raise LLMRateLimitError(
-                    f"Gemini rate limit exceeded: {type(exc).__name__}"
-                ) from exc
-            raise LLMUpstreamError(f"Gemini upstream failure: {type(exc).__name__}") from exc
+            started = time.monotonic()
+            try:
+                raw_result: Any = await asyncio.wait_for(
+                    structured.ainvoke(
+                        [SystemMessage(content=system_prompt), HumanMessage(content=user_content)]
+                    ),
+                    timeout=ctx.timeout_seconds,
+                )
+            except TimeoutError as exc:
+                raise LLMUpstreamError("Gemini structured call timed out.") from exc
+            except Exception as exc:
+                msg = str(exc).lower()
+                if "429" in msg or "quota" in msg or "resource_exhausted" in msg:
+                    raise LLMRateLimitError(
+                        f"Gemini rate limit exceeded: {type(exc).__name__}"
+                    ) from exc
+                raise LLMUpstreamError(f"Gemini upstream failure: {type(exc).__name__}") from exc
 
-        latency_ms = max(1, int((time.monotonic() - started) * 1000))
-        parsing_err = raw_result.get("parsing_error") if isinstance(raw_result, dict) else None
-        parsed_obj = raw_result.get("parsed") if isinstance(raw_result, dict) else raw_result
-        raw_msg = raw_result.get("raw") if isinstance(raw_result, dict) else None
-        usage_meta = getattr(raw_msg, "usage_metadata", None) or {}
-        in_tok = int(usage_meta.get("input_tokens", est_input) or est_input)
-        out_tok = int(usage_meta.get("output_tokens", 0) or 0)
-        actual_cost = estimate_cost_usd(model_name, in_tok, out_tok)
-        await self._limiter.record_actual_usage(
-            reserved_tokens=reserved,
-            actual_tokens=in_tok + out_tok,
-            actual_cost_usd=actual_cost,
-        )
+            latency_ms = max(1, int((time.monotonic() - started) * 1000))
+            parsing_err = raw_result.get("parsing_error") if isinstance(raw_result, dict) else None
+            parsed_obj = raw_result.get("parsed") if isinstance(raw_result, dict) else raw_result
+            raw_msg = raw_result.get("raw") if isinstance(raw_result, dict) else None
+            usage_meta = getattr(raw_msg, "usage_metadata", None) or {}
+            in_tok = int(usage_meta.get("input_tokens", est_input) or est_input)
+            out_tok = int(usage_meta.get("output_tokens", 0) or 0)
+            actual_cost = estimate_cost_usd(model_name, in_tok, out_tok)
+            await self._limiter.commit_lease(
+                lease,
+                actual_tokens=in_tok + out_tok,
+                actual_cost_usd=actual_cost,
+            )
+            committed = True
+        finally:
+            if not committed:
+                await self._limiter.release_lease(lease)
 
         if parsing_err is not None or parsed_obj is None:
             raise LLMValidationError(f"Gemini structured parse failed: {parsing_err}")
@@ -194,43 +199,48 @@ class GeminiClient:
                 usage=LLMUsage(),
             )
 
+        api_key = self._require_api_key()
         est_input = sum(
             estimate_tokens(t, chars_per_token=self._settings.llm_chars_per_token_estimate)
             for t in texts
         )
         est_cost = estimate_cost_usd(self._settings.embedding_model, est_input, 0)
-        await self._limiter.acquire(estimated_tokens=est_input, estimated_cost_usd=est_cost)
-
-        api_key = self._require_api_key()
-        started = time.monotonic()
-        embedder = GoogleGenerativeAIEmbeddings(
-            model=self._settings.embedding_model,
-            google_api_key=api_key,
-        )
+        lease = await self._limiter.acquire(estimated_tokens=est_input, estimated_cost_usd=est_cost)
+        committed = False
         try:
-            raw_vectors = await asyncio.wait_for(
-                embedder.aembed_documents(
-                    list(texts),
-                    output_dimensionality=self._settings.embedding_dim,
-                    task_type=task_type,
-                ),
-                timeout=self._settings.embedding_timeout_seconds,
+            started = time.monotonic()
+            embedder = GoogleGenerativeAIEmbeddings(
+                model=self._settings.embedding_model,
+                google_api_key=api_key,
             )
-        except TimeoutError as exc:
-            raise LLMUpstreamError("Gemini embedding generation timed out.") from exc
-        except Exception as exc:
-            msg = str(exc).lower()
-            if "429" in msg or "quota" in msg or "resource_exhausted" in msg:
-                raise LLMRateLimitError("Gemini embedding rate limit exceeded.") from exc
-            raise LLMUpstreamError(f"Gemini embedding error: {type(exc).__name__}") from exc
+            try:
+                raw_vectors = await asyncio.wait_for(
+                    embedder.aembed_documents(
+                        list(texts),
+                        output_dimensionality=self._settings.embedding_dim,
+                        task_type=task_type,
+                    ),
+                    timeout=self._settings.embedding_timeout_seconds,
+                )
+            except TimeoutError as exc:
+                raise LLMUpstreamError("Gemini embedding generation timed out.") from exc
+            except Exception as exc:
+                msg = str(exc).lower()
+                if "429" in msg or "quota" in msg or "resource_exhausted" in msg:
+                    raise LLMRateLimitError("Gemini embedding rate limit exceeded.") from exc
+                raise LLMUpstreamError(f"Gemini embedding error: {type(exc).__name__}") from exc
 
-        latency_ms = max(1, int((time.monotonic() - started) * 1000))
-        normalized = [l2_normalize_vector(vec) for vec in raw_vectors]
-        await self._limiter.record_actual_usage(
-            reserved_tokens=est_input,
-            actual_tokens=est_input,
-            actual_cost_usd=est_cost,
-        )
+            latency_ms = max(1, int((time.monotonic() - started) * 1000))
+            normalized = [l2_normalize_vector(vec) for vec in raw_vectors]
+            await self._limiter.commit_lease(
+                lease,
+                actual_tokens=est_input,
+                actual_cost_usd=est_cost,
+            )
+            committed = True
+        finally:
+            if not committed:
+                await self._limiter.release_lease(lease)
         return EmbeddingResult(
             vectors=normalized,
             provider=self.provider_name,
@@ -256,54 +266,59 @@ class GeminiClient:
         model_name = self._settings.llm_fallback_model_fast
         est_input = max(500, len(pdf_bytes) // 1024)
         est_cost = estimate_cost_usd(model_name, est_input, ctx.max_output_tokens)
-        await self._limiter.acquire(
-            estimated_tokens=est_input + ctx.max_output_tokens,
-            estimated_cost_usd=est_cost,
-        )
-
-        started = time.monotonic()
         chat = self._build_chat_model(
             model=model_name,
             timeout_seconds=self._settings.resume_multimodal_timeout_seconds,
         )
-        b64_pdf = base64.b64encode(pdf_bytes).decode("ascii")
-        message = HumanMessage(
-            content=[
-                {"type": "media", "mime_type": "application/pdf", "data": b64_pdf},
-                {"type": "text", "text": "Transcribe this resume PDF cleanly."},
-            ]
+        lease = await self._limiter.acquire(
+            estimated_tokens=est_input + ctx.max_output_tokens,
+            estimated_cost_usd=est_cost,
         )
+        committed = False
         try:
-            response = await asyncio.wait_for(
-                chat.ainvoke([SystemMessage(content=system_prompt), message]),
-                timeout=self._settings.resume_multimodal_timeout_seconds,
+            started = time.monotonic()
+            b64_pdf = base64.b64encode(pdf_bytes).decode("ascii")
+            message = HumanMessage(
+                content=[
+                    {"type": "media", "mime_type": "application/pdf", "data": b64_pdf},
+                    {"type": "text", "text": "Transcribe this resume PDF cleanly."},
+                ]
             )
-        except TimeoutError as exc:
-            raise LLMUpstreamError("Gemini multimodal PDF call timed out.") from exc
-        except Exception as exc:
-            msg = str(exc).lower()
-            if "429" in msg or "quota" in msg or "resource_exhausted" in msg:
-                raise LLMRateLimitError("Gemini multimodal rate limit exceeded.") from exc
-            raise LLMUpstreamError(f"Gemini multimodal error: {type(exc).__name__}") from exc
+            try:
+                response = await asyncio.wait_for(
+                    chat.ainvoke([SystemMessage(content=system_prompt), message]),
+                    timeout=self._settings.resume_multimodal_timeout_seconds,
+                )
+            except TimeoutError as exc:
+                raise LLMUpstreamError("Gemini multimodal PDF call timed out.") from exc
+            except Exception as exc:
+                msg = str(exc).lower()
+                if "429" in msg or "quota" in msg or "resource_exhausted" in msg:
+                    raise LLMRateLimitError("Gemini multimodal rate limit exceeded.") from exc
+                raise LLMUpstreamError(f"Gemini multimodal error: {type(exc).__name__}") from exc
 
-        latency_ms = max(1, int((time.monotonic() - started) * 1000))
-        content = response.content
-        text_out = (
-            content
-            if isinstance(content, str)
-            else " ".join(
-                str(part.get("text", "")) for part in content if isinstance(part, dict)
+            latency_ms = max(1, int((time.monotonic() - started) * 1000))
+            content = response.content
+            text_out = (
+                content
+                if isinstance(content, str)
+                else " ".join(
+                    str(part.get("text", "")) for part in content if isinstance(part, dict)
+                )
             )
-        )
-        usage_meta = getattr(response, "usage_metadata", None) or {}
-        in_tok = int(usage_meta.get("input_tokens", est_input) or est_input)
-        out_tok = int(usage_meta.get("output_tokens", len(text_out) // 4) or 0)
-        actual_cost = estimate_cost_usd(model_name, in_tok, out_tok)
-        await self._limiter.record_actual_usage(
-            reserved_tokens=est_input + ctx.max_output_tokens,
-            actual_tokens=in_tok + out_tok,
-            actual_cost_usd=actual_cost,
-        )
+            usage_meta = getattr(response, "usage_metadata", None) or {}
+            in_tok = int(usage_meta.get("input_tokens", est_input) or est_input)
+            out_tok = int(usage_meta.get("output_tokens", len(text_out) // 4) or 0)
+            actual_cost = estimate_cost_usd(model_name, in_tok, out_tok)
+            await self._limiter.commit_lease(
+                lease,
+                actual_tokens=in_tok + out_tok,
+                actual_cost_usd=actual_cost,
+            )
+            committed = True
+        finally:
+            if not committed:
+                await self._limiter.release_lease(lease)
         return MultimodalTextResult(
             text=text_out.strip(),
             provider=self.provider_name,
