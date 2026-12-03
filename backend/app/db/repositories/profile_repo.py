@@ -153,9 +153,12 @@ class ProfileRepository:
             await self.session.flush()
         return await self._load_skills(profile_id)
 
-    async def delete_unconfirmed_draft(self, *, profile: Profile, user_id: UUID) -> None:
-        """Hard-delete an unconfirmed draft profile and reset parent resume if orphaned."""
+    async def delete_profile_version(self, *, profile: Profile, user_id: UUID) -> None:
+        """Delete a non-active profile version & its skills, preserving its source resume."""
         resume_id = profile.resume_id
+        await self.session.execute(
+            delete(ProfileSkill).where(ProfileSkill.profile_id == profile.id)
+        )
         await self.session.delete(profile)
         await self.session.flush()
 
@@ -170,7 +173,7 @@ class ProfileRepository:
                 .where(
                     Resume.id == resume_id,
                     Resume.user_id == user_id,
-                    Resume.status == "needs_review",
+                    Resume.status.in_(("needs_review", "confirmed")),
                 )
                 .values(status="parsed")
             )

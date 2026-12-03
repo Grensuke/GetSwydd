@@ -268,13 +268,13 @@ async def test_m4_profile_edit_confirm_skill_semantics_versioning_and_discard(
     assert r1_detail.json()["status"] == "confirmed"
     assert r1_detail.json()["is_active"] is True
 
-    # Cannot discard confirmed/active profile
-    discard_confirmed = await pg_client.delete(
+    # Active profile cannot be deleted
+    delete_active = await pg_client.delete(
         f"/api/v1/profile/{confirmed_v1['id']}",
         headers=CSRF,
     )
-    assert discard_confirmed.status_code == 409
-    assert discard_confirmed.json()["error"]["code"] == "PROFILE_CANNOT_DISCARD_CONFIRMED"
+    assert delete_active.status_code == 409
+    assert delete_active.json()["error"]["code"] == "PROFILE_CANNOT_DELETE_ACTIVE"
 
     # Editing an already-confirmed profile forks draft v2 while keeping active v1 intact
     confirmed_skills_payload = [
@@ -394,6 +394,35 @@ async def test_m4_profile_edit_confirm_skill_semantics_versioning_and_discard(
     assert [v["version_number"] for v in versions] == [draft_v3["version_number"], 1]
     assert versions[1]["is_active"] is True
     assert versions[1]["resume_filename"] == "aarav_v1.pdf"
+
+    # Delete non-active archived confirmed version v3 -> cleans skills, preserves Resume v2
+    del_archived = await pg_client.delete(
+        f"/api/v1/profile/{draft_v3['id']}",
+        headers=CSRF,
+    )
+    assert del_archived.status_code == 200
+    assert del_archived.json()["deleted"] is True
+
+    # Dependent ProfileSkill rows deleted cleanly while Resume v2 & extracted text remain preserved
+    assert (
+        await db_session.execute(
+            select(func.count(ProfileSkill.id)).where(
+                ProfileSkill.profile_id == UUID(draft_v3["id"])
+            )
+        )
+    ).scalar_one() == 0
+    r2_after = await pg_client.get(f"/api/v1/resumes/{resume_v2_id}")
+    assert r2_after.status_code == 200
+    assert r2_after.json()["status"] == "parsed"
+    assert len(r2_after.json()["extracted_text"]) > 20
+
+    # Active profile stays untouched and deleting again returns 404
+    versions_after = (await pg_client.get("/api/v1/profile/versions")).json()
+    assert [v["version_number"] for v in versions_after] == [1]
+    assert versions_after[0]["is_active"] is True
+    assert (
+        await pg_client.delete(f"/api/v1/profile/{draft_v3['id']}", headers=CSRF)
+    ).status_code == 404
 
     # IDOR & CSRF check from User B
     await _signup(pg_client, "intruder.m4@example.edu", "Intruder")

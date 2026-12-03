@@ -766,32 +766,34 @@ class ProfileService:
             warnings=list(sanitize_report.warnings),
         )
 
-    async def discard_draft_profile(
+    async def delete_profile_version(
         self, *, user_id: UUID, profile_id: UUID
     ) -> ProfileDiscardResponse:
-        """Hard-delete an unconfirmed draft profile while protecting confirmed/active versions."""
+        """Hard-delete a non-active profile version while protecting the active profile."""
         await self.profile_repo.acquire_user_profile_lock(user_id)
         resolved = await self.profile_repo.get_by_id_for_user(profile_id, user_id)
         if resolved is None:
-            raise NotFoundError("Draft profile not found.", code="PROFILE_NOT_FOUND")
+            raise NotFoundError("Profile version not found.", code="PROFILE_NOT_FOUND")
 
         target, _skills = resolved
-        if target.confirmed_by_user or target.is_active:
+        if target.is_active:
             raise ConflictError(
-                "Only unconfirmed draft profiles can be discarded.",
-                code="PROFILE_CANNOT_DISCARD_CONFIRMED",
+                "Your active profile cannot be deleted. Activate another version first.",
+                code="PROFILE_CANNOT_DELETE_ACTIVE",
             )
 
         resume_id = target.resume_id
         version_number = target.version_number
-        await self.profile_repo.delete_unconfirmed_draft(profile=target, user_id=user_id)
+        was_confirmed = target.confirmed_by_user
+        await self.profile_repo.delete_profile_version(profile=target, user_id=user_id)
         await self.profile_repo.add_audit_event(
             user_id=user_id,
-            event="profile_draft_discard",
+            event="profile_version_delete",
             meta_json={
                 "profile_id": str(profile_id),
                 "resume_id": str(resume_id),
                 "version_number": version_number,
+                "was_confirmed": was_confirmed,
             },
         )
         await self.profile_repo.session.commit()

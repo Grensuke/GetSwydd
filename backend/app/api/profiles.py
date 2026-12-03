@@ -134,16 +134,16 @@ async def confirm_profile(
     dependencies=[Depends(require_csrf)],
 )
 @limiter.limit("20/minute", key_func=get_user_or_ip_rate_limit_key)
-async def discard_draft_profile(
+async def delete_profile_version(
     request: Request,
     profile_id: UUID,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
 ) -> ProfileDiscardResponse:
-    """Discard an unconfirmed draft profile; refuses to delete confirmed or active versions."""
+    """Delete a non-active profile version (draft or archived); refuses to delete active profile."""
     del request
-    return await _profile_service(session, settings).discard_draft_profile(
+    return await _profile_service(session, settings).delete_profile_version(
         user_id=current_user.id,
         profile_id=profile_id,
     )
