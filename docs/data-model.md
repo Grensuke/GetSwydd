@@ -187,3 +187,81 @@
 - `settled_at` `TIMESTAMPTZ NULL`
 - `expires_at` `TIMESTAMPTZ NOT NULL` *(leases older than TTL are automatically released back into headroom on subsequent `reserve` calls)*
 - Index: `ix_llm_budget_reservations_day_prov_status (utc_day, provider, status, expires_at)`
+
+---
+
+## Milestone M5 Job Ingestion Tables (`0008_jobs_ingestion`)
+
+### `job_sources`
+*(One row per board/site, e.g. `greenhouse:stripe`, `lever:paytm`, `adzuna_in`, `manual_csv`; `kind` identifies the adapter.)*
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `name` `VARCHAR(128) NOT NULL UNIQUE`
+- `kind` `VARCHAR(32) NOT NULL CHECK (kind IN ('adzuna', 'greenhouse', 'lever', 'manual_csv'))`
+- `base_url` `VARCHAR(500) NOT NULL`
+- `enabled` `BOOLEAN NOT NULL DEFAULT TRUE`
+- `last_success_at` `TIMESTAMPTZ NULL`
+- `last_error` `TEXT NULL` *(credential-redacted)*
+- `config_json` `JSONB NOT NULL DEFAULT '{}'::jsonb` *(per-source `stale_days`, geo/seniority filter overrides, query/board params)*
+- `purged_at` `TIMESTAMPTZ NULL` *(set when `purge-source` runs; keeps `enabled=FALSE` across config syncs until explicitly re-enabled via `enable-source`)*
+- `consecutive_drop_count` `INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_drop_count >= 0)` *(counts consecutive >50% drops prior to stale sweep recovery)*
+- `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- `updated_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- Index: `ix_job_sources_kind_enabled (kind, enabled)`
+
+### `jobs`
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `source_id` `UUID NOT NULL REFERENCES job_sources(id) ON DELETE RESTRICT`
+- `external_id` `VARCHAR(255) NOT NULL` *(stringified provider ID, or SHA-256 of `company|title|apply_url` when blank in `manual_csv`)*
+- `canonical_key` `VARCHAR(64) NOT NULL` *(SHA-256 hex of normalized `company|opportunity_type|title|location|country`; plain non-unique index for cross-source dedupe only)*
+- `title` `VARCHAR(300) NOT NULL`
+- `company` `VARCHAR(200) NOT NULL`
+- `location` `VARCHAR(120) NULL` *(canonical Indian city via `app.core.locations`, or `NULL` for region/remote-only)*
+- `location_raw` `VARCHAR(255) NOT NULL DEFAULT ''`
+- `country` `VARCHAR(80) NULL`
+- `is_remote` `BOOLEAN NOT NULL DEFAULT FALSE`
+- `opportunity_type` `VARCHAR(16) NOT NULL CHECK (opportunity_type IN ('internship', 'job'))`
+- `description_text` `TEXT NOT NULL` *(safely HTML-stripped plain text, cleanly capped at `JOB_MAX_DESCRIPTION_CHARS`)*
+- `description_truncated` `BOOLEAN NOT NULL DEFAULT FALSE` *(`0009_jobs_m5_review_fixes`)*
+- `apply_url` `VARCHAR(1000) NOT NULL` *(`http`/`https` validated across all sources)*
+- `source_attribution` `VARCHAR(255) NULL` *(e.g. `"Jobs by Adzuna"`)*
+- `posted_at` `TIMESTAMPTZ NULL` *(strictly original publish date; never Greenhouse `updated_at`)*
+- `deadline` `DATE NULL`
+- `deadline_source` `VARCHAR(16) NOT NULL DEFAULT 'none' CHECK (deadline_source IN ('source_field', 'llm_extracted', 'none'))`
+- `deadline_confidence` `DOUBLE PRECISION NULL CHECK (deadline_confidence IS NULL OR (deadline_confidence >= 0.0 AND deadline_confidence <= 1.0))`
+- `stipend_min` `INTEGER NULL CHECK (stipend_min IS NULL OR stipend_min >= 0)`
+- `stipend_max` `INTEGER NULL CHECK (stipend_max IS NULL OR stipend_max >= 0)`
+- `salary_min` `INTEGER NULL CHECK (salary_min IS NULL OR salary_min >= 0)`
+- `salary_max` `INTEGER NULL CHECK (salary_max IS NULL OR salary_max >= 0)`
+- `currency` `VARCHAR(8) NULL`
+- `compensation_period` `VARCHAR(16) NOT NULL DEFAULT 'unknown' CHECK (compensation_period IN ('monthly', 'annual', 'hourly', 'unknown'))`
+- `is_estimated` `BOOLEAN NOT NULL DEFAULT FALSE` *(e.g. Adzuna `salary_is_predicted`)*
+- `required_skills` `TEXT[] NOT NULL DEFAULT '{}'::text[]` *(populated in M6)*
+- `eligibility_json` `JSONB NOT NULL DEFAULT '{}'::jsonb` *(populated in M6)*
+- `raw_json` `JSONB NOT NULL DEFAULT '{}'::jsonb` *(body stripped, credential-redacted, capped `<= 16 KB`)*
+- `content_hash` `VARCHAR(64) NOT NULL` *(SHA-256 of normalized meaningful fields; excludes volatile timestamps)*
+- `embedding` `vector(1536) NULL` *(populated in M6)*
+- `embedding_model` `VARCHAR(96) NULL`
+- `first_seen_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- `last_seen_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- `is_active` `BOOLEAN NOT NULL DEFAULT TRUE`
+- `deactivation_reason` `VARCHAR(32) NULL CHECK (deactivation_reason IS NULL OR deactivation_reason IN ('stale', 'expired', 'superseded'))`
+- `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- `updated_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- Constraints & Indexes:
+  - `uq_jobs_source_external` `UNIQUE (source_id, external_id)`
+  - `ck_jobs_active_no_deactivation_reason` `CHECK (NOT is_active OR deactivation_reason IS NULL)`
+  - `ix_jobs_canonical_key` on `(canonical_key)` *(non-unique)*
+  - `ix_jobs_deadline` on `(deadline)`
+  - `ix_jobs_active_last_seen` on `(is_active, last_seen_at)`
+  - HNSW `ix_jobs_embedding_hnsw` `USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)`
+- *Planned M7/M8 FK compatibility:* `matches.job_id` and `user_job_status.job_id` will reference `jobs(id) ON DELETE CASCADE`, and `notifications.job_id` `ON DELETE SET NULL`, enabling clean `purge-source` cleanup.
+
+### `pipeline_runs`
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `kind` `VARCHAR(32) NOT NULL` *(e.g. `'ingest'`)*
+- `started_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- `finished_at` `TIMESTAMPTZ NULL`
+- `status` `VARCHAR(32) NOT NULL CHECK (status IN ('running', 'success', 'partial_success', 'failed', 'skipped_locked'))`
+- `stats_json` `JSONB NOT NULL DEFAULT '{}'::jsonb` *(per-source fetched/filtered/inserted/updated/unchanged/deduped/deactivated/errors/warnings; credential-redacted)*
+- `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- Index: `ix_pipeline_runs_kind_started (kind, started_at DESC)`

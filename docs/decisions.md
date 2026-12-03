@@ -187,4 +187,90 @@
 - **Why:** Prevents brittle frontend text search drift, avoids spurious DB writes on page view, normalizes job-location filters prior to M5/M7 matching, and preserves confirmed profile referential integrity.
 - **Alternatives rejected:** Client-side regex evidence matching, insert-on-GET preferences rows, or unnormalized free-text city filters.
 
+### ADR-023: Non-Unique `canonical_key` Index, Cross-Source Dedupe & Reappearance Rules
+- **Date:** 2026-12-03
+- **Decision:**
+  1. Keep `ix_jobs_canonical_key` as a **non-unique** B-tree index (matching Brief Section 8) alongside `UNIQUE (source_id, external_id)` (`uq_jobs_source_external`). Apply `canonical_key` deduplication **across different sources only** (`source_id != incoming.source_id`): same-source postings with identical normalized `company|title|location` and distinct `external_id`s (multiple requisitions) remain separate rows.
+  2. Resolve cross-source collisions inside the per-job savepoint by locking matching active `canonical_key` rows `FOR UPDATE` and ordering candidates using `(richness_score, source_priority)` with a fixed source-priority hierarchy (**ATS over aggregator**: `greenhouse: 40`, `lever: 35`, `manual_csv: 25`, `adzuna: 10`), preventing flip-flops across runs on equal-richness ties.
+  3. Persist `jobs.deactivation_reason` (`'stale' | 'expired' | 'superseded' | NULL`, cleared to `NULL` on reactivation):
+     - A **`superseded`** row **never** auto-reactivates on subsequent fetches as long as the active winning row on `canonical_key` remains active.
+     - A **`stale`** or **`expired`** row that cleanly reappears in its own feed (and is neither currently past verified deadline nor superseded by a richer active cross-source winner) **reactivates** (`is_active = TRUE, deactivation_reason = NULL, last_seen_at = now`).
+- **Why:** Multiple requisition IDs on one company ATS legitimately share `(company, title, location)`; fixed source-priority tie-breaking and explicit `superseded` tracking prevent cross-run active/inactive flip-flopping; reappeared openings recover cleanly without creating duplicate rows.
+- **Alternatives rejected:** Unique index on `canonical_key`, allowing superseded aggregator rows to reactivate every run, or insertion-order tie-breaking.
 
+### ADR-024: Structured Job-Location Parser & India/APAC Eligibility Gate
+- **Date:** 2026-12-03
+- **Decision:** Keep `normalize_city_name()` strict for user preference inputs (M4 / ADR-022) and add `parse_job_location(raw_location, *, country_hint, workplace_type) -> ParsedJobLocation` in `app/core/locations.py`. Split multi-part ATS location strings (`"Bengaluru, Karnataka, India"`, `"Whitefield, Bangalore"`, `"Hyderabad / Remote"`), map aliases and known Indian tech hubs per token without raising on remote tokens, preserve `location_raw` and `country`, and emit `india_eligible`. On global ATS feeds (`greenhouse`, `lever`, configurable per board), drop postings lacking India or APAC eligibility evidence — **plain `"Remote"` without India/APAC eligibility does not pass**.
+- **Why:** Preserves preference validation semantics while accurately parsing real ATS strings and preventing US/EU-only remote jobs from consuming Groq free-tier M6 enrichment budget (`ADR-011`).
+- **Alternatives rejected:** Loosening `normalize_city_name()` for M4 inputs or ingesting unrestricted `"Remote"` postings from US/EU company boards.
+
+### ADR-025: Session-Level Dedicated Advisory Lock & Windows `SelectorEventLoop` CLI
+- **Date:** 2026-12-03
+- **Decision:** Guard pipeline runs using PostgreSQL session-level `pg_try_advisory_lock(lock_id)` on a dedicated `AUTOCOMMIT` `AsyncConnection` held for the entire run and released in a `finally` block (via `SELECT pg_advisory_unlock(lock_id)`), reusable by the M8 scheduler. Run all M5 async CLI commands (`python -m app.cli ingest`, `purge-source`) under `asyncio.run(..., loop_factory=selector_loop_factory)` (`ADR-017`).
+- **Why:** Transaction-level `pg_advisory_xact_lock` releases on the first per-source `COMMIT`, leaving the remainder of a multi-source run unprotected; `SelectorEventLoop` is mandatory for async `psycopg` on Windows.
+- **Alternatives rejected:** `pg_advisory_xact_lock` spanning multi-transaction runs or default Windows `ProactorEventLoop`.
+
+### ADR-026: Per-Source Isolation (Savepoints, Circuit Breaker), Credential Redaction & Payload Bounds
+- **Date:** 2026-12-03
+- **Decision:**
+  1. Execute each source in its own transaction with per-job `BEGIN NESTED` savepoints so one bad record rolls back only that record, while source HTTP failures trip only that source's circuit breaker without halting sibling sources.
+  2. Enforce `http`/`https`-only `apply_url` validation across **all** sources (including API sources, not only `ManualCsvSource`).
+  3. Redact sensitive URL query params (`app_key`, `app_id`, `api_key`, `token`, `secret`) and known secret values across logs, wrapped exceptions, `job_sources.last_error`, `pipeline_runs.stats_json`, and `jobs.raw_json`.
+  4. Exclude full `description`/`content` bodies from `jobs.raw_json` and enforce a `16 KB` (`JOB_RAW_JSON_MAX_BYTES`) serialized cap.
+- **Why:** Prevents Adzuna `app_key` query-param leakage in `httpx` errors/logs, isolates bad records cleanly, blocks unsafe `apply_url` schemes universally, and prevents multi-megabyte HTML duplication in `raw_json`.
+- **Alternatives rejected:** Single transaction across all sources, logging raw `httpx` exception URLs, or storing unredacted raw ATS blobs.
+
+### ADR-027: Source Completeness Guard, Configurable Per-Source Stale Windows & IST Deadline Expiry
+- **Date:** 2026-12-03
+- **Decision:** Keep global default `JOB_STALE_DAYS = 3` (`Settings`), overrideable per source in `job_sources.config_json` (`stale_days` integer or `null` for expiry-only). Default `greenhouse` and `lever` to `stale_days = 3`, and default `adzuna_in` (sliding paginated query window) to `stale_days = 14` (or `null` expiry-only). Evaluate stale deactivation **after** upserts and **strictly only when that source's fetch completed fully without mid-run errors, partial pagination truncation, or circuit breaker trips** (see `ADR-029` for empty/drop safeguards and Adzuna truncation). Expire active jobs past `deadline < today (Asia/Kolkata)` only when `deadline_source == 'source_field'` or `deadline_confidence >= DEADLINE_HIGH_CONFIDENCE_THRESHOLD` (`0.8`).
+- **Why:** Prevents transient upstream outages or sliding-window Adzuna pagination caps from deactivating valid open jobs, and respects Section 10C's rule that low-confidence deadlines never drive urgent state changes.
+- **Alternatives rejected:** Unconditional 3-day stale sweeping on partial fetches or Adzuna's search window, or expiring jobs on low-confidence deadlines.
+
+### ADR-028: Compensation Normalization Contract, Source `posted_at`, Stable `content_hash` & Seniority Pre-Filter
+- **Date:** 2026-12-03
+- **Decision:**
+  1. Add `compensation_period` (`monthly | annual | hourly | unknown`) and `is_estimated` (`BOOLEAN`, mapped from Adzuna `salary_is_predicted`) to `jobs`. Store source-native `stipend_*`/`salary_*` amounts at ingest without fabricating conversions. Keep period normalization strictly inside a deterministic **M7 comparison helper** using `round()` (`round(annual / 12)` for monthly stipend, `round(monthly * 12)` for annual salary, `round(hourly * 160)` / `round(hourly * 1920)`) applied only when `currency == 'INR'`, and never hard-exclude on `is_estimated = TRUE`.
+  2. Populate `posted_at` strictly from true publish dates (`Greenhouse.first_published`, `Lever.createdAt`, `Adzuna.created`, `ManualCsv.posted_at`) — never fall back to `Greenhouse.updated_at`.
+  3. Compute `content_hash` over normalized meaningful fields only (excluding volatile timestamps); only `content_hash` changes invalidate `embedding` and M6 enrichment fields.
+  4. Apply a configurable deterministic seniority/experience title filter per source (`staff`, `principal`, `senior`/`sr.`, `lead`, `director`, `manager`, `architect`, etc.) and add Adzuna query/budget controls (`ADZUNA_MAX_CALLS_PER_RUN`, `max_pages`, `max_days_old`) plus `python -m app.cli purge-source` (Adzuna ToS compliance).
+- **Why:** Protects M6 enrichment budget (`ADR-011`), ensures timestamp churn does not re-trigger M6 LLM/embedding costs, prevents estimated/foreign salaries from wrongly filtering candidates in M7, and ensures Adzuna cached data can be wiped cleanly.
+- **Alternatives rejected:** Using `updated_at` as `posted_at`, hashing timestamps inside `content_hash`, or hard-filtering students on Adzuna's ML `salary_is_predicted` estimates.
+
+### ADR-029: Per-Board `job_sources` Granularity, Empty-Feed Stale Guard, Manual CSV Keys & Purge Cascade
+- **Date:** 2026-12-03
+- **Decision:**
+  1. Model **`job_sources` as one row per board/site** (`name` e.g. `"greenhouse:stripe"`, `"lever:paytm"`, `"adzuna_in"`, `"manual_csv"`), with `kind` storing the adapter type (`"greenhouse" | "lever" | "adzuna" | "manual_csv"`). Track `last_success_at`, `last_error`, circuit-breaker state, `stale_days`, and stale-sweep completeness per row; `--source greenhouse` fans out across all enabled `kind = 'greenhouse'` rows.
+  2. **Suspicious empty/collapse stale guard (`ADR-027` addendum):** Even on HTTP 200, skip stale deactivation for a source/board and record `"suspicious_empty_feed"` in `pipeline_runs.stats_json` if `fetched_count == 0` when previously active jobs existed, or if active job count dropped by `> 50%` (`JOB_STALE_DROP_RATIO_THRESHOLD = 0.50`, configurable). Never mark `adzuna_in` as `fetch_complete = True` when `max_pages` or `ADZUNA_MAX_CALLS_PER_RUN` truncated pagination.
+  3. **`ManualCsvSource` idempotent keys:** When `external_id` is omitted or blank in CSV, derive `external_id` deterministically via SHA-256 of normalized `company|title|apply_url`.
+  4. **`--dry-run` safety & quota notice:** Under `--dry-run`, roll back / perform zero DB mutations (and refuse destructive `purge-source` deletions) while explicitly printing that live Adzuna requests still consume API quota.
+  5. **`purge-source` & M7/M8 FK compatibility:** Planned future `matches.job_id` and `user_job_status.job_id` foreign keys will use **`ON DELETE CASCADE`** from `jobs(id)` (and `notifications.job_id` `ON DELETE SET NULL`), allowing `python -m app.cli purge-source --source adzuna_in` to cleanly delete cached Adzuna postings upon API termination without FK errors.
+- **Why:** Isolates broken company ATS boards independently, avoids mass false deactivations on empty/truncated responses, makes manual CSV re-imports idempotent, ensures safe dry-runs with honest quota warnings, and prepares clean ToS-compliant Adzuna purging across future M7/M8 tables.
+- **Alternatives rejected:** One shared `job_sources` row across 30+ independent company boards, unconditional stale sweeps on empty feeds, or `ON DELETE RESTRICT` blocking source purges from M7 matches.
+
+### ADR-030: M5 Code-Review Lifecycle, Host Rate-Limiting, Budget, Timezone & Dedupe Refinements
+- **Date:** 2026-12-04
+- **Decision:**
+  1. **Source lifecycle & purge lock:** Sync `enabled` / config updates onto existing `job_sources` rows and automatically retire boards removed from `job_boards.json` (`enabled = FALSE`). `purge-source` sets `enabled = FALSE` and `purged_at = now()`; config sync never silently re-enables a purged source until explicitly unlocked via `python -m app.cli enable-source`.
+  2. **Shared host rate limiting & strict HTTP retry budget:** Share `HostRateLimiter` instances per hostname across all adapters in a run via `HostRateLimiterRegistry`. Count every actual HTTP attempt (including retries) against `ADZUNA_MAX_CALLS_PER_RUN` inside `RequestBudget`.
+  3. **Safe stale recovery & incomplete-Adzuna aging:** Allow recovery from genuine >50% drops either after `JOB_STALE_CONSECUTIVE_DROP_CONFIRMATIONS` (`2`) consecutive clean non-zero confirmations OR via audited `--force-stale-sweep` CLI flag (`forced_stale_sweep: true` in `stats_json`); zero-job feeds never auto-confirm without `--force-stale-sweep`. For `adzuna_in` (where paginated caps normally set `fetch_complete=False`), if all configured queries finish with zero upstream/breaker errors and `fetched > 0`, still enforce the conservative `stale_days` (`14`) cutoff (`last_seen_at < now - 14d`) unless `stale_days` is `null` (`expiry_only`).
+  4. **IST deadline boundaries, description caps, Lever intervals, Greenhouse detail fallback & canonical_key:**
+     - Convert timezone-aware deadline timestamps to `DEFAULT_TIMEZONE` (`Asia/Kolkata`) before extracting `date`, preserving date-only strings as supplied.
+     - Cap normalized `description_text` cleanly on word boundaries at `JOB_MAX_DESCRIPTION_CHARS` (`30,000`) and record `jobs.description_truncated`.
+     - Map real Lever `salaryRange.interval` values (`per-year-salary`, `per-month-salary`, `per-hour-salary`, `per-hour-wage`) accurately.
+     - Fall back to `GET /v1/boards/{token}/jobs/{id}` (capped per board via `GREENHOUSE_MAX_DETAIL_FETCHES_PER_BOARD`) when `first_published` is absent from a Greenhouse list entry.
+     - Include normalized `opportunity_type` and `country` inside `canonical_key` (`company|opportunity_type|title|city|country`) so internships vs full-time roles and distinct countries never merge across sources.
+- **Why:** Prevents rate-limit bursts across 30+ shared-host ATS boards, stops retry loops from exceeding Adzuna quota, prevents purged sources from silently resurrecting, prevents stale Adzuna postings from living indefinitely, avoids UTC/IST off-by-one deadline bugs, caps oversized descriptions before M6 enrichment, and prevents false cross-source merges across distinct countries or opportunity types.
+- **Alternatives rejected:** Per-adapter isolated rate limiters, retry-exempt call counters, truncating descriptions silently mid-word, or leaving purged sources enabled.
+
+
+
+---
+
+## ADR-031 — Clean Paginated Adzuna Status, Budget-Abort Stale Guard & Mass Source Retirement Guard (2026-12-04)
+
+- **Decision:**
+  1. **Clean paginated Adzuna completion semantics (`_source_clean_ok`, `_ingest_one_source`):** An Adzuna run with zero HTTP/normalize/upsert errors, closed circuit breaker, valid credentials (`skipped_reason is None`), and full query-list execution without hitting `ADZUNA_MAX_CALLS_PER_RUN` (`"adzuna_call_budget_reached" not in warnings`) counts as a healthy run for `job_sources.last_success_at` and aggregate `pipeline_runs.status = "success"`, while still preserving `SourceRunStats.fetch_complete = False` and `"adzuna_pagination_truncated"` when `count > max_pages * results_per_page`. Actual errors, circuit opens, unconfigured skips, unexpected incomplete ATS/CSV fetches, and budget-aborted Adzuna runs keep `status = "partial_success"` / `"failed"`.
+  2. **Adzuna stale-sweep budget guard:** `adzuna_sliding_clean` now additionally requires `"adzuna_call_budget_reached" not in stats.warnings` so mid-run budget truncation across multiple search queries cannot deactivate unseen jobs belonging to unqueried keywords.
+  3. **Mass source retirement safeguard (`JOB_SOURCE_RETIRE_MAX_RATIO = 0.50`, `--force-retire-sources`):** `JobRepository.retire_missing_sources` refuses to disable `>= 2` currently enabled `job_sources` when disabling them would exceed `job_source_retire_max_ratio` (`50%`) or `100%` of multiple active sources, unless `--force-retire-sources` (`force_retire_sources=True`) is supplied. Blocked mass retirements append a `mass_source_retire_blocked` warning to `IngestionRunResult.warnings` / `pipeline_runs.stats_json["warnings"]` and mark `status = "partial_success"`.
+- **Rationale:** Normal daily Adzuna ingestion always triggers pagination caps (`count > 100`) and previously falsely downgraded every `ingest --source all` run to `partial_success` and starved `adzuna_in.last_success_at`; meanwhile, an empty or truncated `job_boards.json` previously risked disabling every active ATS board silently on the next sync.
+- **Consequences:** Healthy daily runs report `status = "success"` with an up-to-date `adzuna_in.last_success_at`, partial budget runs fail safe without sweeping unqueried keywords, and accidental config truncation requires explicit `--force-retire-sources`.

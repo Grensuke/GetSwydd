@@ -2,7 +2,7 @@
 
 > **Standing rule (Section 13):** Never scrape sites whose terms forbid it or that require login. Record official docs, auth, rate limits, terms, fields, attribution, and verdict **before** writing any adapter code.
 
-Verified Date: **2026-11-30**
+Verified Date: **2026-11-30** *(M5 job-board schema & terms re-verified **2026-12-03**)*
 
 ---
 
@@ -22,11 +22,11 @@ Build these **three automated sources** in M5, plus **`ManualCsvSource`**:
 
 ### 1. Adzuna API (India `in` Endpoint)
 - **Official Documentation:** https://developer.adzuna.com/ | https://developer.adzuna.com/overview
-- **Access Method:** `GET https://api.adzuna.com/v1/api/jobs/in/search/{page}` (JSON)
-- **Authentication:** `app_id` and `app_key` query params (free developer signup on Adzuna Developer Portal).
-- **Rate Limits:** Free evaluation tier typically enforces ~250 calls/day and ~2,500 calls/month (exact account quota shown in dashboard); HTTP 429 on excess. Plenty for once-daily paginated queries (e.g., 5–15 queries/day).
-- **Terms of Use Summary:** Free for prototyping, personal/student apps, and non-commercial/evaluation use (higher/commercial scale requires contacting Adzuna). Upon termination of agreement, cached API data must be purged.
-- **Fields Available:** `id`, `title`, `company.display_name`, `location.display_name`, `description` (note: Adzuna snippets can be truncated compared to full ATS postings — enrich/link cleanly), `salary_min`, `salary_max`, `created` (ISO-8601), `category`, `contract_type`/`contract_time`, **`redirect_url`** (apply/land URL). **Deadline field:** None (`deadline_source = llm_extracted` or `none`).
+- **Access Method:** `GET https://api.adzuna.com/v1/api/jobs/in/search/{page}` (JSON); supports `results_per_page` (max 50), `what`, `where`, `max_days_old`, `sort_by` (`relevance`|`date`|`salary`), `full_time`, `permanent`.
+- **Authentication:** `app_id` and `app_key` query params (free developer signup on Adzuna Developer Portal; must always be redacted from logs, exceptions, `last_error`, `stats_json`, and `raw_json`).
+- **Rate Limits:** No fixed universal public number; exact limits are account-specific inside the Adzuna Developer dashboard (typically evaluation-scale daily quotas, HTTP 429 on excess). Enforce configurable `ADZUNA_MAX_CALLS_PER_RUN` + backoff.
+- **Terms of Use Summary:** Free for evaluation, personal projects, and academic research; commercial use is restricted to a 14-day evaluation trial without a paid license agreement. Upon termination of agreement, cached API data must be purged (run `python -m app.cli purge-source --source adzuna_in`).
+- **Fields Available:** `id`, `title`, `company.display_name`, `location.display_name`, `description` (often snippeted compared to full ATS postings), `salary_min`, `salary_max` (annual INR on `in`), **`salary_is_predicted`** (`"0"`/`"1"` or `0`/`1` indicating Jobsworth ML estimate), **`created`** (ISO-8601 UTC posting timestamp -> `posted_at`), `category`, `contract_type`/`contract_time`, **`redirect_url`** (apply/land URL). **Deadline field:** None (`deadline_source = none` until M6 LLM extraction if stated in text).
 - **Attribution Requirements:** **Mandatory.** Every displayed Adzuna listing must display **"Jobs by Adzuna"** / Adzuna logo (`>= 116x23 px` if logo used) hyperlinked to `https://www.adzuna.in`, and outbound clicks must go through `redirect_url`.
 - **India / Student Relevance:** **High.** Dedicated `in` endpoint covering Bengaluru, Hyderabad, Pune, Delhi NCR, Mumbai, Chennai, and remote India roles, including internships and entry-level engineering roles.
 - **Verdict:** **ALLOWED — RECOMMENDED (#1)**
@@ -39,7 +39,7 @@ Build these **three automated sources** in M5, plus **`ManualCsvSource`**:
 - **Authentication:** None required for public `GET` endpoints (only `POST` application submission requires a key, which Phase 1 never uses).
 - **Rate Limits:** Dynamic short-window rate limits (per 10–30s window); returns `429 Too Many Requests` with `X-RateLimit-*` headers. Safe when queried once daily with 0.5–1s pacing between company slugs.
 - **Terms of Use Summary:** Explicitly designed as a public JSON API for querying published company career boards. Honest `User-Agent` and polite request pacing required.
-- **Fields Available:** `id`, `title`, `content` (full HTML job description), `location.name`, `departments`, `offices`, `updated_at` (ISO-8601), `metadata`, **`absolute_url`** (direct company application page). **Deadline field:** Rarely structured (occasionally in `metadata` or description text -> `llm_extracted` or `none`).
+- **Fields Available:** `id`, `requisition_id`, `title`, `company_name`, `content` (HTML job description with HTML entities), `location.name`, `departments`, `offices`, **`first_published`** (ISO-8601 original publish timestamp -> `posted_at`), `updated_at` (last recruiter edit — not used as `posted_at`), `application_deadline` (ISO timestamp/date when configured -> `deadline_source = source_field`), `metadata`, **`absolute_url`** (direct company application page). **Deadline field:** Structured `application_deadline` when populated (`null` on most boards -> `none` / M6 text extraction).
 - **Attribution Requirements:** Link directly to `absolute_url`; display company name cleanly.
 - **India / Student Relevance:** **Very High.** Many high-signal startups and tech firms hiring Indian interns & SDE-1s host public boards on Greenhouse.
 - **Verdict:** **ALLOWED — RECOMMENDED (#2)**
@@ -52,7 +52,7 @@ Build these **three automated sources** in M5, plus **`ManualCsvSource`**:
 - **Authentication:** None required for public Postings API `GET` endpoints (distinct from the private Lever Data API).
 - **Rate Limits:** No strict developer key cap on public reads; polite pacing (~2–5 req/s max) + exponential backoff on 429/5xx.
 - **Terms of Use Summary:** Publicly documented feed specifically for syndicating a company's open postings.
-- **Fields Available:** `id`, `text` (title), `descriptionPlain` / `lists` (requirements, responsibilities), `categories` (`commitment` e.g. Intern/Full-time, `location`, `team`, `department`), `workplaceType` (`remote` / `hybrid` / `onsite`), `createdAt` (epoch ms), `hostedUrl`, **`applyUrl`** (direct apply URL). **Deadline field:** Rarely populated natively; extracted from text when stated.
+- **Fields Available:** `id`, `text` (title), `description` / `descriptionPlain` / `lists` (requirements, responsibilities), `categories` (`commitment` e.g. Intern/Full-time, `location`, `team`, `department`, `allLocations`), **`country`** (ISO 3166-1 alpha-2 or `null`), **`workplaceType`** (`remote` / `hybrid` / `onsite` / `on-site` / `unspecified`), **`createdAt`** (epoch ms -> `posted_at`), **`salaryRange`** (optional `{currency, interval, min, max}`), `hostedUrl`, **`applyUrl`** (direct apply URL). **Deadline field:** None natively (`none` / M6 text extraction when stated).
 - **Attribution Requirements:** Link to `applyUrl` or `hostedUrl`; attribute company/Lever cleanly.
 - **India / Student Relevance:** **Very High.** Strong signal for tech internships and fresher roles in India & remote.
 - **Verdict:** **ALLOWED — RECOMMENDED (#3)**

@@ -1,0 +1,73 @@
+{
+  "defaults": {
+    "stale_days": 3,
+    "require_india_or_apac_eligible": true,
+    "enable_seniority_prefilter": true,
+    "requests_per_second": 2.0
+  },
+  "adzuna": {
+    "name": "adzuna_in",
+    "enabled": true,
+    "country": "in",
+    "stale_days": 14,
+    "require_india_or_apac_eligible": false,
+    "enable_seniority_prefilter": true,
+    "requests_per_second": 1.0,
+    "queries": [
+      {"what": "software intern"},
+      {"what": "software engineer fresher"},
+      {"what": "backend developer"},
+      {"what": "frontend developer"},
+      {"what": "data science intern"}
+    ]
+  },
+  "manual_csv": {
+    "name": "manual_csv",
+    "enabled": true,
+    "stale_days": null,
+    "require_india_or_apac_eligible": false,
+    "enable_seniority_prefilter": false
+  },
+  "greenhouse_boards": [
+    "groww",
+    "cloudsek",
+    "enterpret",
+    "hackerrank",
+    "slice",
+    "harnessinc",
+    "fivetran",
+    "zscaler",
+    "rubrik",
+    "okta",
+    "mongodb",
+    "datadog",
+    "stripe",
+    "databricks",
+    "coinbase",
+    "gitlab",
+    "speechify",
+    "anthropic",
+    "airbnb",
+    "elastic",
+    "singlestore",
+    "vercel",
+    "figma",
+    "airtable",
+    "coursera",
+    "duolingo",
+    "togetherai",
+    "turing",
+    "cloudflare",
+    "scaleai"
+  ],
+  "lever_sites": [
+    "paytm",
+    "meesho",
+    "hevodata",
+    "zeta",
+    "cred",
+    "fampay",
+    "wealthfront",
+    "spotify"
+  ]
+}
