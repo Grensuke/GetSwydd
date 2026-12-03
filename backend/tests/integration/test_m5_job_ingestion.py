@@ -114,6 +114,18 @@ async def test_alembic_0008_upgrade_downgrade_upgrade_cycle(db_session: AsyncSes
         ).scalar_one()
         assert idx_unique is False
 
+    _run_alembic("downgrade", "0008_jobs_ingestion")
+    async with bind.connect() as conn:
+        col = (
+            await conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'jobs' AND column_name = 'description_truncated'"
+                )
+            )
+        ).scalar_one_or_none()
+        assert col is None
+
     _run_alembic("downgrade", "0007_preferences_table")
     async with bind.connect() as conn:
         for table in ("job_sources", "jobs", "pipeline_runs"):
@@ -122,6 +134,22 @@ async def test_alembic_0008_upgrade_downgrade_upgrade_cycle(db_session: AsyncSes
             ).scalar_one() is None
 
     _run_alembic("upgrade", "head")
+    async with bind.connect() as conn:
+        for tbl, col_name in (
+            ("job_sources", "purged_at"),
+            ("job_sources", "consecutive_drop_count"),
+            ("jobs", "description_truncated"),
+        ):
+            present = (
+                await conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = :t AND column_name = :c"
+                    ),
+                    {"t": tbl, "c": col_name},
+                )
+            ).scalar_one_or_none()
+            assert present == col_name
 
 
 @respx.mock
@@ -663,20 +691,22 @@ async def test_stale_complete_sweep_50pct_drop_truncated_adzuna_and_equal_tie(
             == 0
         )
 
-    # >50% drop (4 active -> only 1 returned) skips stale sweep and logs suspicious_empty_feed
+    # Run 1 >50% drop (4 -> 1) sets consecutive_drop_count=1 and skips sweep
     respx.get("https://boards-api.greenhouse.io/v1/boards/acme/jobs").mock(
         return_value=httpx.Response(200, json={"jobs": [gh_4[0]]})
     )
     drop_res = await svc.run_ingest(source="greenhouse:acme")
     assert drop_res.sources[0].suspicious_empty_feed is True
+    assert drop_res.sources[0].consecutive_drop_count == 1
     assert drop_res.sources[0].deactivated_stale == 0
 
-    # Complete fetch returning 3/4 (25% drop, under 50% threshold) DOES deactivate stale job #2
+    # Complete fetch returning 3/4 (25% drop) resets counter to 0 and deactivates stale job #2
     respx.get("https://boards-api.greenhouse.io/v1/boards/acme/jobs").mock(
         return_value=httpx.Response(200, json={"jobs": [gh_4[0], gh_4[2], gh_4[3]]})
     )
     sweep_res = await svc.run_ingest(source="greenhouse:acme")
     assert sweep_res.sources[0].suspicious_empty_feed is False
+    assert sweep_res.sources[0].consecutive_drop_count == 0
     assert sweep_res.sources[0].deactivated_stale == 1
     async with session_factory() as check_sess:
         j2_after = (
@@ -688,7 +718,37 @@ async def test_stale_complete_sweep_50pct_drop_truncated_adzuna_and_equal_tie(
         assert j2_after.is_active is False and j2_after.deactivation_reason == "stale"
         assert j3_after.is_active is True  # low-confidence deadline preserved
 
-    # Adzuna pagination-truncated fetch NEVER triggers stale sweep even after backdating
+    # Genuine large drop recovers automatically after 2 consecutive confirmations
+    async with session_factory() as sess, sess.begin():
+        for ext in ("3", "4"):
+            row = (await sess.execute(select(Job).where(Job.external_id == ext))).scalar_one()
+            row.last_seen_at = datetime.now(UTC) - timedelta(days=5)
+    respx.get("https://boards-api.greenhouse.io/v1/boards/acme/jobs").mock(
+        return_value=httpx.Response(200, json={"jobs": [gh_4[0]]})  # 3 active -> 1 (66% drop)
+    )
+    drop1 = await svc.run_ingest(source="greenhouse:acme")
+    assert drop1.sources[0].consecutive_drop_count == 1
+    assert drop1.sources[0].deactivated_stale == 0
+
+    drop2 = await svc.run_ingest(source="greenhouse:acme")
+    assert drop2.sources[0].consecutive_drop_count == 0
+    assert drop2.sources[0].deactivated_stale == 2  # jobs 3 & 4 confirmed stale!
+
+    # Zero-job feed never auto-confirms; requires audited force_stale_sweep override
+    async with session_factory() as sess, sess.begin():
+        row1 = (await sess.execute(select(Job).where(Job.external_id == "1"))).scalar_one()
+        row1.last_seen_at = datetime.now(UTC) - timedelta(days=5)
+    respx.get("https://boards-api.greenhouse.io/v1/boards/acme/jobs").mock(
+        return_value=httpx.Response(200, json={"jobs": []})
+    )
+    z1 = await svc.run_ingest(source="greenhouse:acme")
+    z2 = await svc.run_ingest(source="greenhouse:acme")
+    assert z1.sources[0].deactivated_stale == 0 and z2.sources[0].deactivated_stale == 0
+    z_forced = await svc.run_ingest(source="greenhouse:acme", force_stale_sweep=True)
+    assert z_forced.sources[0].forced_stale_sweep is True
+    assert z_forced.sources[0].deactivated_stale == 1
+
+    # Paginated-incomplete Adzuna still ages unseen jobs beyond stale_days=14 without upstream err
     respx.get("https://api.adzuna.com/v1/api/jobs/in/search/1").mock(
         return_value=httpx.Response(
             200,
@@ -715,9 +775,161 @@ async def test_stale_complete_sweep_50pct_drop_truncated_adzuna_and_equal_tie(
             },
         )
     )
-    az_trunc = await svc.run_ingest(source="adzuna_in")
-    assert az_trunc.sources[0].fetch_complete is False
-    assert az_trunc.sources[0].deactivated_stale == 0
+    az_trunc1 = await svc.run_ingest(source="adzuna_in")
+    assert az_trunc1.sources[0].fetch_complete is False
+    async with session_factory() as sess, sess.begin():
+        az100 = (await sess.execute(select(Job).where(Job.external_id == "az-100"))).scalar_one()
+        az100.last_seen_at = datetime.now(UTC) - timedelta(days=16)
+
+    # Next truncated Adzuna run returns different jobs cleanly -> az-100 (16d unseen) is swept!
+    respx.get("https://api.adzuna.com/v1/api/jobs/in/search/1").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "count": 100,
+                "results": [
+                    {
+                        "id": "az-102",
+                        "title": "Junior Engineer 3",
+                        "company": {"display_name": "Banyan"},
+                        "location": {"display_name": "Chennai, India"},
+                        "description": "Python",
+                        "redirect_url": "https://www.adzuna.in/land/ad/az-102",
+                    },
+                    {
+                        "id": "az-103",
+                        "title": "Junior Engineer 4",
+                        "company": {"display_name": "Banyan"},
+                        "location": {"display_name": "Chennai, India"},
+                        "description": "Python",
+                        "redirect_url": "https://www.adzuna.in/land/ad/az-103",
+                    },
+                ],
+            },
+        )
+    )
+    az_trunc2 = await svc.run_ingest(source="adzuna_in")
+    assert az_trunc2.sources[0].fetch_complete is False
+    assert az_trunc2.sources[0].deactivated_stale == 1
+
+
+@respx.mock
+async def test_source_config_lifecycle_purge_lock_enable_cli_and_distinct_jobs(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    """Verify board retirement, disabled sync, purge lock + unlock CLI, and opp separation."""
+    bind = db_session.bind
+    assert isinstance(bind, AsyncEngine)
+    session_factory = async_sessionmaker(bind=bind, expire_on_commit=False, autoflush=False)
+    settings, boards_cfg = _make_settings(tmp_path)
+
+    respx.get("https://api.adzuna.com/v1/api/jobs/in/search/1").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "count": 1,
+                "results": [
+                    {
+                        "id": "az-ft-1",
+                        "title": "ML Engineer",
+                        "company": {"display_name": "Acme"},
+                        "location": {"display_name": "Bengaluru, India"},
+                        "description": "Full-time ML engineering role.",
+                        "redirect_url": "https://www.adzuna.in/land/ad/az-ft-1",
+                    }
+                ],
+            },
+        )
+    )
+    respx.get("https://boards-api.greenhouse.io/v1/boards/acme/jobs").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "jobs": [
+                    {
+                        "id": 3001,
+                        "title": "ML Engineer Intern",
+                        "company_name": "Acme",
+                        "location": {"name": "Bengaluru, India"},
+                        "content": "<p>ML internship.</p>",
+                        "absolute_url": "https://boards.greenhouse.io/acme/jobs/3001",
+                        "first_published": "2026-12-01T08:00:00Z",
+                    }
+                ]
+            },
+        )
+    )
+    respx.get("https://boards-api.greenhouse.io/v1/boards/broken/jobs").mock(
+        return_value=httpx.Response(200, json={"jobs": []})
+    )
+    respx.get("https://api.lever.co/v0/postings/zeta").mock(
+        return_value=httpx.Response(200, json=[])
+    )
+
+    svc = JobIngestionService(
+        engine=bind,
+        session_factory=session_factory,
+        settings=settings,  # type: ignore[arg-type]
+        boards_config=boards_cfg,
+    )
+    first_res = await svc.run_ingest(source="all")
+    assert {s.source_name for s in first_res.sources} >= {
+        "adzuna_in",
+        "greenhouse:acme",
+        "greenhouse:broken",
+        "lever:zeta",
+    }
+
+    # Both ML Engineer (job) and ML Engineer Intern (internship) MUST stay active independently!
+    async with session_factory() as check_sess:
+        active_cnt = (
+            await check_sess.execute(
+                select(func.count()).select_from(Job).where(Job.is_active.is_(True))
+            )
+        ).scalar_one()
+        assert active_cnt == 2
+
+    # 1. Remove 'broken' board from config + disable 'lever:zeta' in config -> auto-retire/disable
+    boards_cfg["greenhouse_boards"] = ["acme"]
+    boards_cfg["lever_sites"] = [{"slug": "zeta", "enabled": False}]
+    after_cfg = await svc.run_ingest(source="all")
+    ran_names = {s.source_name for s in after_cfg.sources}
+    assert "greenhouse:broken" not in ran_names
+    assert "lever:zeta" not in ran_names
+
+    async with session_factory() as check_sess:
+        broken_row = (
+            await check_sess.execute(select(JobSource).where(JobSource.name == "greenhouse:broken"))
+        ).scalar_one()
+        assert broken_row.enabled is False
+        assert broken_row.config_json.get("_retired") is True
+
+    # 2. Purge adzuna_in -> deletes job AND locks adzuna_in disabled so ingest --source all skips it
+    await svc.purge_source(source="adzuna_in", dry_run=False)
+    after_purge = await svc.run_ingest(source="all")
+    assert "adzuna_in" not in {s.source_name for s in after_purge.sources}
+    with pytest.raises(ValueError, match="enable-source"):
+        await svc.run_ingest(source="adzuna_in")
+
+    # 3. Explicitly unlock via CLI `enable-source` -> allows adzuna_in to run again cleanly
+    test_env = {
+        **os.environ,
+        "DATABASE_URL": get_settings().test_database_url,
+        "JOB_BOARDS_CONFIG_PATH": str(settings.job_boards_config_path),  # type: ignore[attr-defined]
+    }
+    en_proc = await asyncio.to_thread(
+        subprocess.run,
+        [sys.executable, "-m", "app.cli", "enable-source", "--source", "adzuna_in"],
+        cwd=_BACKEND_DIR,
+        env=test_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert en_proc.returncode == 0, en_proc.stderr
+    assert "adzuna_in" in en_proc.stdout
+    re_enabled_res = await svc.run_ingest(source="adzuna_in")
+    assert re_enabled_res.sources[0].inserted == 1
 
 
 async def test_selector_loop_factory_run_verify() -> None:

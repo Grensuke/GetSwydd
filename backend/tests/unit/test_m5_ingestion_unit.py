@@ -11,6 +11,7 @@ from app.jobs.dedupe import dedupe_raw_jobs_by_external_id
 from app.jobs.html_clean import strip_html_to_text
 from app.jobs.http import (
     CircuitBreakerOpenError,
+    HostRateLimiterRegistry,
     JobSourceFetchError,
     SourceCircuitBreaker,
     fetch_json_with_resilience,
@@ -20,8 +21,10 @@ from app.jobs.models import RawJob
 from app.jobs.normalize import (
     compute_canonical_key,
     normalize_raw_job,
+    parse_deadline_date,
     sanitize_raw_payload,
     should_drop_by_seniority,
+    truncate_description_cleanly,
     validate_apply_url,
 )
 from app.jobs.sources import AdzunaSource, GreenhouseSource, LeverSource, ManualCsvSource
@@ -182,7 +185,11 @@ def test_content_hash_stable_across_timestamps_and_invalidated_on_changes() -> N
     assert n1.stipend_min == 30000
     assert n1.salary_min is None
     assert n1.canonical_key == compute_canonical_key(
-        "Acme Technologies", "Backend Intern", "Bengaluru"
+        "Acme Technologies",
+        "Backend Intern",
+        "Bengaluru",
+        country="India",
+        opportunity_type="internship",
     )
 
     title_changed = RawJob(
@@ -369,3 +376,226 @@ async def test_manual_csv_derives_deterministic_external_id_when_blank() -> None
     assert len(rows_1[0].external_id) == 64
     assert rows_1[0].stipend_min == 30000
     assert rows_1[0].compensation_period == "monthly"
+
+
+async def test_shared_host_rate_limiter_across_boards() -> None:
+    """Multiple boards on the same host share one rate limiter with strict spacing."""
+    import asyncio
+    import time
+
+    registry = HostRateLimiterRegistry()
+    lim_a = registry.get_limiter(
+        "https://boards-api.greenhouse.io/v1/boards/stripe/jobs",
+        requests_per_second=10.0,
+    )
+    lim_b = registry.get_limiter(
+        "https://boards-api.greenhouse.io/v1/boards/groww/jobs",
+        requests_per_second=5.0,  # tightens shared interval to 0.2s
+    )
+    lim_lever = registry.get_limiter(
+        "https://api.lever.co/v0/postings/meesho",
+        requests_per_second=10.0,
+    )
+    assert lim_a is lim_b
+    assert lim_a is not lim_lever
+
+    async def _hit(lim: object) -> float:
+        assert isinstance(lim, type(lim_a))
+        await lim.acquire()
+        return time.monotonic()
+
+    t1, t2 = await asyncio.gather(_hit(lim_a), _hit(lim_b))
+    assert abs(t2 - t1) >= 0.16  # 1/5 RPS = 0.2s min interval minus clock jitter
+
+
+@respx.mock
+async def test_adzuna_retry_attempts_count_against_per_run_budget() -> None:
+    """Retries on 5xx/429 must consume from ADZUNA_MAX_CALLS_PER_RUN and stop cleanly."""
+    r1 = respx.get("https://api.adzuna.com/v1/api/jobs/in/search/1").mock(
+        return_value=httpx.Response(503, json={"error": "unavailable"})
+    )
+    async with httpx.AsyncClient() as client:
+        az = AdzunaSource(
+            client=client,
+            app_id="app1234",
+            app_key="secret_xyz",
+            queries=[{"what": "intern"}, {"what": "developer"}],
+            max_pages=2,
+            max_calls_per_run=3,
+            max_retries=3,
+            requests_per_second=100.0,
+        )
+        items = [item async for item in az.fetch()]
+        assert items == []
+        assert az.calls_made == 3
+        assert r1.call_count == 3
+        assert az.last_fetch_complete is False
+        assert "adzuna_call_budget_reached" in az.last_fetch_warnings
+
+
+def test_deadline_timezone_utc_to_ist_and_date_only_preservation() -> None:
+    """Aware timestamps convert to IST date; date-only strings stay verbatim."""
+    assert parse_deadline_date("2026-12-10T20:00:00Z") == date(2026, 12, 11)
+    assert parse_deadline_date("2026-12-10T18:30:00Z") == date(2026, 12, 11)
+    assert parse_deadline_date("2026-12-10T18:29:59Z") == date(2026, 12, 10)
+    assert parse_deadline_date(datetime(2026, 12, 10, 22, 0, tzinfo=UTC)) == date(2026, 12, 11)
+    assert parse_deadline_date("2026-12-10") == date(2026, 12, 10)
+
+
+@respx.mock
+async def test_lever_realistic_salary_intervals_and_greenhouse_detail_fallback() -> None:
+    """Verify Lever per-*-salary intervals and Greenhouse /jobs/{id} detail fallback."""
+    respx.get("https://api.lever.co/v0/postings/realco").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "lv-yr",
+                    "text": "Software Engineer - New Grad",
+                    "hostedUrl": "https://jobs.lever.co/realco/lv-yr",
+                    "applyUrl": "https://jobs.lever.co/realco/lv-yr/apply",
+                    "country": "IN",
+                    "workplaceType": "hybrid",
+                    "createdAt": 1757916149833,
+                    "categories": {"commitment": "Full-time", "location": "Bengaluru, India"},
+                    "salaryRange": {
+                        "currency": "INR",
+                        "interval": "per-year-salary",
+                        "min": 1200000,
+                        "max": 1800000,
+                    },
+                    "descriptionPlain": "Backend systems",
+                },
+                {
+                    "id": "lv-mo",
+                    "text": "Product Intern",
+                    "hostedUrl": "https://jobs.lever.co/realco/lv-mo",
+                    "country": "IN",
+                    "workplaceType": "onsite",
+                    "createdAt": 1757916149833,
+                    "categories": {"commitment": "Intern", "location": "Mumbai, India"},
+                    "salaryRange": {
+                        "currency": "INR",
+                        "interval": "per-month-salary",
+                        "min": 35000,
+                        "max": 45000,
+                    },
+                    "descriptionPlain": "Product work",
+                },
+                {
+                    "id": "lv-hr",
+                    "text": "Frontend Intern",
+                    "hostedUrl": "https://jobs.lever.co/realco/lv-hr",
+                    "country": "IN",
+                    "workplaceType": "remote",
+                    "createdAt": 1757916149833,
+                    "categories": {"commitment": "Intern", "location": "Remote, India"},
+                    "salaryRange": {
+                        "currency": "INR",
+                        "interval": "per-hour-wage",
+                        "min": 500,
+                        "max": 700,
+                    },
+                    "descriptionPlain": "React",
+                },
+            ],
+        )
+    )
+    # Docs-shaped minimal Greenhouse list WITHOUT first_published/application_deadline
+    respx.get("https://boards-api.greenhouse.io/v1/boards/vaulttec/jobs").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "jobs": [
+                    {
+                        "id": 44444,
+                        "title": "Product Engineer",
+                        "updated_at": "2026-12-02T19:39:23Z",
+                        "location": {"name": "Bengaluru, India"},
+                        "absolute_url": "https://boards.greenhouse.io/vaulttec/jobs/44444",
+                        "content": "<p>Build backend systems.</p>",
+                    },
+                    {
+                        "id": 44445,
+                        "title": "Mobile Intern",
+                        "updated_at": "2026-12-02T19:39:23Z",
+                        "location": {"name": "Pune, India"},
+                        "absolute_url": "https://boards.greenhouse.io/vaulttec/jobs/44445",
+                        "content": "<p>Flutter</p>",
+                    },
+                ]
+            },
+        )
+    )
+    respx.get("https://boards-api.greenhouse.io/v1/boards/vaulttec/jobs/44444").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": 44444,
+                "company_name": "VaultTec India",
+                "first_published": "2026-11-28T08:00:00Z",
+                "application_deadline": "2026-12-20T20:00:00Z",
+            },
+        )
+    )
+    respx.get("https://boards-api.greenhouse.io/v1/boards/vaulttec/jobs/44445").mock(
+        return_value=httpx.Response(404, json={"error": "not found"})
+    )
+
+    async with httpx.AsyncClient() as client:
+        lv = LeverSource(client=client, site="realco", requests_per_second=100.0)
+        lv_norm = [lv.normalize(r) async for r in lv.fetch()]
+        assert [j.compensation_period for j in lv_norm] == ["annual", "monthly", "hourly"]
+
+        gh = GreenhouseSource(client=client, board_token="vaulttec", requests_per_second=100.0)
+        gh_norm = [gh.normalize(r) async for r in gh.fetch()]
+        assert len(gh_norm) == 2
+        assert gh_norm[0].company == "VaultTec India"
+        assert gh_norm[0].posted_at == datetime(2026, 11, 28, 8, 0, tzinfo=UTC)
+        assert gh_norm[0].deadline == date(2026, 12, 21)  # 2026-12-20T20:00Z -> IST next day
+        assert gh_norm[0].deadline_source == "source_field"
+        # Missing detail gracefully leaves posted_at=None (never falls back to updated_at)
+        assert gh_norm[1].posted_at is None
+
+
+def test_description_clean_truncation_and_distinct_canonical_keys() -> None:
+    """Verify word-boundary description truncation and type/country key separation."""
+    long_text = ("FastAPI distributed systems engineering role in Bengaluru. " * 20).strip()
+    truncated, is_trunc = truncate_description_cleanly(long_text, max_chars=120)
+    assert is_trunc is True
+    assert len(truncated) <= 120
+    assert truncated.endswith(" [Truncated]")
+    # Ensure prefix before " [Truncated]" ends on a clean word/punctuation, never mid-word
+    body = truncated.removesuffix(" [Truncated]")
+    assert long_text.startswith(body)
+
+    norm_trunc = normalize_raw_job(
+        RawJob(
+            external_id="desc-1",
+            title="Backend Engineer",
+            company="Acme",
+            location_raw="Bengaluru, India",
+            description_html_or_text=f"<p>{long_text}</p>",
+            apply_url="https://acme.example/1",
+            raw_payload={"id": "desc-1"},
+        ),
+        max_description_chars=120,
+    )
+    assert norm_trunc.description_truncated is True
+    assert len(norm_trunc.description_text) <= 120
+
+    # Similar title across internship vs full-time OR India vs US must produce distinct keys
+    k_intern_in = compute_canonical_key(
+        "Acme", "Data Science", "Bengaluru", country="India", opportunity_type="internship"
+    )
+    k_ft_in = compute_canonical_key(
+        "Acme", "Data Science", "Bengaluru", country="India", opportunity_type="job"
+    )
+    k_remote_in = compute_canonical_key(
+        "Acme", "Backend Engineer", None, country="India", opportunity_type="job"
+    )
+    k_remote_us = compute_canonical_key(
+        "Acme", "Backend Engineer", None, country="United States", opportunity_type="job"
+    )
+    assert k_intern_in != k_ft_in
+    assert k_remote_in != k_remote_us
