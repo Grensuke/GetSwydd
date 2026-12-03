@@ -55,7 +55,7 @@ class AdzunaSource(JobSource):
         self.country = country
         self.app_id = app_id.strip()
         self.app_key = app_key.strip()
-        self.extra_secrets = tuple(s for s in (self.app_key, self.app_id) if s)
+        self.extra_secrets = (self.app_key,) if self.app_key else ()
         self.queries = queries or [{"what": "software intern"}]
         self.results_per_page = max(1, min(results_per_page, 50))
         self.max_pages = max(1, max_pages)

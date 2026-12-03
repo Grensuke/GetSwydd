@@ -134,7 +134,8 @@ def ingest(
             "deduped": sum(s.deduped_cross_source for s in result.sources),
             "stale": sum(s.deactivated_stale for s in result.sources),
             "expired": sum(s.deactivated_expired for s in result.sources),
-            "errors": sum(len(s.errors) + s.record_errors for s in result.sources),
+            "record_errors": sum(s.record_errors for s in result.sources),
+            "errors": sum(len(s.errors) for s in result.sources),
         }
         typer.echo(
             f"ingest status={result.status} dry_run={result.dry_run} "

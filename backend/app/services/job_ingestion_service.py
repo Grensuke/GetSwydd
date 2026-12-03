@@ -266,10 +266,8 @@ class JobIngestionService:
             cfg.get("enable_seniority_prefilter", source_row.kind != "manual_csv")
         )
         blocked_terms = cfg.get("blocked_seniority_terms")
-        secrets = (
-            self.settings.adzuna_app_key.get_secret_value(),
-            self.settings.adzuna_app_id,
-        )
+        app_key_secret = self.settings.adzuna_app_key.get_secret_value().strip()
+        secrets = (app_key_secret,) if app_key_secret else ()
         today_ist = now_utc.astimezone(ZoneInfo(self.settings.default_timezone)).date()
         prev_active_count = await repo.count_active_jobs_for_source(source_row.id)
 
@@ -412,10 +410,8 @@ class JobIngestionService:
             else load_job_boards_config(self.settings)
         )
         now_utc = datetime.now(UTC)
-        secrets = (
-            self.settings.adzuna_app_key.get_secret_value(),
-            self.settings.adzuna_app_id,
-        )
+        app_key_secret = self.settings.adzuna_app_key.get_secret_value().strip()
+        secrets = (app_key_secret,) if app_key_secret else ()
 
         async with acquire_pipeline_advisory_lock(self.engine, "pipeline:ingest") as acquired:
             if not acquired:
