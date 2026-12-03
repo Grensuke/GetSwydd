@@ -116,6 +116,21 @@ class Settings(BaseSettings):
     # Job Sources & Matching
     adzuna_app_id: str = ""
     adzuna_app_key: SecretStr = SecretStr("")
+    adzuna_country: str = "in"
+    adzuna_results_per_page: int = 50
+    adzuna_max_pages_per_query: int = 2
+    adzuna_max_days_old: int = 14
+    adzuna_max_calls_per_run: int = 15
+    adzuna_stale_days: int | None = 14
+    job_boards_config_path: str = "config/job_boards.json"
+    job_fetch_user_agent: str = "GetSwydd/0.1 (+https://github.com/Grensuke/GetSwydd)"
+    job_fetch_timeout_seconds: float = 15.0
+    job_fetch_max_retries: int = 3
+    job_source_circuit_breaker_failures: int = 3
+    job_stale_days: int = 3
+    job_stale_drop_ratio_threshold: float = 0.50
+    job_raw_json_max_bytes: int = 16_384
+    deadline_high_confidence_threshold: float = 0.80
     daily_run_cron: str = "0 6 * * *"
     strong_match_threshold: int = 75
     match_rerank_top_n: int = 10
