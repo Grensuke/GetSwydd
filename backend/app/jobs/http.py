@@ -6,6 +6,7 @@ import re
 import time
 from collections.abc import Sequence
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -88,12 +89,17 @@ def redact_json_secrets(value: Any, extra_secrets: Sequence[str] = ()) -> Any:
 
 
 class HostRateLimiter:
-    """Async interval rate limiter scoped per upstream host/source."""
+    """Async interval rate limiter scoped per upstream host."""
 
     def __init__(self, requests_per_second: float = 2.0) -> None:
         self._min_interval = 1.0 / requests_per_second if requests_per_second > 0 else 0.0
         self._lock = asyncio.Lock()
         self._next_ready = 0.0
+
+    def tighten_rate(self, requests_per_second: float) -> None:
+        """Keep the strictest (longest interval) rate across boards sharing this host."""
+        if requests_per_second > 0:
+            self._min_interval = max(self._min_interval, 1.0 / requests_per_second)
 
     async def acquire(self) -> None:
         """Sleep politely until the next request slot for this host opens."""
@@ -106,6 +112,52 @@ class HostRateLimiter:
                 await asyncio.sleep(wait)
                 now = time.monotonic()
             self._next_ready = max(now, self._next_ready) + self._min_interval
+
+
+class HostRateLimiterRegistry:
+    """Shares one HostRateLimiter per hostname across all adapters in an ingestion run."""
+
+    def __init__(self) -> None:
+        self._limiters: dict[str, HostRateLimiter] = {}
+
+    def get_limiter(self, url_or_host: str, *, requests_per_second: float = 2.0) -> HostRateLimiter:
+        """Return the shared limiter for url_or_host's hostname."""
+        parsed = urlsplit(url_or_host)
+        host = (parsed.netloc or url_or_host).strip().lower()
+        limiter = self._limiters.get(host)
+        if limiter is None:
+            limiter = HostRateLimiter(requests_per_second)
+            self._limiters[host] = limiter
+        else:
+            limiter.tighten_rate(requests_per_second)
+        return limiter
+
+
+class RequestBudget:
+    """Counts every actual HTTP attempt (including retries) against a strict cap."""
+
+    def __init__(self, max_calls: int) -> None:
+        self.max_calls = max(1, max_calls)
+        self.used = 0
+
+    @property
+    def remaining(self) -> int:
+        """Return remaining HTTP call slots in this run budget."""
+        return max(0, self.max_calls - self.used)
+
+    def has_remaining(self) -> bool:
+        """Return True while at least one HTTP call attempt remains."""
+        return self.used < self.max_calls
+
+    def consume(self) -> int:
+        """Consume one attempt slot or raise non-retryable JobSourceRateLimitError."""
+        if self.used >= self.max_calls:
+            raise JobSourceRateLimitError(
+                f"Per-run HTTP call budget exhausted ({self.max_calls})",
+                retry_after_seconds=None,
+            )
+        self.used += 1
+        return self.used
 
 
 class SourceCircuitBreaker:
@@ -144,11 +196,12 @@ async def fetch_json_with_resilience(
     params: dict[str, Any] | None = None,
     rate_limiter: HostRateLimiter | None = None,
     circuit_breaker: SourceCircuitBreaker | None = None,
+    request_budget: RequestBudget | None = None,
     max_retries: int = 3,
     base_backoff_seconds: float = 0.5,
     extra_secrets: Sequence[str] = (),
 ) -> Any:
-    """Fetch JSON over httpx with pacing, exponential jitter backoff, breaker, and redaction."""
+    """Fetch JSON over httpx with pacing, retry budget, backoff, breaker, and redaction."""
     if circuit_breaker is not None and circuit_breaker.opened:
         raise CircuitBreakerOpenError(
             f"Circuit breaker open before requesting {url}",
@@ -159,6 +212,19 @@ async def fetch_json_with_resilience(
     last_exc: JobSourceFetchError | None = None
 
     for attempt in range(1, attempts + 1):
+        if request_budget is not None:
+            # Consume budget BEFORE attempting HTTP (so retries count against budget)
+            try:
+                request_budget.consume()
+            except JobSourceRateLimitError as budget_exc:
+                # Exhausted budget is non-retryable
+                raise JobSourceFetchError(
+                    str(budget_exc),
+                    status_code=429,
+                    retryable=False,
+                    extra_secrets=extra_secrets,
+                ) from budget_exc
+
         if rate_limiter is not None:
             await rate_limiter.acquire()
 

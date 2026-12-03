@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from app.core.locations import parse_job_location
 from app.jobs.html_clean import strip_html_to_text
@@ -118,12 +119,25 @@ def _normalize_company_token(company: str) -> str:
     return _NON_ALNUM_RE.sub("", without_suffix)
 
 
-def compute_canonical_key(company: str, title: str, city: str | None) -> str:
-    """Compute SHA-256 canonical_key across sources from normalized company|title|city."""
+_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_TRUNCATION_SUFFIX = " [Truncated]"
+
+
+def compute_canonical_key(
+    company: str,
+    title: str,
+    city: str | None,
+    *,
+    country: str | None = None,
+    opportunity_type: str = "job",
+) -> str:
+    """Compute SHA-256 canonical_key across sources distinguishing type, city, and country."""
     comp_tok = _normalize_company_token(company)
+    opp_tok = _NON_ALNUM_RE.sub(" ", opportunity_type.lower()).strip()
     title_tok = _NON_ALNUM_RE.sub(" ", title.lower()).strip()
     city_tok = _NON_ALNUM_RE.sub(" ", (city or "").lower()).strip()
-    material = f"{comp_tok}|{title_tok}|{city_tok}"
+    country_tok = _NON_ALNUM_RE.sub(" ", (country or "").lower()).strip()
+    material = f"{comp_tok}|{opp_tok}|{title_tok}|{city_tok}|{country_tok}"
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
@@ -153,26 +167,66 @@ def parse_posted_at(raw_value: datetime | str | int | float | None) -> datetime 
     return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-def parse_deadline_date(raw_value: date | datetime | str | None) -> date | None:
-    """Parse structured source deadline into a calendar date cleanly."""
+def parse_deadline_date(
+    raw_value: date | datetime | str | None,
+    *,
+    target_timezone: str = "Asia/Kolkata",
+) -> date | None:
+    """Parse structured deadline into calendar date, converting tz-aware datetimes cleanly."""
     if raw_value is None:
         return None
+    tz = ZoneInfo(target_timezone)
     if isinstance(raw_value, datetime):
+        if raw_value.tzinfo is not None:
+            return raw_value.astimezone(tz).date()
         return raw_value.date()
     if isinstance(raw_value, date):
         return raw_value
     cleaned = str(raw_value).strip()
     if not cleaned:
         return None
+    if _DATE_ONLY_RE.match(cleaned):
+        try:
+            return date.fromisoformat(cleaned)
+        except ValueError:
+            return None
     if cleaned.endswith("Z"):
         cleaned = cleaned[:-1] + "+00:00"
     try:
-        return date.fromisoformat(cleaned[:10])
+        parsed = datetime.fromisoformat(cleaned)
     except ValueError:
-        try:
-            return datetime.fromisoformat(cleaned).date()
-        except ValueError:
-            return None
+        return None
+    if parsed.tzinfo is not None:
+        return parsed.astimezone(tz).date()
+    return parsed.date()
+
+
+def truncate_description_cleanly(
+    description: str,
+    *,
+    max_chars: int = 30_000,
+) -> tuple[str, bool]:
+    """Bound job description text cleanly at a word boundary without corrupting content."""
+    cap = max(1, max_chars)
+    if len(description) <= cap:
+        return description, False
+    if cap <= len(_TRUNCATION_SUFFIX):
+        return description[:cap].rstrip(), True
+
+    budget = cap - len(_TRUNCATION_SUFFIX)
+    prefix = description[:budget]
+    search_start = max(0, budget - 200)
+    last_ws = -1
+    for sep in ("\n", " "):
+        idx = prefix.rfind(sep, search_start)
+        if idx > last_ws:
+            last_ws = idx
+    if last_ws > 0:
+        prefix = prefix[:last_ws]
+    trimmed = prefix.rstrip()
+    if not trimmed:
+        trimmed = description[:budget].rstrip()
+    return f"{trimmed}{_TRUNCATION_SUFFIX}"[:cap], True
 
 
 def sanitize_raw_payload(
@@ -236,6 +290,7 @@ def compute_content_hash(
     is_remote: bool,
     opportunity_type: str,
     description_text: str,
+    description_truncated: bool,
     apply_url: str,
     deadline: date | None,
     stipend_min: int | None,
@@ -255,6 +310,7 @@ def compute_content_hash(
         "is_remote": is_remote,
         "opportunity_type": opportunity_type,
         "description_text": description_text,
+        "description_truncated": description_truncated,
         "apply_url": apply_url,
         "deadline": deadline.isoformat() if deadline else None,
         "stipend_min": stipend_min,
@@ -274,8 +330,10 @@ def normalize_raw_job(
     *,
     extra_secrets: Sequence[str] = (),
     max_raw_bytes: int = 16_384,
+    max_description_chars: int = 30_000,
+    target_timezone: str = "Asia/Kolkata",
 ) -> NormalizedJob:
-    """Validate URL, strip HTML, parse location, classify type, and hash one RawJob."""
+    """Validate URL, strip HTML, cap description, parse location/tz, and hash one RawJob."""
     title = re.sub(r"\s+", " ", raw.title).strip()[:300]
     company = re.sub(r"\s+", " ", raw.company).strip()[:200]
     ext_id = raw.external_id.strip()[:255]
@@ -289,9 +347,13 @@ def normalize_raw_job(
         token = (secret or "").strip()
         if len(token) >= 4 and token in apply_url:
             raise ValueError("apply_url contains a configured API credential")
-    description_text = strip_html_to_text(raw.description_html_or_text)
-    if not description_text:
-        description_text = title
+    raw_desc = strip_html_to_text(raw.description_html_or_text)
+    if not raw_desc:
+        raw_desc = title
+    description_text, description_truncated = truncate_description_cleanly(
+        raw_desc,
+        max_chars=max_description_chars,
+    )
 
     parsed_loc = parse_job_location(
         raw.location_raw,
@@ -305,7 +367,7 @@ def normalize_raw_job(
     )
 
     posted_at = parse_posted_at(raw.posted_at_raw)
-    deadline = parse_deadline_date(raw.deadline_raw)
+    deadline = parse_deadline_date(raw.deadline_raw, target_timezone=target_timezone)
     deadline_source = raw.deadline_source if deadline is not None else "none"
     deadline_confidence = raw.deadline_confidence
     if deadline_source == "source_field" and deadline is not None and deadline_confidence is None:
@@ -329,7 +391,13 @@ def normalize_raw_job(
         salary_max = comp_max
 
     currency = (raw.currency or "").strip().upper()[:8] or None
-    canonical_key = compute_canonical_key(company, title, parsed_loc.city)
+    canonical_key = compute_canonical_key(
+        company,
+        title,
+        parsed_loc.city,
+        country=parsed_loc.country,
+        opportunity_type=opp_type,
+    )
     content_hash = compute_content_hash(
         title=title,
         company=company,
@@ -338,6 +406,7 @@ def normalize_raw_job(
         is_remote=parsed_loc.is_remote,
         opportunity_type=opp_type,
         description_text=description_text,
+        description_truncated=description_truncated,
         apply_url=apply_url,
         deadline=deadline,
         stipend_min=stipend_min,
@@ -366,6 +435,7 @@ def normalize_raw_job(
         india_eligible=parsed_loc.india_eligible,
         opportunity_type=opp_type,
         description_text=description_text,
+        description_truncated=description_truncated,
         apply_url=apply_url,
         source_attribution=(raw.source_attribution or "").strip()[:255] or None,
         posted_at=posted_at,

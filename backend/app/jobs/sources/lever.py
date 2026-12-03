@@ -19,10 +19,19 @@ from app.jobs.sources.base import JobSource
 _LEVER_INTERVAL_MAP: dict[str, CompensationPeriod] = {
     "year": "annual",
     "annual": "annual",
+    "yearly": "annual",
+    "annually": "annual",
+    "per-year-salary": "annual",
+    "per-year": "annual",
     "month": "monthly",
     "monthly": "monthly",
+    "per-month-salary": "monthly",
+    "per-month": "monthly",
     "hour": "hourly",
     "hourly": "hourly",
+    "per-hour-salary": "hourly",
+    "per-hour-wage": "hourly",
+    "per-hour": "hourly",
 }
 
 
@@ -74,16 +83,25 @@ class LeverSource(JobSource):
         max_retries: int = 3,
         circuit_breaker_failures: int = 3,
         requests_per_second: float = 2.0,
+        rate_limiter: HostRateLimiter | None = None,
         max_raw_bytes: int = 16_384,
+        max_description_chars: int = 30_000,
+        target_timezone: str = "Asia/Kolkata",
     ) -> None:
-        super().__init__(max_raw_bytes=max_raw_bytes)
+        super().__init__(
+            max_raw_bytes=max_raw_bytes,
+            max_description_chars=max_description_chars,
+            target_timezone=target_timezone,
+        )
         self.client = client
         self.site = site.strip()
         self.company_name = (company_name or self.site.replace("-", " ").title()).strip()
         self.source_name = f"lever:{self.site}"
         self.kind = "lever"
         self.max_retries = max_retries
-        self.rate_limiter = HostRateLimiter(requests_per_second)
+        self.rate_limiter = (
+            rate_limiter if rate_limiter is not None else HostRateLimiter(requests_per_second)
+        )
         self.circuit_breaker = SourceCircuitBreaker(circuit_breaker_failures)
 
     async def fetch(self, since: datetime | None = None) -> AsyncIterator[RawJob]:

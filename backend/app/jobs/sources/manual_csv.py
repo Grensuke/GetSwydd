@@ -43,8 +43,14 @@ class ManualCsvSource(JobSource):
         csv_text: str | None = None,
         source_name: str = "manual_csv",
         max_raw_bytes: int = 16_384,
+        max_description_chars: int = 30_000,
+        target_timezone: str = "Asia/Kolkata",
     ) -> None:
-        super().__init__(max_raw_bytes=max_raw_bytes)
+        super().__init__(
+            max_raw_bytes=max_raw_bytes,
+            max_description_chars=max_description_chars,
+            target_timezone=target_timezone,
+        )
         self.csv_path = csv_path
         self.csv_text = csv_text
         self.source_name = source_name
@@ -110,7 +116,9 @@ class ManualCsvSource(JobSource):
             commitment = "Internship" if opp_hint == "internship" else None
 
             deadline_raw = cleaned.get("deadline") or None
-            has_deadline = parse_deadline_date(deadline_raw) is not None
+            has_deadline = (
+                parse_deadline_date(deadline_raw, target_timezone=self.target_timezone) is not None
+            )
 
             try:
                 comp_min = _parse_opt_int(

@@ -18,8 +18,16 @@ class JobSource(ABC):
     last_fetch_errors: list[str]
     extra_secrets: tuple[str, ...] = ()
 
-    def __init__(self, *, max_raw_bytes: int = 16_384) -> None:
+    def __init__(
+        self,
+        *,
+        max_raw_bytes: int = 16_384,
+        max_description_chars: int = 30_000,
+        target_timezone: str = "Asia/Kolkata",
+    ) -> None:
         self.max_raw_bytes = max_raw_bytes
+        self.max_description_chars = max_description_chars
+        self.target_timezone = target_timezone
         self.last_fetch_complete = True
         self.last_fetch_warnings = []
         self.last_fetch_errors = []
@@ -40,4 +48,6 @@ class JobSource(ABC):
             raw,
             extra_secrets=secrets,
             max_raw_bytes=self.max_raw_bytes,
+            max_description_chars=self.max_description_chars,
+            target_timezone=self.target_timezone,
         )

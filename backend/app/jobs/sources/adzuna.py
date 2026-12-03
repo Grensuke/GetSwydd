@@ -9,6 +9,7 @@ import httpx
 from app.jobs.http import (
     HostRateLimiter,
     JobSourceFetchError,
+    RequestBudget,
     SourceCircuitBreaker,
     fetch_json_with_resilience,
 )
@@ -46,9 +47,16 @@ class AdzunaSource(JobSource):
         max_retries: int = 3,
         circuit_breaker_failures: int = 3,
         requests_per_second: float = 1.0,
+        rate_limiter: HostRateLimiter | None = None,
         max_raw_bytes: int = 16_384,
+        max_description_chars: int = 30_000,
+        target_timezone: str = "Asia/Kolkata",
     ) -> None:
-        super().__init__(max_raw_bytes=max_raw_bytes)
+        super().__init__(
+            max_raw_bytes=max_raw_bytes,
+            max_description_chars=max_description_chars,
+            target_timezone=target_timezone,
+        )
         self.client = client
         self.source_name = source_name
         self.kind = "adzuna"
@@ -62,30 +70,38 @@ class AdzunaSource(JobSource):
         self.max_days_old = max(1, max_days_old)
         self.max_calls_per_run = max(1, max_calls_per_run)
         self.max_retries = max_retries
-        self.rate_limiter = HostRateLimiter(requests_per_second)
+        self.rate_limiter = (
+            rate_limiter if rate_limiter is not None else HostRateLimiter(requests_per_second)
+        )
         self.circuit_breaker = SourceCircuitBreaker(circuit_breaker_failures)
         self.calls_made = 0
+        self.had_upstream_errors = False
 
     async def fetch(self, since: datetime | None = None) -> AsyncIterator[RawJob]:
-        """Paginate configured Adzuna search queries within ADZUNA_MAX_CALLS_PER_RUN."""
+        """Paginate configured Adzuna search queries counting every retry in request budget."""
         self.last_fetch_complete = True
         self.last_fetch_warnings = []
         self.last_fetch_errors = []
         self.calls_made = 0
+        self.had_upstream_errors = False
 
         if not self.app_id or not self.app_key:
             self.last_fetch_complete = False
+            self.had_upstream_errors = False
             self.last_fetch_warnings.append("skipped_unconfigured: missing Adzuna credentials")
             return
 
+        budget = RequestBudget(self.max_calls_per_run)
         seen_ids: set[str] = set()
         for query in self.queries:
             what = (query.get("what") or "").strip()
             where = (query.get("where") or "").strip()
             for page in range(1, self.max_pages + 1):
-                if self.calls_made >= self.max_calls_per_run:
+                if not budget.has_remaining():
                     self.last_fetch_complete = False
-                    self.last_fetch_warnings.append("adzuna_call_budget_reached")
+                    if "adzuna_call_budget_reached" not in self.last_fetch_warnings:
+                        self.last_fetch_warnings.append("adzuna_call_budget_reached")
+                    self.calls_made = budget.used
                     return
 
                 url = f"https://api.adzuna.com/v1/api/jobs/{self.country}/search/{page}"
@@ -101,7 +117,6 @@ class AdzunaSource(JobSource):
                 if where:
                     params["where"] = where
 
-                self.calls_made += 1
                 try:
                     payload = await fetch_json_with_resilience(
                         self.client,
@@ -109,19 +124,29 @@ class AdzunaSource(JobSource):
                         params=params,
                         rate_limiter=self.rate_limiter,
                         circuit_breaker=self.circuit_breaker,
+                        request_budget=budget,
                         max_retries=self.max_retries,
                         extra_secrets=self.extra_secrets,
                     )
                 except JobSourceFetchError as exc:
+                    self.calls_made = budget.used
                     self.last_fetch_complete = False
+                    if "HTTP call budget exhausted" in str(exc):
+                        if "adzuna_call_budget_reached" not in self.last_fetch_warnings:
+                            self.last_fetch_warnings.append("adzuna_call_budget_reached")
+                        return
+                    self.had_upstream_errors = True
                     self.last_fetch_errors.append(str(exc))
                     if self.circuit_breaker.opened:
                         self.last_fetch_warnings.append("circuit_breaker_open")
                         return
                     break
+                finally:
+                    self.calls_made = budget.used
 
                 if not isinstance(payload, dict):
                     self.last_fetch_complete = False
+                    self.had_upstream_errors = True
                     self.last_fetch_errors.append("Unexpected non-dict payload from Adzuna")
                     break
 

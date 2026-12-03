@@ -64,6 +64,7 @@ class NormalizedJob:
     india_eligible: bool
     opportunity_type: OpportunityType
     description_text: str
+    description_truncated: bool
     apply_url: str
     source_attribution: str | None
     posted_at: datetime | None
@@ -100,6 +101,8 @@ class SourceRunStats:
     fetch_complete: bool = False
     circuit_open: bool = False
     suspicious_empty_feed: bool = False
+    forced_stale_sweep: bool = False
+    consecutive_drop_count: int = 0
     skipped_reason: str | None = None
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
@@ -122,6 +125,8 @@ class SourceRunStats:
             "fetch_complete": self.fetch_complete,
             "circuit_open": self.circuit_open,
             "suspicious_empty_feed": self.suspicious_empty_feed,
+            "forced_stale_sweep": self.forced_stale_sweep,
+            "consecutive_drop_count": self.consecutive_drop_count,
             "skipped_reason": self.skipped_reason,
             "warnings": list(self.warnings),
             "errors": list(self.errors),
