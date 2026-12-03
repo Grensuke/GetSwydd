@@ -202,6 +202,8 @@
 - `last_success_at` `TIMESTAMPTZ NULL`
 - `last_error` `TEXT NULL` *(credential-redacted)*
 - `config_json` `JSONB NOT NULL DEFAULT '{}'::jsonb` *(per-source `stale_days`, geo/seniority filter overrides, query/board params)*
+- `purged_at` `TIMESTAMPTZ NULL` *(set when `purge-source` runs; keeps `enabled=FALSE` across config syncs until explicitly re-enabled via `enable-source`)*
+- `consecutive_drop_count` `INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_drop_count >= 0)` *(counts consecutive >50% drops prior to stale sweep recovery)*
 - `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
 - `updated_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
 - Index: `ix_job_sources_kind_enabled (kind, enabled)`
@@ -210,7 +212,7 @@
 - `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
 - `source_id` `UUID NOT NULL REFERENCES job_sources(id) ON DELETE RESTRICT`
 - `external_id` `VARCHAR(255) NOT NULL` *(stringified provider ID, or SHA-256 of `company|title|apply_url` when blank in `manual_csv`)*
-- `canonical_key` `VARCHAR(64) NOT NULL` *(SHA-256 hex of normalized `company|title|location`; plain non-unique index for cross-source dedupe only)*
+- `canonical_key` `VARCHAR(64) NOT NULL` *(SHA-256 hex of normalized `company|opportunity_type|title|location|country`; plain non-unique index for cross-source dedupe only)*
 - `title` `VARCHAR(300) NOT NULL`
 - `company` `VARCHAR(200) NOT NULL`
 - `location` `VARCHAR(120) NULL` *(canonical Indian city via `app.core.locations`, or `NULL` for region/remote-only)*
@@ -218,7 +220,8 @@
 - `country` `VARCHAR(80) NULL`
 - `is_remote` `BOOLEAN NOT NULL DEFAULT FALSE`
 - `opportunity_type` `VARCHAR(16) NOT NULL CHECK (opportunity_type IN ('internship', 'job'))`
-- `description_text` `TEXT NOT NULL` *(safely HTML-stripped plain text)*
+- `description_text` `TEXT NOT NULL` *(safely HTML-stripped plain text, cleanly capped at `JOB_MAX_DESCRIPTION_CHARS`)*
+- `description_truncated` `BOOLEAN NOT NULL DEFAULT FALSE` *(`0009_jobs_m5_review_fixes`)*
 - `apply_url` `VARCHAR(1000) NOT NULL` *(`http`/`https` validated across all sources)*
 - `source_attribution` `VARCHAR(255) NULL` *(e.g. `"Jobs by Adzuna"`)*
 - `posted_at` `TIMESTAMPTZ NULL` *(strictly original publish date; never Greenhouse `updated_at`)*

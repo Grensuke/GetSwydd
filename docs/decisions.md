@@ -247,4 +247,19 @@
 - **Why:** Isolates broken company ATS boards independently, avoids mass false deactivations on empty/truncated responses, makes manual CSV re-imports idempotent, ensures safe dry-runs with honest quota warnings, and prepares clean ToS-compliant Adzuna purging across future M7/M8 tables.
 - **Alternatives rejected:** One shared `job_sources` row across 30+ independent company boards, unconditional stale sweeps on empty feeds, or `ON DELETE RESTRICT` blocking source purges from M7 matches.
 
+### ADR-030: M5 Code-Review Lifecycle, Host Rate-Limiting, Budget, Timezone & Dedupe Refinements
+- **Date:** 2026-12-04
+- **Decision:**
+  1. **Source lifecycle & purge lock:** Sync `enabled` / config updates onto existing `job_sources` rows and automatically retire boards removed from `job_boards.json` (`enabled = FALSE`). `purge-source` sets `enabled = FALSE` and `purged_at = now()`; config sync never silently re-enables a purged source until explicitly unlocked via `python -m app.cli enable-source`.
+  2. **Shared host rate limiting & strict HTTP retry budget:** Share `HostRateLimiter` instances per hostname across all adapters in a run via `HostRateLimiterRegistry`. Count every actual HTTP attempt (including retries) against `ADZUNA_MAX_CALLS_PER_RUN` inside `RequestBudget`.
+  3. **Safe stale recovery & incomplete-Adzuna aging:** Allow recovery from genuine >50% drops either after `JOB_STALE_CONSECUTIVE_DROP_CONFIRMATIONS` (`2`) consecutive clean non-zero confirmations OR via audited `--force-stale-sweep` CLI flag (`forced_stale_sweep: true` in `stats_json`); zero-job feeds never auto-confirm without `--force-stale-sweep`. For `adzuna_in` (where paginated caps normally set `fetch_complete=False`), if all configured queries finish with zero upstream/breaker errors and `fetched > 0`, still enforce the conservative `stale_days` (`14`) cutoff (`last_seen_at < now - 14d`) unless `stale_days` is `null` (`expiry_only`).
+  4. **IST deadline boundaries, description caps, Lever intervals, Greenhouse detail fallback & canonical_key:**
+     - Convert timezone-aware deadline timestamps to `DEFAULT_TIMEZONE` (`Asia/Kolkata`) before extracting `date`, preserving date-only strings as supplied.
+     - Cap normalized `description_text` cleanly on word boundaries at `JOB_MAX_DESCRIPTION_CHARS` (`30,000`) and record `jobs.description_truncated`.
+     - Map real Lever `salaryRange.interval` values (`per-year-salary`, `per-month-salary`, `per-hour-salary`, `per-hour-wage`) accurately.
+     - Fall back to `GET /v1/boards/{token}/jobs/{id}` (capped per board via `GREENHOUSE_MAX_DETAIL_FETCHES_PER_BOARD`) when `first_published` is absent from a Greenhouse list entry.
+     - Include normalized `opportunity_type` and `country` inside `canonical_key` (`company|opportunity_type|title|city|country`) so internships vs full-time roles and distinct countries never merge across sources.
+- **Why:** Prevents rate-limit bursts across 30+ shared-host ATS boards, stops retry loops from exceeding Adzuna quota, prevents purged sources from silently resurrecting, prevents stale Adzuna postings from living indefinitely, avoids UTC/IST off-by-one deadline bugs, caps oversized descriptions before M6 enrichment, and prevents false cross-source merges across distinct countries or opportunity types.
+- **Alternatives rejected:** Per-adapter isolated rate limiters, retry-exempt call counters, truncating descriptions silently mid-word, or leaving purged sources enabled.
+
 
