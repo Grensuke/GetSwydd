@@ -187,6 +187,74 @@ describe("ProfileWorkspace & Mappers", () => {
       );
     });
   });
+
+  it("handles profile version deletion errors without dropping UI state and refreshes on confirm", async () => {
+    const activeV1 = {
+      ...MOCK_PROFILE_DRAFT,
+      id: MOCK_PROFILE_VERSIONS[1]!.id,
+      resume_id: MOCK_PROFILE_VERSIONS[1]!.resume_id,
+      version_number: 1,
+      confirmed_by_user: true,
+      confirmed_at: "2026-12-02T14:20:00Z",
+      is_active: true,
+    };
+
+    vi.mocked(apiClient.DELETE)
+      .mockResolvedValueOnce({
+        error: { error: { code: "PROFILE_CANNOT_DELETE_ACTIVE", message: "Active profile protected." } },
+        response: new Response(null, { status: 409 }),
+      } as never)
+      .mockResolvedValueOnce({
+        data: { deleted: true, profile_id: MOCK_PROFILE_DRAFT.id },
+        response: new Response(null, { status: 200 }),
+      } as never);
+
+    vi.mocked(apiClient.GET)
+      .mockResolvedValueOnce({
+        data: { active: activeV1, draft: null },
+        response: new Response(null, { status: 200 }),
+      } as never)
+      .mockResolvedValueOnce({
+        data: [MOCK_PROFILE_VERSIONS[1]],
+        response: new Response(null, { status: 200 }),
+      } as never);
+
+    render(
+      <ProfileWorkspace
+        initialState={{ active: activeV1, draft: MOCK_PROFILE_DRAFT }}
+        initialVersions={MOCK_PROFILE_VERSIONS}
+        taxonomy={MOCK_TAXONOMY}
+        initialResumeDetailsById={{}}
+      />,
+    );
+
+    // Open Versions dialog: active v1 Delete disabled; draft v2 Delete enabled
+    fireEvent.click(screen.getByRole("button", { name: /Versions \(2\)/i }));
+    expect(
+      screen.getByRole("button", { name: /Active profile v1 cannot be deleted/i }),
+    ).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Delete version v2/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Delete profile version v2\?/i)).toBeInTheDocument();
+    });
+
+    // 1st click fails (409) -> error shown, version stays in UI
+    fireEvent.click(screen.getByRole("button", { name: /^Delete v2$/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("delete-version-error")).toHaveTextContent(
+        "Active profile protected.",
+      );
+    });
+    expect(screen.getByText(/Delete profile version v2\?/i)).toBeInTheDocument();
+
+    // 2nd click succeeds -> refreshes state & switches cleanly to active v1
+    fireEvent.click(screen.getByRole("button", { name: /^Delete v2$/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Versions \(1\)/i })).toBeInTheDocument();
+      expect(screen.getByText(/Active · Confirmed/i)).toBeInTheDocument();
+    });
+  });
 });
 
 describe("PreferencesForm", () => {

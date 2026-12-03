@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Clock, FileText } from "lucide-react";
+import { CheckCircle2, Clock, FileText, Trash2 } from "lucide-react";
 
 import type { ProfileVersionItem } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +28,7 @@ export function VersionHistoryDialog({
   selectedProfileId,
   busyProfileId,
   onActivateVersion,
+  onDeleteVersion,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -35,6 +36,7 @@ export function VersionHistoryDialog({
   selectedProfileId: string | null;
   busyProfileId: string | null;
   onActivateVersion: (version: ProfileVersionItem) => void;
+  onDeleteVersion: (version: ProfileVersionItem) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -91,22 +93,45 @@ export function VersionHistoryDialog({
                     </p>
                   </div>
 
-                  {!ver.is_active ? (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!ver.is_active ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={ver.confirmed_by_user ? "outline" : "primary"}
+                        disabled={busyProfileId !== null}
+                        onClick={() => onActivateVersion(ver)}
+                      >
+                        {isBusy
+                          ? "Activating..."
+                          : ver.confirmed_by_user
+                            ? "Activate this version"
+                            : "Confirm & activate"}
+                      </Button>
+                    ) : null}
+
                     <Button
                       type="button"
                       size="sm"
-                      variant={ver.confirmed_by_user ? "outline" : "primary"}
-                      disabled={busyProfileId !== null}
-                      onClick={() => onActivateVersion(ver)}
-                      className="shrink-0"
+                      variant="ghost"
+                      disabled={ver.is_active || busyProfileId !== null}
+                      title={
+                        ver.is_active
+                          ? "Active profile cannot be deleted"
+                          : `Delete profile v${ver.version_number}`
+                      }
+                      aria-label={
+                        ver.is_active
+                          ? `Active profile v${ver.version_number} cannot be deleted`
+                          : `Delete version v${ver.version_number}`
+                      }
+                      onClick={() => onDeleteVersion(ver)}
+                      className="text-danger-text hover:bg-danger-soft disabled:text-text-muted disabled:hover:bg-transparent"
                     >
-                      {isBusy
-                        ? "Activating..."
-                        : ver.confirmed_by_user
-                          ? "Activate this version"
-                          : "Confirm & activate"}
+                      <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                      Delete
                     </Button>
-                  ) : null}
+                  </div>
                 </div>
               );
             })

@@ -91,12 +91,20 @@ export function ProfileWorkspace({
   );
   const [mobileEvidenceOpen, setMobileEvidenceOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
-  const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
+  const [reopenVersionsAfterDelete, setReopenVersionsAfterDelete] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    versionNumber: number;
+    resumeFilename: string | null;
+    confirmedByUser: boolean;
+    isActive: boolean;
+  } | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [switchingVersionId, setSwitchingVersionId] = useState<string | null>(null);
 
   const emptyDefaults: ProfileFormValues = {
@@ -209,32 +217,117 @@ export function ProfileWorkspace({
     toast.success(`Profile v${data.profile.version_number} is now active for matching.`);
   }
 
-  async function handleDiscardDraft() {
-    if (!workspaceState.draft) return;
-    setDiscarding(true);
-    setErrorBanner(null);
-    const draftId = workspaceState.draft.id;
-    const { error, response } = await apiClient.DELETE("/api/v1/profile/{profile_id}", {
-      params: { path: { profile_id: draftId } },
-    });
-    setDiscarding(false);
-    setDiscardDialogOpen(false);
+  function openDeleteConfirmation(
+    target: {
+      id: string;
+      versionNumber: number;
+      resumeFilename: string | null;
+      confirmedByUser: boolean;
+      isActive: boolean;
+    },
+    fromVersions = false,
+  ) {
+    setDeleteError(null);
+    if (fromVersions) {
+      setVersionsOpen(false);
+      setReopenVersionsAfterDelete(true);
+    } else {
+      setReopenVersionsAfterDelete(false);
+    }
+    setDeleteTarget(target);
+  }
 
-    if (error || !response.ok) {
-      const parsed = extractApiError(error, response.status);
+  function closeDeleteConfirmation() {
+    setDeleteTarget(null);
+    setDeleteError(null);
+    if (reopenVersionsAfterDelete) {
+      setReopenVersionsAfterDelete(false);
+      setVersionsOpen(true);
+    }
+  }
+
+  async function handleConfirmDeleteVersion() {
+    if (!deleteTarget) return;
+    if (deleteTarget.isActive) {
+      setDeleteError("Your active profile cannot be deleted. Activate another version first.");
+      return;
+    }
+
+    setDeleting(true);
+    setDeleteError(null);
+    setErrorBanner(null);
+
+    const deletedId = deleteTarget.id;
+    const deletedVersion = deleteTarget.versionNumber;
+
+    let statusCode = 500;
+    let bodyError: unknown = null;
+    let ok = false;
+
+    try {
+      const { error, response } = await apiClient.DELETE("/api/v1/profile/{profile_id}", {
+        params: { path: { profile_id: deletedId } },
+      });
+      statusCode = response.status;
+      bodyError = error;
+      ok = response.ok && !error;
+    } catch {
+      ok = false;
+    }
+
+    if (!ok) {
+      const parsed = extractApiError(bodyError, statusCode);
+      setDeleting(false);
+      setDeleteError(parsed.message);
       setErrorBanner(parsed.message);
       toast.error(parsed.message);
       return;
     }
 
-    setWarnings([]);
-    const nextState: ProfileWorkspaceStatePublic = { active: workspaceState.active, draft: null };
+    // Reconcile state & version history strictly from backend after confirmed deletion
+    const [stateRes, versionsRes] = await Promise.all([
+      apiClient.GET("/api/v1/profile/state"),
+      apiClient.GET("/api/v1/profile/versions"),
+    ]);
+
+    const nextState: ProfileWorkspaceStatePublic =
+      stateRes.response.ok && stateRes.data
+        ? stateRes.data
+        : {
+            active: workspaceState.active?.id === deletedId ? null : workspaceState.active,
+            draft: workspaceState.draft?.id === deletedId ? null : workspaceState.draft,
+          };
+
+    const nextVersions: ProfileVersionItem[] =
+      versionsRes.response.ok && versionsRes.data
+        ? versionsRes.data
+        : versions.filter((v) => v.id !== deletedId);
+
     setWorkspaceState(nextState);
-    if (nextState.active) {
-      loadIntoEditor(nextState.active, "active");
+    setVersions(nextVersions);
+
+    const viewedDeleted = activeProfile?.id === deletedId;
+    if (viewedDeleted || (!nextState.active && !nextState.draft)) {
+      setWarnings([]);
+      const nextViewing = nextState.draft ?? nextState.active ?? null;
+      if (nextViewing) {
+        loadIntoEditor(nextViewing, nextViewing.confirmed_by_user ? "active" : "draft");
+      } else {
+        form.reset(emptyDefaults);
+        setSelectedEvidence(null);
+        setViewingMode("active");
+      }
     }
-    await refreshVersionsList();
-    toast.success("Unconfirmed draft discarded.");
+
+    const shouldReopenVersions =
+      reopenVersionsAfterDelete && nextVersions.length > 0 && !viewedDeleted;
+    setDeleting(false);
+    setDeleteTarget(null);
+    setReopenVersionsAfterDelete(false);
+    if (shouldReopenVersions) {
+      setVersionsOpen(true);
+    }
+    toast.success(`Profile v${deletedVersion} removed.`);
   }
 
   async function handleActivateVersion(version: ProfileVersionItem) {
@@ -362,7 +455,20 @@ export function ProfileWorkspace({
                 type="button"
                 size="sm"
                 variant="ghost"
-                onClick={() => setDiscardDialogOpen(true)}
+                onClick={() => {
+                  const draft = workspaceState.draft!;
+                  const matchedVer = versions.find((v) => v.id === draft.id);
+                  openDeleteConfirmation({
+                    id: draft.id,
+                    versionNumber: draft.version_number,
+                    resumeFilename:
+                      matchedVer?.resume_filename ??
+                      resumeDetails[draft.resume_id]?.original_filename ??
+                      null,
+                    confirmedByUser: draft.confirmed_by_user,
+                    isActive: draft.is_active,
+                  });
+                }}
                 className="text-danger-text hover:bg-danger-soft"
               >
                 <Trash2 className="h-4 w-4" strokeWidth={1.75} />
@@ -374,7 +480,7 @@ export function ProfileWorkspace({
               type="button"
               size="sm"
               variant="outline"
-              disabled={savingDraft || confirming || discarding}
+              disabled={savingDraft || confirming || deleting}
               onClick={handleSaveDraftClick}
             >
               <Save className="h-4 w-4" strokeWidth={1.75} />
@@ -384,7 +490,7 @@ export function ProfileWorkspace({
             <Button
               type="button"
               size="sm"
-              disabled={savingDraft || confirming || discarding}
+              disabled={savingDraft || confirming || deleting}
               onClick={handleConfirmClick}
             >
               <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
@@ -501,36 +607,67 @@ export function ProfileWorkspace({
         onOpenChange={setVersionsOpen}
         versions={versions}
         selectedProfileId={activeProfile.id}
-        busyProfileId={switchingVersionId}
+        busyProfileId={switchingVersionId ?? (deleting ? deleteTarget?.id ?? null : null)}
         onActivateVersion={handleActivateVersion}
+        onDeleteVersion={(ver) =>
+          openDeleteConfirmation(
+            {
+              id: ver.id,
+              versionNumber: ver.version_number,
+              resumeFilename: ver.resume_filename,
+              confirmedByUser: ver.confirmed_by_user,
+              isActive: ver.is_active,
+            },
+            true,
+          )
+        }
       />
 
-      {/* Discard Draft Confirmation */}
-      <Dialog open={discardDialogOpen} onOpenChange={setDiscardDialogOpen}>
+      {/* Profile Version Deletion Confirmation */}
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !deleting) {
+            closeDeleteConfirmation();
+          }
+        }}
+      >
         <DialogContent>
-          <DialogTitle>Discard unconfirmed draft?</DialogTitle>
+          <DialogTitle>
+            Delete profile version v{deleteTarget?.versionNumber}?
+          </DialogTitle>
           <DialogDescription>
-            Draft v{workspaceState.draft?.version_number} will be permanently deleted.{" "}
-            {workspaceState.active
-              ? `Your active confirmed profile v${workspaceState.active.version_number} remains active.`
-              : "Your uploaded resume file will remain available for re-parsing."}
+            This permanently deletes{" "}
+            {deleteTarget?.confirmedByUser ? "archived" : "unconfirmed draft"} profile v
+            {deleteTarget?.versionNumber}
+            {deleteTarget?.resumeFilename ? ` (from ${deleteTarget.resumeFilename})` : ""} and its
+            extracted skill entries. Your uploaded resume file and extracted text stay preserved.
           </DialogDescription>
+          {deleteError ? (
+            <p
+              role="alert"
+              data-testid="delete-version-error"
+              className="mt-3 rounded-[8px] border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger-text"
+            >
+              {deleteError}
+            </p>
+          ) : null}
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <Button
               type="button"
               variant="outline"
-              disabled={discarding}
-              onClick={() => setDiscardDialogOpen(false)}
+              disabled={deleting}
+              onClick={closeDeleteConfirmation}
             >
-              Keep draft
+              Cancel
             </Button>
             <Button
               type="button"
               variant="danger"
-              disabled={discarding}
-              onClick={handleDiscardDraft}
+              disabled={deleting || Boolean(deleteTarget?.isActive)}
+              onClick={handleConfirmDeleteVersion}
             >
-              {discarding ? "Discarding..." : "Discard draft"}
+              {deleting ? "Deleting..." : `Delete v${deleteTarget?.versionNumber}`}
             </Button>
           </div>
         </DialogContent>

@@ -80,6 +80,10 @@ test.describe("M4 Profile review, onboarding reveal, preferences & visual QA gat
 
     // 2. Onboarding Step 1 -> upload PDF -> reveal Step 2
     await page.goto("/onboarding", { waitUntil: "load" });
+    await page.waitForFunction(() => {
+      const el = document.querySelector("#resume-file-input");
+      return Boolean(el && Object.keys(el).some((key) => key.startsWith("__reactProps")));
+    });
     const fileInput = page.getByLabel("Choose resume file");
     await fileInput.setInputFiles(resolve(FIXTURES_DIR, "sample-resume.pdf"));
     await expect(page.getByRole("button", { name: /View parsing reveal/i })).toBeVisible({
@@ -121,10 +125,24 @@ test.describe("M4 Profile review, onboarding reveal, preferences & visual QA gat
     await page.getByRole("button", { name: /Confirm & activate/i }).click();
     await expect(page.getByText("Active · Confirmed")).toBeVisible({ timeout: 15000 });
 
-    // Open Versions dialog
-    await page.getByRole("button", { name: /Versions \(1\)/i }).click();
+    // Edit confirmed v1 -> creates draft v2, then remove draft v2 from Versions modal while keeping v1 active
+    await page.getByRole("tab", { name: /Summary & Roles/i }).click();
+    await page.getByLabel("Professional summary").fill("Updated summary creating draft v2.");
+    await page.getByRole("button", { name: /Save draft/i }).click();
+    await expect(page.getByText("Unconfirmed draft")).toBeVisible({ timeout: 10000 });
+
+    await page.getByRole("button", { name: /Versions \(2\)/i }).click();
     await expect(page.getByText("Profile version history")).toBeVisible();
-    await page.getByRole("button", { name: "Close dialog" }).click();
+    await expect(
+      page.getByRole("button", { name: /Active profile v1 cannot be deleted/i }),
+    ).toBeDisabled();
+    await page.getByRole("button", { name: /Delete version v2/i }).click();
+    await expect(page.getByText(/Delete profile version v2\?/i)).toBeVisible();
+    await page.getByRole("button", { name: /^Delete v2$/i }).click();
+    await expect(page.getByRole("button", { name: /Versions \(1\)/i })).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(page.getByText("Active · Confirmed")).toBeVisible();
 
     // 4. Settings & Preferences (city alias canonicalization + Remote guard + save)
     await page.goto("/settings", { waitUntil: "load" });
