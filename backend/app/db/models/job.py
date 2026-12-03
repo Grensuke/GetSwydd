@@ -44,6 +44,7 @@ class JobSource(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "job_sources"
     __table_args__ = (
         CheckConstraint(JOB_SOURCE_KIND_CHECK, name="ck_job_sources_kind"),
+        CheckConstraint("consecutive_drop_count >= 0", name="ck_job_sources_drop_count_nonneg"),
         Index("ix_job_sources_kind_enabled", "kind", "enabled"),
     )
 
@@ -55,6 +56,10 @@ class JobSource(UUIDMixin, TimestampMixin, Base):
     )
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    consecutive_drop_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
     config_json: Mapped[dict[str, Any]] = mapped_column(
         JSONB,
         nullable=False,
@@ -120,6 +125,9 @@ class Job(UUIDMixin, TimestampMixin, Base):
     )
     opportunity_type: Mapped[str] = mapped_column(String(16), nullable=False)
     description_text: Mapped[str] = mapped_column(Text, nullable=False)
+    description_truncated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("FALSE")
+    )
     apply_url: Mapped[str] = mapped_column(String(1000), nullable=False)
     source_attribution: Mapped[str | None] = mapped_column(String(255), nullable=True)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

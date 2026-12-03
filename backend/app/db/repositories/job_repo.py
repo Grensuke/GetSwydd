@@ -89,12 +89,53 @@ class JobRepository:
 
         existing.kind = kind
         existing.base_url = base_url
-        if cfg:
-            merged_cfg = dict(cfg)
-            # Keep explicit DB-stored config keys if already present on custom keys
-            existing.config_json = merged_cfg
+        merged_cfg = dict(cfg)
+        merged_cfg.pop("_retired", None)
+        existing.config_json = merged_cfg
+        # Purged sources stay disabled until explicitly unlocked via enable_source()
+        if existing.purged_at is None:
+            existing.enabled = enabled
+        else:
+            existing.enabled = False
         await self.session.flush()
         return existing
+
+    async def retire_missing_sources(self, active_config_names: set[str]) -> list[str]:
+        """Disable registered sources no longer present in active configuration."""
+        stmt = select(JobSource).where(JobSource.enabled.is_(True))
+        rows = list((await self.session.execute(stmt)).scalars().all())
+        retired: list[str] = []
+        for row in rows:
+            if row.name not in active_config_names:
+                row.enabled = False
+                new_cfg = dict(row.config_json or {})
+                new_cfg["_retired"] = True
+                row.config_json = new_cfg
+                retired.append(row.name)
+        if retired:
+            await self.session.flush()
+        return retired
+
+    async def enable_source(self, name: str) -> JobSource | None:
+        """Explicitly clear purge lock / retirement and re-enable a job source."""
+        source = await self.get_source_by_name(name)
+        if source is None:
+            return None
+        source.purged_at = None
+        source.enabled = True
+        cfg = dict(source.config_json or {})
+        cfg.pop("_retired", None)
+        source.config_json = cfg
+        await self.session.flush()
+        return source
+
+    async def set_consecutive_drop_count(self, source_id: UUID, count: int) -> None:
+        """Persist consecutive suspicious drop run counter for safe stale recovery."""
+        await self.session.execute(
+            update(JobSource)
+            .where(JobSource.id == source_id)
+            .values(consecutive_drop_count=max(0, count), updated_at=func.now())
+        )
 
     async def list_sources(
         self,
@@ -294,6 +335,7 @@ class JobRepository:
                 is_remote=payload.is_remote,
                 opportunity_type=payload.opportunity_type,
                 description_text=payload.description_text,
+                description_truncated=payload.description_truncated,
                 apply_url=payload.apply_url,
                 source_attribution=payload.source_attribution,
                 posted_at=payload.posted_at,
@@ -329,6 +371,7 @@ class JobRepository:
         job.is_remote = payload.is_remote
         job.opportunity_type = payload.opportunity_type
         job.description_text = payload.description_text
+        job.description_truncated = payload.description_truncated
         job.apply_url = payload.apply_url
         job.source_attribution = payload.source_attribution
         job.posted_at = payload.posted_at
@@ -396,12 +439,20 @@ class JobRepository:
         stmt = select(func.count()).select_from(Job).where(Job.source_id == source_id)
         return int((await self.session.execute(stmt)).scalar_one())
 
-    async def purge_source_jobs(self, source_id: UUID) -> int:
-        """Hard-delete all jobs belonging to source_id and reset cached timestamps."""
+    async def purge_source_jobs(self, source_id: UUID, *, purged_at: datetime | None = None) -> int:
+        """Delete cached jobs for source_id and lock the source disabled until re-enabled."""
         del_res = await self.session.execute(delete(Job).where(Job.source_id == source_id))
+        stamp = purged_at if purged_at is not None else func.now()
         await self.session.execute(
             update(JobSource)
             .where(JobSource.id == source_id)
-            .values(last_success_at=None, last_error=None, updated_at=func.now())
+            .values(
+                enabled=False,
+                purged_at=stamp,
+                last_success_at=None,
+                last_error=None,
+                consecutive_drop_count=0,
+                updated_at=func.now(),
+            )
         )
         return int(del_res.rowcount) if isinstance(del_res, CursorResult) else 0
