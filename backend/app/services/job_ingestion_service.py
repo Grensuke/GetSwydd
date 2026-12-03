@@ -16,7 +16,7 @@ from app.db.locks import acquire_pipeline_advisory_lock
 from app.db.models.job import JobSource as JobSourceModel
 from app.db.repositories.job_repo import JobRepository
 from app.jobs.dedupe import dedupe_raw_jobs_by_external_id
-from app.jobs.http import redact_sensitive_text
+from app.jobs.http import HostRateLimiterRegistry, redact_sensitive_text
 from app.jobs.models import RawJob, SourceRunStats
 from app.jobs.normalize import should_drop_by_seniority
 from app.jobs.sources import (
@@ -147,6 +147,7 @@ async def sync_configured_sources(
             )
         )
 
+    await repo.retire_missing_sources({row.name for row in synced})
     return synced
 
 
@@ -174,14 +175,16 @@ class JobIngestionService:
         *,
         client: httpx.AsyncClient,
         csv_path: Path | None,
+        rate_limiter_registry: HostRateLimiterRegistry,
     ) -> JobSource:
         cfg = source_row.config_json or {}
         rps = float(cfg.get("requests_per_second", 2.0))
         if source_row.kind == "adzuna":
+            country = str(cfg.get("country") or self.settings.adzuna_country)
             return AdzunaSource(
                 client=client,
                 source_name=source_row.name,
-                country=str(cfg.get("country") or self.settings.adzuna_country),
+                country=country,
                 app_id=self.settings.adzuna_app_id,
                 app_key=self.settings.adzuna_app_key.get_secret_value(),
                 queries=list(cfg.get("queries") or [{"what": "software intern"}]),
@@ -192,7 +195,13 @@ class JobIngestionService:
                 max_retries=self.settings.job_fetch_max_retries,
                 circuit_breaker_failures=self.settings.job_source_circuit_breaker_failures,
                 requests_per_second=rps,
+                rate_limiter=rate_limiter_registry.get_limiter(
+                    f"https://api.adzuna.com/v1/api/jobs/{country}/search/1",
+                    requests_per_second=rps,
+                ),
                 max_raw_bytes=self.settings.job_raw_json_max_bytes,
+                max_description_chars=self.settings.job_max_description_chars,
+                target_timezone=self.settings.default_timezone,
             )
         if source_row.kind == "greenhouse":
             board_token = str(cfg.get("board_token") or source_row.name.split(":", 1)[-1])
@@ -202,7 +211,14 @@ class JobIngestionService:
                 max_retries=self.settings.job_fetch_max_retries,
                 circuit_breaker_failures=self.settings.job_source_circuit_breaker_failures,
                 requests_per_second=rps,
+                rate_limiter=rate_limiter_registry.get_limiter(
+                    f"https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs",
+                    requests_per_second=rps,
+                ),
+                max_detail_fetches=self.settings.greenhouse_max_detail_fetches_per_board,
                 max_raw_bytes=self.settings.job_raw_json_max_bytes,
+                max_description_chars=self.settings.job_max_description_chars,
+                target_timezone=self.settings.default_timezone,
             )
         if source_row.kind == "lever":
             site = str(cfg.get("site") or source_row.name.split(":", 1)[-1])
@@ -214,13 +230,21 @@ class JobIngestionService:
                 max_retries=self.settings.job_fetch_max_retries,
                 circuit_breaker_failures=self.settings.job_source_circuit_breaker_failures,
                 requests_per_second=rps,
+                rate_limiter=rate_limiter_registry.get_limiter(
+                    f"https://api.lever.co/v0/postings/{site}",
+                    requests_per_second=rps,
+                ),
                 max_raw_bytes=self.settings.job_raw_json_max_bytes,
+                max_description_chars=self.settings.job_max_description_chars,
+                target_timezone=self.settings.default_timezone,
             )
         if source_row.kind == "manual_csv":
             return ManualCsvSource(
                 csv_path=csv_path,
                 source_name=source_row.name,
                 max_raw_bytes=self.settings.job_raw_json_max_bytes,
+                max_description_chars=self.settings.job_max_description_chars,
+                target_timezone=self.settings.default_timezone,
             )
         raise ValueError(f"Unsupported job source kind: {source_row.kind}")
 
@@ -242,6 +266,11 @@ class JobIngestionService:
             rows = await repo.list_sources(kind=selector, enabled_only=True)
         else:
             row = await repo.get_source_by_name(selector)
+            if row is not None and not row.enabled:
+                raise ValueError(
+                    f"Job source '{selector}' is disabled/purged. "
+                    f"Run 'python -m app.cli enable-source --source {selector}' to re-enable."
+                )
             rows = [row] if row is not None else []
 
         if not rows:
@@ -255,6 +284,7 @@ class JobIngestionService:
         adapter: JobSource,
         *,
         now_utc: datetime,
+        force_stale_sweep: bool = False,
     ) -> SourceRunStats:
         repo = JobRepository(session)
         stats = SourceRunStats(source_name=source_row.name, kind=source_row.kind)
@@ -349,9 +379,22 @@ class JobIngestionService:
             high_conf_threshold=self.settings.deadline_high_confidence_threshold,
         )
 
-        # Stale deactivation guard: never sweep partial, broken, empty-collapse, or >50%-drop feeds
+        # Stale deactivation guard:
+        # - Non-sliding sources require fetch_complete=True and zero errors
+        # - Adzuna sliding queries still age unseen rows after extended stale_days when
+        #   all configured queries ran cleanly without upstream errors and fetched > 0
+        # - Genuine >50% drops recover via consecutive non-zero confirmations or --force-stale-sweep
         stale_days_val = cfg.get("stale_days", self.settings.job_stale_days)
-        if stale_days_val is not None and stats.fetch_complete and not stats.errors:
+        adzuna_sliding_clean = (
+            source_row.kind == "adzuna"
+            and not getattr(adapter, "had_upstream_errors", False)
+            and not stats.circuit_open
+            and stats.fetched > 0
+        )
+        eligible_for_stale = stale_days_val is not None and (
+            (stats.fetch_complete and not stats.errors) or adzuna_sliding_clean
+        )
+        if eligible_for_stale and stale_days_val is not None:
             drop_threshold = float(
                 cfg.get(
                     "stale_drop_ratio_threshold",
@@ -363,25 +406,53 @@ class JobIngestionService:
                 prev_active_count > 0
                 and ((prev_active_count - stats.fetched) / prev_active_count) > drop_threshold
             )
-            if suspicious_zero or suspicious_drop:
-                stats.suspicious_empty_feed = True
-                reason = (
-                    f"suspicious_empty_feed: fetched={stats.fetched} "
-                    f"prev_active={prev_active_count}"
+            required_confs = max(1, self.settings.job_stale_consecutive_drop_confirmations)
+            cutoff = now_utc - timedelta(days=max(1, int(stale_days_val)))
+
+            if force_stale_sweep:
+                stats.forced_stale_sweep = True
+                stats.warnings.append("forced_stale_sweep: operator override applied")
+                await repo.set_consecutive_drop_count(source_row.id, 0)
+                stats.consecutive_drop_count = 0
+                stats.deactivated_stale = await repo.deactivate_stale_for_source(
+                    source_row.id, cutoff
                 )
-                stats.warnings.append(reason)
-                logger.warning(
-                    "Skipping stale deactivation due to suspicious feed drop",
-                    extra={
-                        "extra_fields": {
-                            "source": source_row.name,
-                            "fetched": stats.fetched,
-                            "prev_active": prev_active_count,
-                        }
-                    },
-                )
+            elif suspicious_zero or suspicious_drop:
+                new_drops = source_row.consecutive_drop_count + 1
+                if not suspicious_zero and new_drops >= required_confs:
+                    stats.warnings.append(
+                        f"stale_drop_confirmed_after_{new_drops}_runs: "
+                        f"fetched={stats.fetched} prev_active={prev_active_count}"
+                    )
+                    await repo.set_consecutive_drop_count(source_row.id, 0)
+                    stats.consecutive_drop_count = 0
+                    stats.deactivated_stale = await repo.deactivate_stale_for_source(
+                        source_row.id, cutoff
+                    )
+                else:
+                    await repo.set_consecutive_drop_count(source_row.id, new_drops)
+                    stats.consecutive_drop_count = new_drops
+                    stats.suspicious_empty_feed = True
+                    reason = (
+                        f"suspicious_empty_feed: fetched={stats.fetched} "
+                        f"prev_active={prev_active_count} drops={new_drops}"
+                    )
+                    stats.warnings.append(reason)
+                    logger.warning(
+                        "Skipping stale deactivation due to suspicious feed drop",
+                        extra={
+                            "extra_fields": {
+                                "source": source_row.name,
+                                "fetched": stats.fetched,
+                                "prev_active": prev_active_count,
+                                "consecutive_drops": new_drops,
+                            }
+                        },
+                    )
             else:
-                cutoff = now_utc - timedelta(days=max(1, int(stale_days_val)))
+                if source_row.consecutive_drop_count > 0:
+                    await repo.set_consecutive_drop_count(source_row.id, 0)
+                stats.consecutive_drop_count = 0
                 stats.deactivated_stale = await repo.deactivate_stale_for_source(
                     source_row.id, cutoff
                 )
@@ -402,6 +473,7 @@ class JobIngestionService:
         source: str = "all",
         csv_path: Path | None = None,
         dry_run: bool = False,
+        force_stale_sweep: bool = False,
     ) -> IngestionRunResult:
         """Execute job ingestion across selected sources under a dedicated session advisory lock."""
         boards_cfg = (
@@ -438,6 +510,7 @@ class JobIngestionService:
 
             source_stats_list: list[SourceRunStats] = []
             run_id = None
+            rate_limiter_registry = HostRateLimiterRegistry()
 
             own_client = self.http_client is None
             client = (
@@ -463,12 +536,19 @@ class JobIngestionService:
                             )
                             for target in targets:
                                 adapter = self._build_adapter(
-                                    target, client=client, csv_path=csv_path
+                                    target,
+                                    client=client,
+                                    csv_path=csv_path,
+                                    rate_limiter_registry=rate_limiter_registry,
                                 )
                                 try:
                                     async with dry_session.begin_nested():
                                         st = await self._ingest_one_source(
-                                            dry_session, target, adapter, now_utc=now_utc
+                                            dry_session,
+                                            target,
+                                            adapter,
+                                            now_utc=now_utc,
+                                            force_stale_sweep=force_stale_sweep,
                                         )
                                         source_stats_list.append(st)
                                 except Exception as exc:
@@ -506,10 +586,17 @@ class JobIngestionService:
                                     if reloaded is None:
                                         continue
                                     adapter = self._build_adapter(
-                                        reloaded, client=client, csv_path=csv_path
+                                        reloaded,
+                                        client=client,
+                                        csv_path=csv_path,
+                                        rate_limiter_registry=rate_limiter_registry,
                                     )
                                     st = await self._ingest_one_source(
-                                        src_session, reloaded, adapter, now_utc=now_utc
+                                        src_session,
+                                        reloaded,
+                                        adapter,
+                                        now_utc=now_utc,
+                                        force_stale_sweep=force_stale_sweep,
                                     )
                                     source_stats_list.append(st)
                             except Exception as exc:
@@ -583,6 +670,26 @@ class JobIngestionService:
                 return names, planned
 
             deleted = 0
+            purged_ts = datetime.now(UTC)
             for row in rows:
-                deleted += await repo.purge_source_jobs(row.id)
+                deleted += await repo.purge_source_jobs(row.id, purged_at=purged_ts)
             return names, deleted
+
+    async def enable_source(self, *, source: str) -> list[str]:
+        """Explicitly unlock and re-enable a purged or disabled source or kind."""
+        selector = source.strip()
+        async with self.session_factory() as session, session.begin():
+            repo = JobRepository(session)
+            if selector in {"adzuna", "greenhouse", "lever", "manual_csv"}:
+                rows = await repo.list_sources(kind=selector, enabled_only=False)
+            else:
+                row = await repo.get_source_by_name(selector)
+                rows = [row] if row is not None else []
+            if not rows:
+                raise ValueError(f"Unknown job source: '{source}'")
+            enabled_names: list[str] = []
+            for row in rows:
+                updated = await repo.enable_source(row.name)
+                if updated is not None:
+                    enabled_names.append(updated.name)
+            return enabled_names

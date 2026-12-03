@@ -107,6 +107,13 @@ def ingest(
         bool,
         typer.Option("--dry-run", help="Run without committing any database writes"),
     ] = False,
+    force_stale_sweep: Annotated[
+        bool,
+        typer.Option(
+            "--force-stale-sweep",
+            help="Override empty/>50%-drop safeguard and run audited stale deactivation",
+        ),
+    ] = False,
 ) -> None:
     """Ingest job postings into PostgreSQL with source isolation and deduplication."""
     settings = get_settings()
@@ -122,7 +129,12 @@ def ingest(
         factory = get_session_factory()
         service = JobIngestionService(engine=engine, session_factory=factory, settings=settings)
         try:
-            result = await service.run_ingest(source=source, csv_path=csv, dry_run=dry_run)
+            result = await service.run_ingest(
+                source=source,
+                csv_path=csv,
+                dry_run=dry_run,
+                force_stale_sweep=force_stale_sweep,
+            )
         finally:
             await engine.dispose()
 
@@ -143,6 +155,30 @@ def ingest(
         )
 
     asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
+@cli.command(name="enable-source")
+def enable_source_cmd(
+    source: Annotated[
+        str,
+        typer.Option(help="Source name (e.g. adzuna_in) or kind to explicitly re-enable"),
+    ],
+) -> None:
+    """Explicitly unlock a previously purged or disabled job source."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+
+    async def _enable() -> None:
+        engine = get_engine()
+        factory = get_session_factory()
+        service = JobIngestionService(engine=engine, session_factory=factory, settings=settings)
+        try:
+            names = await service.enable_source(source=source)
+        finally:
+            await engine.dispose()
+        typer.echo(f"Enabled job source(s): {', '.join(names)}")
+
+    asyncio.run(_enable(), loop_factory=selector_loop_factory)
 
 
 @cli.command(name="purge-source")
