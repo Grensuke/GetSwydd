@@ -1,5 +1,6 @@
 """SQLAlchemy ORM models."""
 
+from app.db.models.job import Job, JobSource, PipelineRun
 from app.db.models.preference import Preference
 from app.db.models.profile import (
     LLMBudgetReservation,
@@ -15,9 +16,12 @@ from app.db.models.user import AuditEvent, AuthToken, User
 __all__ = [
     "AuditEvent",
     "AuthToken",
+    "Job",
+    "JobSource",
     "LLMBudgetReservation",
     "LLMCall",
     "LLMDailyBudget",
+    "PipelineRun",
     "Preference",
     "Profile",
     "ProfileSkill",
