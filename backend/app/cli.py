@@ -1,6 +1,7 @@
 """Operator CLI for GetSwydd pipelines and diagnostics."""
 
 import asyncio
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -12,6 +13,7 @@ from app.core.logging import configure_logging, get_logger
 from app.core.loop import selector_loop_factory
 from app.db.session import get_engine, get_session_factory
 from app.resume.taxonomy_seed import seed_taxonomy
+from app.services.job_ingestion_service import JobIngestionService
 
 cli = typer.Typer(name="getswydd", help="GetSwydd operator CLI.", no_args_is_help=True)
 logger = get_logger(__name__)
@@ -86,6 +88,101 @@ def info(
             f"embed={settings.embedding_model}({settings.embedding_dim}) "
             f"groq_limits={settings.groq_rpm_limit}rpm/{settings.groq_tpm_limit}tpm"
         )
+
+
+@cli.command()
+def ingest(
+    source: Annotated[
+        str,
+        typer.Option(
+            help="Target source name (e.g. adzuna_in, greenhouse:stripe) or kind "
+            "(all, adzuna, greenhouse, lever, manual_csv)"
+        ),
+    ] = "all",
+    csv: Annotated[
+        Path | None,
+        typer.Option(help="Local CSV file path for manual_csv ingestion"),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Run without committing any database writes"),
+    ] = False,
+) -> None:
+    """Ingest job postings into PostgreSQL with source isolation and deduplication."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    if dry_run:
+        typer.echo(
+            "DRY RUN: no database writes will be committed. "
+            "Note: live Adzuna API requests made during this run still count against your quota."
+        )
+
+    async def _run() -> None:
+        engine = get_engine()
+        factory = get_session_factory()
+        service = JobIngestionService(engine=engine, session_factory=factory, settings=settings)
+        try:
+            result = await service.run_ingest(source=source, csv_path=csv, dry_run=dry_run)
+        finally:
+            await engine.dispose()
+
+        totals = {
+            "fetched": sum(s.fetched for s in result.sources),
+            "inserted": sum(s.inserted for s in result.sources),
+            "updated": sum(s.updated for s in result.sources),
+            "unchanged": sum(s.unchanged for s in result.sources),
+            "deduped": sum(s.deduped_cross_source for s in result.sources),
+            "stale": sum(s.deactivated_stale for s in result.sources),
+            "expired": sum(s.deactivated_expired for s in result.sources),
+            "errors": sum(len(s.errors) + s.record_errors for s in result.sources),
+        }
+        typer.echo(
+            f"ingest status={result.status} dry_run={result.dry_run} "
+            f"sources={len(result.sources)} {totals}"
+        )
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
+@cli.command(name="purge-source")
+def purge_source_cmd(
+    source: Annotated[
+        str,
+        typer.Option(help="Source name (e.g. adzuna_in) or kind to delete cached jobs for"),
+    ],
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", help="Confirm hard-deleting cached postings for the source"),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Preview matching row count without deleting anything"),
+    ] = False,
+) -> None:
+    """Hard-delete cached jobs for a source (for Adzuna ToS termination cleanup)."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    if dry_run:
+        typer.echo(
+            "DRY RUN: no database writes or source purges will be committed. "
+            "Adzuna API quota is unaffected by purge-source."
+        )
+    elif not yes:
+        typer.echo("Refusing to purge cached jobs without --yes confirmation.")
+        raise typer.Exit(code=2)
+
+    async def _purge() -> None:
+        engine = get_engine()
+        factory = get_session_factory()
+        service = JobIngestionService(engine=engine, session_factory=factory, settings=settings)
+        try:
+            names, count = await service.purge_source(source=source, dry_run=dry_run)
+        finally:
+            await engine.dispose()
+        verb = "Would purge" if dry_run else "Purged"
+        typer.echo(f"{verb} {count} cached job(s) for source(s): {', '.join(names)}")
+
+    asyncio.run(_purge(), loop_factory=selector_loop_factory)
 
 
 if __name__ == "__main__":
