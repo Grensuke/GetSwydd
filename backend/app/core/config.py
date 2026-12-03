@@ -130,6 +130,7 @@ class Settings(BaseSettings):
     job_stale_days: int = 3
     job_stale_drop_ratio_threshold: float = 0.50
     job_stale_consecutive_drop_confirmations: int = 2
+    job_source_retire_max_ratio: float = 0.50
     job_max_description_chars: int = 30_000
     greenhouse_max_detail_fetches_per_board: int = 15
     job_raw_json_max_bytes: int = 16_384

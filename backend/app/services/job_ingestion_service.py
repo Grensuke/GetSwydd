@@ -1,7 +1,7 @@
 """Global job ingestion orchestration, isolation, stale/deadline sweeps, and purging."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -39,14 +39,29 @@ class IngestionRunResult:
     dry_run: bool
     lock_acquired: bool
     sources: list[SourceRunStats]
+    warnings: list[str] = field(default_factory=list)
 
     def to_stats_dict(self) -> dict[str, Any]:
         """Serialize aggregate and per-source ingestion stats cleanly."""
-        return {
+        data: dict[str, Any] = {
             "dry_run": self.dry_run,
             "lock_acquired": self.lock_acquired,
             "sources": [s.to_dict() for s in self.sources],
         }
+        if self.warnings:
+            data["warnings"] = list(self.warnings)
+        return data
+
+
+def _source_clean_ok(stats: SourceRunStats) -> bool:
+    """Return True when a source completed without errors, skips, breakers, or budget aborts."""
+    if stats.errors or stats.circuit_open or stats.skipped_reason is not None:
+        return False
+    if "adzuna_call_budget_reached" in stats.warnings:
+        return False
+    if stats.fetch_complete:
+        return True
+    return stats.kind == "adzuna"
 
 
 def load_job_boards_config(settings: Settings) -> dict[str, Any]:
@@ -79,6 +94,8 @@ async def sync_configured_sources(
     *,
     settings: Settings,
     boards_config: dict[str, Any],
+    force_retire_sources: bool = False,
+    warnings_out: list[str] | None = None,
 ) -> list[JobSourceModel]:
     """Ensure every configured board/source exists in job_sources with its defaults."""
     defaults = dict(boards_config.get("defaults") or {})
@@ -147,7 +164,21 @@ async def sync_configured_sources(
             )
         )
 
-    await repo.retire_missing_sources({row.name for row in synced})
+    _, blocked = await repo.retire_missing_sources(
+        {row.name for row in synced},
+        max_retire_ratio=settings.job_source_retire_max_ratio,
+        force_retire=force_retire_sources,
+    )
+    if blocked:
+        preview = ", ".join(blocked[:5])
+        suffix = "..." if len(blocked) > 5 else ""
+        msg = (
+            f"mass_source_retire_blocked: refused to retire {len(blocked)} active sources "
+            f"({preview}{suffix}); pass --force-retire-sources to confirm"
+        )
+        logger.warning(msg)
+        if warnings_out is not None:
+            warnings_out.append(msg)
     return synced
 
 
@@ -389,6 +420,7 @@ class JobIngestionService:
             source_row.kind == "adzuna"
             and not getattr(adapter, "had_upstream_errors", False)
             and not stats.circuit_open
+            and "adzuna_call_budget_reached" not in stats.warnings
             and stats.fetched > 0
         )
         eligible_for_stale = stale_days_val is not None and (
@@ -457,12 +489,20 @@ class JobIngestionService:
                     source_row.id, cutoff
                 )
 
-        if stats.errors and not stats.fetch_complete:
+        source_clean_ok = (
+            not stats.errors
+            and not getattr(adapter, "had_upstream_errors", False)
+            and not stats.circuit_open
+            and stats.skipped_reason is None
+            and "adzuna_call_budget_reached" not in stats.warnings
+            and (stats.fetch_complete or source_row.kind == "adzuna")
+        )
+        if stats.errors:
             await repo.record_source_error(
                 source_row.id,
                 redact_sensitive_text("; ".join(stats.errors[:3]), secrets),
             )
-        elif stats.fetch_complete and not stats.errors:
+        elif source_clean_ok:
             await repo.record_source_success(source_row.id, now_utc)
 
         return stats
@@ -474,6 +514,7 @@ class JobIngestionService:
         csv_path: Path | None = None,
         dry_run: bool = False,
         force_stale_sweep: bool = False,
+        force_retire_sources: bool = False,
     ) -> IngestionRunResult:
         """Execute job ingestion across selected sources under a dedicated session advisory lock."""
         boards_cfg = (
@@ -509,6 +550,7 @@ class JobIngestionService:
                 )
 
             source_stats_list: list[SourceRunStats] = []
+            run_warnings: list[str] = []
             run_id = None
             rate_limiter_registry = HostRateLimiterRegistry()
 
@@ -529,7 +571,11 @@ class JobIngestionService:
                         try:
                             repo = JobRepository(dry_session)
                             await sync_configured_sources(
-                                repo, settings=self.settings, boards_config=boards_cfg
+                                repo,
+                                settings=self.settings,
+                                boards_config=boards_cfg,
+                                force_retire_sources=force_retire_sources,
+                                warnings_out=run_warnings,
                             )
                             targets = await self._resolve_targets(
                                 repo, source_selector=source, csv_path=csv_path
@@ -565,7 +611,11 @@ class JobIngestionService:
                     async with self.session_factory() as setup_session, setup_session.begin():
                         repo = JobRepository(setup_session)
                         await sync_configured_sources(
-                            repo, settings=self.settings, boards_config=boards_cfg
+                            repo,
+                            settings=self.settings,
+                            boards_config=boards_cfg,
+                            force_retire_sources=force_retire_sources,
+                            warnings_out=run_warnings,
                         )
                         targets = await self._resolve_targets(
                             repo, source_selector=source, csv_path=csv_path
@@ -615,14 +665,15 @@ class JobIngestionService:
                                     err_repo = JobRepository(err_session)
                                     await err_repo.record_source_error(target.id, safe_err)
 
-                any_error = any(bool(s.errors) or not s.fetch_complete for s in source_stats_list)
-                any_ok = any(s.fetch_complete and not s.errors for s in source_stats_list)
-                if not source_stats_list:
+                any_issue = any(not _source_clean_ok(s) for s in source_stats_list) or bool(
+                    run_warnings
+                )
+                any_ok = any(_source_clean_ok(s) for s in source_stats_list)
+                if not source_stats_list and not run_warnings:
                     final_status = "success"
-                elif any_error and any_ok:
+                elif any_issue and any_ok:
                     final_status = "partial_success"
-                elif any_error:
-                    # Unconfigured skip only (zero real errors) still counts as partial/success
+                elif any_issue:
                     real_errs = any(bool(s.errors) for s in source_stats_list)
                     final_status = "failed" if real_errs else "partial_success"
                 else:
@@ -633,6 +684,7 @@ class JobIngestionService:
                     dry_run=dry_run,
                     lock_acquired=True,
                     sources=source_stats_list,
+                    warnings=run_warnings,
                 )
                 if not dry_run and run_id is not None:
                     async with self.session_factory() as fin_session, fin_session.begin():

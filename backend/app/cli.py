@@ -114,7 +114,15 @@ def ingest(
             help="Override empty/>50%-drop safeguard and run audited stale deactivation",
         ),
     ] = False,
+    force_retire_sources: Annotated[
+        bool,
+        typer.Option(
+            "--force-retire-sources",
+            help="Allow retiring >=2 active sources exceeding max retire ratio",
+        ),
+    ] = False,
 ) -> None:
+    """Ingest jobs from configured sources."""
     """Ingest job postings into PostgreSQL with source isolation and deduplication."""
     settings = get_settings()
     configure_logging(settings.log_level)
@@ -134,6 +142,7 @@ def ingest(
                 csv_path=csv,
                 dry_run=dry_run,
                 force_stale_sweep=force_stale_sweep,
+                force_retire_sources=force_retire_sources,
             )
         finally:
             await engine.dispose()

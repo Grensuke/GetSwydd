@@ -12,7 +12,7 @@
   - `jobs`: shared opportunities table with `UNIQUE (source_id, external_id)`, non-unique `ix_jobs_canonical_key` (`company|opportunity_type|title|location|country`), `location` + `location_raw` + `country` + `is_remote`, `posted_at`, `deadline` + `deadline_source` + `deadline_confidence`, native `stipend_*` / `salary_*` + `currency` + `compensation_period` + `is_estimated`, `description_truncated`, `deactivation_reason` (`stale | expired | superseded`) enforced by `ck_jobs_active_no_deactivation_reason`, capped `raw_json` (`<= 16 KB`), `content_hash`, and `Vector(1536)` with HNSW index (`m=16, ef_construction=64`).
   - `pipeline_runs`: run audit log capturing `status` (`running | success | partial_success | failed | skipped_locked`) and redacted per-source `stats_json`.
 - **Source Lifecycle, Purge Lock & Configuration Sync:**
-  - `sync_configured_sources` updates `enabled`/config values on existing rows, automatically retires boards removed from `backend/config/job_boards.json` (`enabled=FALSE`, `_retired=true`), and keeps purged sources (`purged_at IS NOT NULL`) locked disabled across syncs and `--source` targeting until explicitly unlocked via `python -m app.cli enable-source`.
+  - `sync_configured_sources` updates `enabled`/config values on existing rows, automatically retires boards removed from `backend/config/job_boards.json` (`enabled=FALSE`, `_retired=true`), blocks accidental mass retirement (`>= 2` active sources exceeding `JOB_SOURCE_RETIRE_MAX_RATIO = 0.50` or `100%` of multiple active sources) with a `mass_source_retire_blocked` warning unless `--force-retire-sources` is supplied, and keeps purged sources (`purged_at IS NOT NULL`) locked disabled across syncs and `--source` targeting until explicitly unlocked via `python -m app.cli enable-source`.
 - **Job Location Parsing, Timezones, Caps & Dedupe (`app/core/locations.py`, `app/jobs/normalize.py`):**
   - Preserved strict `normalize_city_name()` for M4 preference validation and added `parse_job_location()` for multi-part ATS location strings with India/APAC remote eligibility gating.
   - `parse_deadline_date()` converts timezone-aware timestamps to `Asia/Kolkata` before extracting `date` while preserving date-only strings verbatim.
@@ -28,13 +28,14 @@
   - `ManualCsvSource`: CSV import deriving deterministic SHA-256 `external_id` from `company|title|apply_url` when blank.
 - **Orchestrator, Stale Recovery, Locking & CLI (`app/db/locks.py`, `app/services/job_ingestion_service.py`, `app/cli.py`):**
   - Dedicated `AUTOCOMMIT` session-level `pg_try_advisory_lock` held across the full run and unlocked in `finally`, running via `asyncio.run(..., loop_factory=selector_loop_factory)`.
-  - Per-source transactions with per-job `BEGIN NESTED` savepoints; cross-source `FOR UPDATE` richness + fixed source-priority dedupe (`greenhouse > lever > manual_csv > adzuna`) preventing superseded flip-flops; empty/`>50%`-drop stale guard (`suspicious_empty_feed`) with consecutive-run confirmation (`JOB_STALE_CONSECUTIVE_DROP_CONFIRMATIONS=2`) and audited `--force-stale-sweep` override; conservative 14-day sliding stale sweep for error-free paginated Adzuna feeds; verified/high-confidence IST deadline expiry; `ingest --dry-run` (rollback + Adzuna quota notice), `purge-source`, and `enable-source`.
+  - Per-source transactions with per-job `BEGIN NESTED` savepoints; cross-source `FOR UPDATE` richness + fixed source-priority dedupe (`greenhouse > lever > manual_csv > adzuna`) preventing superseded flip-flops; empty/`>50%`-drop stale guard (`suspicious_empty_feed`) with consecutive-run confirmation (`JOB_STALE_CONSECUTIVE_DROP_CONFIRMATIONS=2`) and audited `--force-stale-sweep` override; conservative 14-day sliding stale sweep for error-free paginated Adzuna feeds (blocked if `adzuna_call_budget_reached` aborts mid-query) while cleanly advancing `adzuna_in.last_success_at` and reporting `status="success"` on error-free paginated runs; verified/high-confidence IST deadline expiry; `ingest --dry-run` (rollback + Adzuna quota notice), `purge-source`, and `enable-source`.
 
 ---
 
 ## 2. Decisions Recorded (`docs/decisions.md`)
 - **`ADR-023`–`ADR-029`:** Non-unique `canonical_key`, cross-source tie-breaking & `deactivation_reason`, structured location + India/APAC remote gate, session advisory lock + `selector_loop_factory`, per-source isolation + redaction + `raw_json` cap, completeness & IST expiry rules, M7 compensation comparison contract, per-board `job_sources` rows, CSV deterministic keys, `--dry-run` rollback, and planned M7/M8 `ON DELETE CASCADE` compatibility.
 - **`ADR-030`:** M5 code-review refinements covering board retirements & purge locks (`enable-source`), shared hostname rate limiters (`HostRateLimiterRegistry`), retry-counted HTTP `RequestBudget`, consecutive-confirmation + `--force-stale-sweep` drop recovery + sliding Adzuna 14-day stale aging, IST deadline timezone conversion, `per-*-salary` Lever mappings, `30,000`-char word-boundary description truncation, Greenhouse `/jobs/{id}` detail fallback, and `opportunity_type` + `country` in `canonical_key`.
+- **`ADR-031`:** Clean paginated Adzuna `status="success"` & `last_success_at` semantics, `adzuna_call_budget_reached` stale-sweep block, and `JOB_SOURCE_RETIRE_MAX_RATIO = 0.50` / `--force-retire-sources` mass source retirement safeguard.
 
 ---
 
@@ -43,18 +44,18 @@
 - **Backend Lint & Typecheck (`ruff format --check app tests evals`, `ruff check app tests evals`, `mypy app tests evals`):**
   - `110 files already formatted` (`110 files left unchanged`), `All checks passed!`, `Success: no issues found in 110 source files`.
 - **Full Backend Test Suite (`pytest -v`):**
-  - **81 passed, 0 failed** (`4` pre-existing `httpx` cookie deprecation warnings) in `184.03s`, including 19 M5 unit (`tests/unit/test_m5_ingestion_unit.py`) and PostgreSQL integration (`tests/integration/test_m5_job_ingestion.py`) tests covering:
+  - **82 passed, 0 failed** (`4` pre-existing `httpx` cookie deprecation warnings) in `177.69s`, including 20 M5 unit (`tests/unit/test_m5_ingestion_unit.py`) and PostgreSQL integration (`tests/integration/test_m5_job_ingestion.py`) tests covering:
     - Reversible Alembic `0008_jobs_ingestion` and `0009_jobs_m5_review_fixes` upgrade/downgrade/upgrade cycle.
-    - Board add/disable/retire sync, `purge-source` auto-disable lock, and explicit `enable-source` unlock.
+    - Board add/disable/retire sync, mass source retirement protection (`>50%` guard + `--force-retire-sources`), `purge-source` auto-disable lock, and explicit `enable-source` unlock.
     - Shared hostname rate limiting (`HostRateLimiterRegistry`) across boards and retry-counted `RequestBudget`.
     - Timezone-aware UTC-to-IST deadline boundary conversion vs date-only preservation.
     - Lever `per-year-salary`, `per-month-salary`, `per-hour-wage` intervals and Greenhouse `/jobs/{id}` detail fallback.
     - Clean word-boundary description truncation (`description_truncated`) and `canonical_key` separation across `opportunity_type` (internship vs full-time) and `country`.
-    - Stale-job recovery after 2 consecutive confirmations, audited `--force-stale-sweep` override on 0-job drops, and sliding 14-day stale cleanup on error-free paginated Adzuna runs.
+    - Stale-job recovery after 2 consecutive confirmations, audited `--force-stale-sweep` override on 0-job drops, sliding 14-day stale cleanup + `status="success"` / `last_success_at` updates on clean paginated Adzuna runs, and blocking stale sweeps on `adzuna_call_budget_reached`.
     - Idempotent re-fetch, multi-requisition same-source rows, cross-source richness/`superseded` non-flip-flop, savepoints, secret redaction across logs/`last_error`/`stats_json`, circuit breaker, advisory lock contention/exception release, blank-CSV idempotency, CLI `--dry-run` rollback, and `selector_loop_factory`.
 - **Dev Migration & Live Dry-Run Check:**
   - `.venv\Scripts\alembic.exe upgrade head`: cleanly applied `0008_jobs_ingestion -> 0009_jobs_m5_review_fixes`.
-  - `.venv\Scripts\python.exe -m app.cli ingest --source all --dry-run`: fetched **8,126** jobs across **39** configured sources (`adzuna_in`, `30` Greenhouse, `8` Lever), filtered to **658** valid India/APAC non-senior postings with **`record_errors=0, errors=0`** (`status=partial_success` expected because paginated Adzuna sets `fetch_complete=False`), `[REDACTED_URL]` logs, and zero rows written to PostgreSQL.
+  - `.venv\Scripts\python.exe -m app.cli ingest --source all --dry-run`: **`status=success`**, fetched **8,133** jobs across **39** configured sources (`adzuna_in`, `30` Greenhouse, `8` Lever), filtered to **658** valid India/APAC non-senior postings with **`record_errors=0, errors=0`**, `[REDACTED_URL]` logs, and zero rows written to PostgreSQL.
 
 ---
 

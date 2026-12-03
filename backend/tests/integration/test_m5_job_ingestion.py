@@ -776,8 +776,14 @@ async def test_stale_complete_sweep_50pct_drop_truncated_adzuna_and_equal_tie(
         )
     )
     az_trunc1 = await svc.run_ingest(source="adzuna_in")
+    assert az_trunc1.status == "success"
     assert az_trunc1.sources[0].fetch_complete is False
     async with session_factory() as sess, sess.begin():
+        az_src = (
+            await sess.execute(select(JobSource).where(JobSource.name == "adzuna_in"))
+        ).scalar_one()
+        assert az_src.last_success_at is not None
+        prev_success_at = az_src.last_success_at
         az100 = (await sess.execute(select(Job).where(Job.external_id == "az-100"))).scalar_one()
         az100.last_seen_at = datetime.now(UTC) - timedelta(days=16)
 
@@ -809,8 +815,41 @@ async def test_stale_complete_sweep_50pct_drop_truncated_adzuna_and_equal_tie(
         )
     )
     az_trunc2 = await svc.run_ingest(source="adzuna_in")
+    assert az_trunc2.status == "success"
     assert az_trunc2.sources[0].fetch_complete is False
     assert az_trunc2.sources[0].deactivated_stale == 1
+
+    # Budget-aborted Adzuna (mid-query cap) must NOT sweep stale jobs nor advance last_success_at
+    async with session_factory() as sess, sess.begin():
+        az_src_t2 = (
+            await sess.execute(select(JobSource).where(JobSource.name == "adzuna_in"))
+        ).scalar_one()
+        assert az_src_t2.last_success_at is not None
+        assert az_src_t2.last_success_at >= prev_success_at
+        t2_success_at = az_src_t2.last_success_at
+        az101 = (await sess.execute(select(Job).where(Job.external_id == "az-101"))).scalar_one()
+        az101.last_seen_at = datetime.now(UTC) - timedelta(days=16)
+    boards_cfg["adzuna"]["queries"] = [{"what": "software intern"}, {"what": "python intern"}]
+    budget_settings = settings.model_copy(update={"adzuna_max_calls_per_run": 1})  # type: ignore[attr-defined]
+    budget_svc = JobIngestionService(
+        engine=bind,
+        session_factory=session_factory,
+        settings=budget_settings,
+        boards_config=boards_cfg,
+    )
+    budget_res = await budget_svc.run_ingest(source="adzuna_in")
+    assert budget_res.status == "partial_success"
+    assert "adzuna_call_budget_reached" in budget_res.sources[0].warnings
+    assert budget_res.sources[0].deactivated_stale == 0
+    async with session_factory() as check_sess:
+        az101_after = (
+            await check_sess.execute(select(Job).where(Job.external_id == "az-101"))
+        ).scalar_one()
+        az_src_after = (
+            await check_sess.execute(select(JobSource).where(JobSource.name == "adzuna_in"))
+        ).scalar_one()
+        assert az101_after.is_active is True
+        assert az_src_after.last_success_at == t2_success_at
 
 
 @respx.mock
@@ -930,6 +969,66 @@ async def test_source_config_lifecycle_purge_lock_enable_cli_and_distinct_jobs(
     assert "adzuna_in" in en_proc.stdout
     re_enabled_res = await svc.run_ingest(source="adzuna_in")
     assert re_enabled_res.sources[0].inserted == 1
+
+
+@respx.mock
+async def test_mass_source_retire_guard_and_force_override(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    """Block accidental >50% source retirement unless --force-retire-sources is passed."""
+    bind = db_session.bind
+    assert isinstance(bind, AsyncEngine)
+    session_factory = async_sessionmaker(bind=bind, expire_on_commit=False, autoflush=False)
+    settings, boards_cfg = _make_settings(tmp_path)
+
+    respx.get("https://api.adzuna.com/v1/api/jobs/in/search/1").mock(
+        return_value=httpx.Response(200, json={"count": 0, "results": []})
+    )
+    respx.get("https://boards-api.greenhouse.io/v1/boards/acme/jobs").mock(
+        return_value=httpx.Response(200, json={"jobs": []})
+    )
+    respx.get("https://boards-api.greenhouse.io/v1/boards/broken/jobs").mock(
+        return_value=httpx.Response(200, json={"jobs": []})
+    )
+    respx.get("https://api.lever.co/v0/postings/zeta").mock(
+        return_value=httpx.Response(200, json=[])
+    )
+
+    svc = JobIngestionService(
+        engine=bind,
+        session_factory=session_factory,
+        settings=settings,  # type: ignore[arg-type]
+        boards_config=boards_cfg,
+    )
+    init_res = await svc.run_ingest(source="all")
+    assert init_res.status == "success"
+
+    # Emptying all 3 boards (3/5 = 60% > 50%) is blocked without force_retire_sources
+    boards_cfg["greenhouse_boards"] = []
+    boards_cfg["lever_sites"] = []
+    blocked_res = await svc.run_ingest(source="all")
+    assert blocked_res.status == "partial_success"
+    assert any("mass_source_retire_blocked" in w for w in blocked_res.warnings)
+
+    async with session_factory() as check_sess:
+        enabled_names = set(
+            (await check_sess.execute(select(JobSource.name).where(JobSource.enabled.is_(True))))
+            .scalars()
+            .all()
+        )
+        assert {"greenhouse:acme", "greenhouse:broken", "lever:zeta"} <= enabled_names
+
+    # Explicit override confirms retiring all 3 boards cleanly
+    forced_res = await svc.run_ingest(source="all", force_retire_sources=True)
+    assert forced_res.status == "success"
+    assert forced_res.warnings == []
+    async with session_factory() as check_sess:
+        still_enabled = set(
+            (await check_sess.execute(select(JobSource.name).where(JobSource.enabled.is_(True))))
+            .scalars()
+            .all()
+        )
+        assert still_enabled == {"adzuna_in", "manual_csv"}
 
 
 async def test_selector_loop_factory_run_verify() -> None:

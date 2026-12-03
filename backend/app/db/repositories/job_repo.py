@@ -100,21 +100,43 @@ class JobRepository:
         await self.session.flush()
         return existing
 
-    async def retire_missing_sources(self, active_config_names: set[str]) -> list[str]:
-        """Disable registered sources no longer present in active configuration."""
+    async def retire_missing_sources(
+        self,
+        active_config_names: set[str],
+        *,
+        max_retire_ratio: float = 0.50,
+        force_retire: bool = False,
+    ) -> tuple[list[str], list[str]]:
+        """Disable registered sources no longer present in active configuration.
+
+        Guards against accidental mass retirement when a config file is emptied or
+        severely truncated: refuses to disable ``>= 2`` sources exceeding
+        ``max_retire_ratio`` (or 100% of multiple active sources) unless
+        ``force_retire=True``. Returns ``(retired_names, blocked_names)``.
+        """
         stmt = select(JobSource).where(JobSource.enabled.is_(True))
         rows = list((await self.session.execute(stmt)).scalars().all())
+        missing = [row for row in rows if row.name not in active_config_names]
+        if not missing:
+            return [], []
+
+        active_count = len(rows)
+        missing_count = len(missing)
+        exceeds_ratio = missing_count >= 2 and (
+            (missing_count / active_count) > max_retire_ratio or missing_count == active_count
+        )
+        if exceeds_ratio and not force_retire:
+            return [], sorted(row.name for row in missing)
+
         retired: list[str] = []
-        for row in rows:
-            if row.name not in active_config_names:
-                row.enabled = False
-                new_cfg = dict(row.config_json or {})
-                new_cfg["_retired"] = True
-                row.config_json = new_cfg
-                retired.append(row.name)
-        if retired:
-            await self.session.flush()
-        return retired
+        for row in missing:
+            row.enabled = False
+            new_cfg = dict(row.config_json or {})
+            new_cfg["_retired"] = True
+            row.config_json = new_cfg
+            retired.append(row.name)
+        await self.session.flush()
+        return retired, []
 
     async def enable_source(self, name: str) -> JobSource | None:
         """Explicitly clear purge lock / retirement and re-enable a job source."""

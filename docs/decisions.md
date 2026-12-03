@@ -263,3 +263,14 @@
 - **Alternatives rejected:** Per-adapter isolated rate limiters, retry-exempt call counters, truncating descriptions silently mid-word, or leaving purged sources enabled.
 
 
+
+---
+
+## ADR-031 — Clean Paginated Adzuna Status, Budget-Abort Stale Guard & Mass Source Retirement Guard (2026-12-04)
+
+- **Decision:**
+  1. **Clean paginated Adzuna completion semantics (`_source_clean_ok`, `_ingest_one_source`):** An Adzuna run with zero HTTP/normalize/upsert errors, closed circuit breaker, valid credentials (`skipped_reason is None`), and full query-list execution without hitting `ADZUNA_MAX_CALLS_PER_RUN` (`"adzuna_call_budget_reached" not in warnings`) counts as a healthy run for `job_sources.last_success_at` and aggregate `pipeline_runs.status = "success"`, while still preserving `SourceRunStats.fetch_complete = False` and `"adzuna_pagination_truncated"` when `count > max_pages * results_per_page`. Actual errors, circuit opens, unconfigured skips, unexpected incomplete ATS/CSV fetches, and budget-aborted Adzuna runs keep `status = "partial_success"` / `"failed"`.
+  2. **Adzuna stale-sweep budget guard:** `adzuna_sliding_clean` now additionally requires `"adzuna_call_budget_reached" not in stats.warnings` so mid-run budget truncation across multiple search queries cannot deactivate unseen jobs belonging to unqueried keywords.
+  3. **Mass source retirement safeguard (`JOB_SOURCE_RETIRE_MAX_RATIO = 0.50`, `--force-retire-sources`):** `JobRepository.retire_missing_sources` refuses to disable `>= 2` currently enabled `job_sources` when disabling them would exceed `job_source_retire_max_ratio` (`50%`) or `100%` of multiple active sources, unless `--force-retire-sources` (`force_retire_sources=True`) is supplied. Blocked mass retirements append a `mass_source_retire_blocked` warning to `IngestionRunResult.warnings` / `pipeline_runs.stats_json["warnings"]` and mark `status = "partial_success"`.
+- **Rationale:** Normal daily Adzuna ingestion always triggers pagination caps (`count > 100`) and previously falsely downgraded every `ingest --source all` run to `partial_success` and starved `adzuna_in.last_success_at`; meanwhile, an empty or truncated `job_boards.json` previously risked disabling every active ATS board silently on the next sync.
+- **Consequences:** Healthy daily runs report `status = "success"` with an up-to-date `adzuna_in.last_success_at`, partial budget runs fail safe without sweeping unqueried keywords, and accidental config truncation requires explicit `--force-retire-sources`.
