@@ -172,3 +172,64 @@ Verified Date: **2026-11-30** (`Node v24.8.0`, `npm 11.6.0` verified locally).
   - M3 binds shared daily USD caps (`GROQ_DAILY_BUDGET_USD`, `GEMINI_DAILY_BUDGET_USD`) in PostgreSQL tables `llm_daily_budgets` + `llm_budget_reservations` via `SELECT ... FOR UPDATE` inside short independent transactions (`reserve` before provider SDK calls, idempotent `settle` after response usage even if downstream validation fails, idempotent `release` on network/rate-limit/timeout failures, and automatic reclamation of expired `expires_at` leases after crashes). Unreachable budget storage fails closed (`LLMBudgetExceededError`).
   - Per-run call caps (`GROQ_MAX_CALLS_PER_RUN`, `GEMINI_MAX_CALLS_PER_RUN`) are scoped via `contextvars.ContextVar` (`llm_run_scope`) around each individual resume parsing job or `evals.run_eval` batch run rather than accumulating over the lifetime of the FastAPI server process.
 - **`uv` Local Setup (Windows PowerShell):** Not yet installed; install via `winget install --id=astral-sh.uv -e` or `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"` (optional for host dev since containers also run `uv`).
+
+---
+
+## 6. M5 Job Ingestion APIs & Runtime Verification
+
+Verified Date: **2026-12-03** *(checked against official developer docs and live unauthenticated GET responses for Greenhouse/Lever)*.
+
+### 6.1 Adzuna Jobs API v1 (`developer.adzuna.com`)
+- **Official Docs:** https://developer.adzuna.com/ | https://developer.adzuna.com/docs/search | https://developer.adzuna.com/overview
+- **Endpoint & Query Parameters:** `GET https://api.adzuna.com/v1/api/jobs/{country}/search/{page}` (`country="in"`, 1-indexed `page`)
+  - Auth query params: `app_id`, `app_key` (sent in query string -> **must be redacted** from logs, exceptions, `last_error`, `stats_json`, and `raw_json`).
+  - Search/filter params verified: `results_per_page` (up to `50`), `what`, `where`, `max_days_old` (integer recency window in days), `sort_by` (`relevance` | `date` | `salary`), `full_time` (`1`), `permanent` (`1`).
+- **Response Fields Verified:**
+  - `id`, `title`, `company.display_name`, `location.display_name`, `description` (often snippeted), `redirect_url` (outbound click URL), `category`, `contract_type`, `contract_time`.
+  - **`created`**: ISO-8601 UTC posting timestamp (used for `jobs.posted_at`).
+  - **`salary_min` / `salary_max`**: annual local currency amounts (`INR` on `in` endpoint when present).
+  - **`salary_is_predicted`**: flag (`"0"` / `"1"` or `0` / `1`) indicating whether Adzuna's prediction engine estimated pay (`1`) vs employer-stated (`0`).
+- **Quota & Terms Verified:** No single fixed static public rate limit is published globally; exact limits are account-specific inside the Adzuna Developer Portal dashboard. Free keys are permitted for evaluation, personal projects, and academic research (commercial use is limited to a 14-day evaluation trial without a paid license). Mandatory `"Jobs by Adzuna"` attribution linked to `https://www.adzuna.in`, outbound clicks via `redirect_url`, and cached API data must be purged upon termination (supported via `python -m app.cli purge-source`).
+
+### 6.2 Greenhouse Job Board API v1 (`developers.greenhouse.io/job-board.html`)
+- **Official Docs:** https://developers.greenhouse.io/job-board.html
+- **Verified Live (`groww` & `stripe`, 2026-12-03):** `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true` (unauthenticated).
+- **Verified Live JSON Excerpts (`content` omitted for brevity):**
+  ```json
+  {
+    "id": 4970739101,
+    "internal_job_id": 4520058101,
+    "requisition_id": "GRID-17832",
+    "title": "Assistant Manager - Internal Audit",
+    "company_name": "Groww",
+    "first_published": "2026-09-14T03:49:28-04:00",
+    "updated_at": "2026-09-14T03:52:53-04:00",
+    "application_deadline": null,
+    "absolute_url": "https://job-boards.eu.greenhouse.io/groww/jobs/4970739101",
+    "location": {"name": "Bengaluru-VTP, India"}
+  }
+  ```
+  ```json
+  {
+    "id": 8172510,
+    "internal_job_id": 3537063,
+    "requisition_id": "See Opening ID",
+    "title": "Abuse Investigator",
+    "company_name": "Stripe",
+    "first_published": "2026-09-09T10:50:29-04:00",
+    "updated_at": "2026-11-19T12:12:24-05:00",
+    "application_deadline": null,
+    "absolute_url": "https://stripe.com/jobs/search?gh_jid=8172510",
+    "location": {"name": "Seattle, San Francisco, New York City"}
+  }
+  ```
+- **Field Rules Verified:** Both **`first_published`** and **`application_deadline`** exist in the live Job Board API `jobs` array (`application_deadline` is `null` when no deadline is set on that requisition, or an ISO timestamp when configured). `updated_at` reflects the last recruiter edit and is **not** used as `posted_at`. Additional keys present: `content` (HTML string with HTML entities), `departments`, `offices`, `metadata`, `data_compliance`, `language`, `ai_disclaimer`.
+
+### 6.3 Lever Postings API v0 (`github.com/lever/postings-api`)
+- **Official Docs:** https://github.com/lever/postings-api
+- **Verified Live (`meesho`, 2026-12-03):** `GET https://api.lever.co/v0/postings/{site}?mode=json` (supports `skip`, `limit`, `location`, `team`, `department`, `commitment`; unauthenticated).
+- **Verified Live Response Keys:** `id` (UUID string), `text` (title), **`createdAt`** (epoch milliseconds int -> UTC `datetime` for `posted_at`), **`country`** (ISO 3166-1 alpha-2 or `null`), **`workplaceType`** (`"remote" | "hybrid" | "onsite" | "on-site" | "unspecified"` — live payload returned `"onsite"` alongside `"on-site"` in docs), `categories` (`commitment`, `department`, `location`, `team`, `allLocations`), **`salaryRange`** (optional `{currency, interval, min, max}`), `hostedUrl`, `applyUrl`, `description`, `descriptionPlain`, `descriptionBody`, `descriptionBodyPlain`, `lists`, `opening`, `additional`.
+
+### 6.4 Ingestion HTML Hygiene & Multi-Source Locking
+- **HTML Stripping:** Use Python stdlib `html.parser.HTMLParser` + `html.unescape` (handles Greenhouse double-escaped entities, drops `<script>`/`<style>`, preserves block/list newlines) — zero new third-party dependencies required.
+- **Advisory Lock Scope:** Because M5 commits per source (and uses savepoints per job), `pg_advisory_xact_lock` would prematurely release on the first source commit. Hold a session-level `pg_try_advisory_lock` on a dedicated `AUTOCOMMIT` `AsyncConnection` across the entire pipeline run and unlock in `finally`, runnable under `asyncio.run(..., loop_factory=selector_loop_factory)` (`ADR-017`).
