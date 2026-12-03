@@ -328,7 +328,11 @@ export interface paths {
          * @description Fetch the authenticated student's active or newest draft profile.
          */
         get: operations["get_current_profile_api_v1_profile_get"];
-        put?: never;
+        /**
+         * Update Profile
+         * @description Save edits to a draft profile (or fork a new draft when editing a confirmed profile).
+         */
+        put: operations["update_profile_api_v1_profile_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -376,6 +380,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/profile/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Profile Versions
+         * @description List all structured profile versions owned by the authenticated student.
+         */
+        get: operations["list_profile_versions_api_v1_profile_versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profile/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Profile
+         * @description Confirm and activate a profile version atomically while syncing active resume state.
+         */
+        post: operations["confirm_profile_api_v1_profile_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profile/{profile_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Discard Draft Profile
+         * @description Discard an unconfirmed draft profile; refuses to delete confirmed or active versions.
+         */
+        delete: operations["discard_draft_profile_api_v1_profile__profile_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/skills/taxonomy": {
         parameters: {
             query?: never;
@@ -389,6 +453,30 @@ export interface paths {
          */
         get: operations["list_skill_taxonomy_api_v1_skills_taxonomy_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Preferences
+         * @description Fetch user preferences or read-only hydrated defaults without writing to DB.
+         */
+        get: operations["get_preferences_api_v1_preferences_get"];
+        /**
+         * Update Preferences
+         * @description Validate, canonicalize city names, and upsert user preferences.
+         */
+        put: operations["update_preferences_api_v1_preferences_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -551,6 +639,116 @@ export interface components {
             message: string;
         };
         /**
+         * PreferencesPublic
+         * @description Hydrated candidate preferences returned by GET/PUT /api/v1/preferences.
+         */
+        PreferencesPublic: {
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Is Saved */
+            is_saved: boolean;
+            /** Opportunity Types */
+            opportunity_types: ("internship" | "job")[];
+            /** Desired Roles */
+            desired_roles: string[];
+            /** Locations */
+            locations: string[];
+            /** Remote Ok */
+            remote_ok: boolean;
+            /** Min Stipend Inr */
+            min_stipend_inr: number | null;
+            /** Min Salary Inr */
+            min_salary_inr: number | null;
+            /** Graduation Year */
+            graduation_year: number | null;
+            /** Notification Channels */
+            notification_channels: ("inapp" | "email")[];
+            /** Digest Time Local */
+            digest_time_local: string;
+            /** Deadline Reminder Days */
+            deadline_reminder_days: number[];
+            /** Quiet Hours Start */
+            quiet_hours_start: string | null;
+            /** Quiet Hours End */
+            quiet_hours_end: string | null;
+            /** Updated At */
+            updated_at: string | null;
+        };
+        /**
+         * PreferencesUpdate
+         * @description Validated user preference payload accepted by PUT /api/v1/preferences.
+         */
+        PreferencesUpdate: {
+            /** Opportunity Types */
+            opportunity_types: ("internship" | "job")[];
+            /** Desired Roles */
+            desired_roles?: string[];
+            /** Locations */
+            locations?: string[];
+            /**
+             * Remote Ok
+             * @default true
+             */
+            remote_ok: boolean;
+            /** Min Stipend Inr */
+            min_stipend_inr?: number | null;
+            /** Min Salary Inr */
+            min_salary_inr?: number | null;
+            /** Graduation Year */
+            graduation_year?: number | null;
+            /** Notification Channels */
+            notification_channels?: ("inapp" | "email")[];
+            /**
+             * Digest Time Local
+             * @default 08:00
+             */
+            digest_time_local: string;
+            /** Deadline Reminder Days */
+            deadline_reminder_days?: number[];
+            /** Quiet Hours Start */
+            quiet_hours_start?: string | null;
+            /** Quiet Hours End */
+            quiet_hours_end?: string | null;
+        };
+        /**
+         * ProfileConfirmRequest
+         * @description Confirmation request activating a target profile and optionally accepting specific skills.
+         */
+        ProfileConfirmRequest: {
+            /** Profile Id */
+            profile_id?: string | null;
+            /** Accepted Skill Ids */
+            accepted_skill_ids?: string[] | null;
+        };
+        /**
+         * ProfileDiscardResponse
+         * @description Response confirming hard deletion of an unconfirmed draft profile.
+         */
+        ProfileDiscardResponse: {
+            /**
+             * Deleted
+             * @default true
+             */
+            deleted: boolean;
+            /**
+             * Profile Id
+             * Format: uuid
+             */
+            profile_id: string;
+        };
+        /**
+         * ProfileMutationPublic
+         * @description Profile mutation response pairing updated ProfilePublic with non-fatal sanitizer warnings.
+         */
+        ProfileMutationPublic: {
+            profile: components["schemas"]["ProfilePublic"];
+            /** Warnings */
+            warnings?: string[];
+        };
+        /**
          * ProfilePublic
          * @description Structured candidate profile read response.
          */
@@ -619,6 +817,15 @@ export interface components {
             category: "language" | "framework" | "database" | "tool" | "cloud" | "concept" | "soft_skill" | "other";
             /** Evidence */
             evidence: string;
+            /** Evidence Start */
+            evidence_start?: number | null;
+            /** Evidence End */
+            evidence_end?: number | null;
+            /**
+             * Evidence Found
+             * @default false
+             */
+            evidence_found: boolean;
             /**
              * Source
              * @enum {string}
@@ -628,6 +835,116 @@ export interface components {
             confidence: number;
             /** User Confirmed */
             user_confirmed: boolean;
+        };
+        /**
+         * ProfileSkillUpdateInput
+         * @description User-editable skill payload submitted on PUT /api/v1/profile.
+         */
+        ProfileSkillUpdateInput: {
+            /** Id */
+            id?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Category
+             * @default other
+             * @enum {string}
+             */
+            category: "language" | "framework" | "database" | "tool" | "cloud" | "concept" | "soft_skill" | "other";
+            /** Evidence */
+            evidence?: string | null;
+            /**
+             * Source
+             * @default explicit
+             * @enum {string}
+             */
+            source: "explicit" | "inferred";
+            /**
+             * Confidence
+             * @default 1
+             */
+            confidence: number;
+            /**
+             * User Confirmed
+             * @default true
+             */
+            user_confirmed: boolean;
+        };
+        /**
+         * ProfileUpdateRequest
+         * @description Editable structured profile payload submitted during student review.
+         */
+        ProfileUpdateRequest: {
+            /** Profile Id */
+            profile_id?: string | null;
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
+            contact: components["schemas"]["ContactInfo"];
+            /** Summary */
+            summary?: string | null;
+            /** Education */
+            education?: components["schemas"]["Education"][];
+            /** Experience */
+            experience?: components["schemas"]["Experience"][];
+            /** Projects */
+            projects?: components["schemas"]["Project"][];
+            /** Skills */
+            skills?: components["schemas"]["ProfileSkillUpdateInput"][];
+            /** Certifications */
+            certifications?: string[];
+            /** Achievements */
+            achievements?: string[];
+            /** Languages Spoken */
+            languages_spoken?: string[];
+            /** Inferred Seniority */
+            inferred_seniority?: ("student" | "fresher" | "junior" | "mid" | "senior") | null;
+            /** Target Roles Suggested */
+            target_roles_suggested?: string[];
+        };
+        /**
+         * ProfileVersionItem
+         * @description Version history summary returned by GET /api/v1/profile/versions.
+         */
+        ProfileVersionItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Resume Id
+             * Format: uuid
+             */
+            resume_id: string;
+            /** Resume Filename */
+            resume_filename: string;
+            /** Resume Version Number */
+            resume_version_number: number;
+            /** Version Number */
+            version_number: number;
+            /** Confirmed By User */
+            confirmed_by_user: boolean;
+            /** Confirmed At */
+            confirmed_at: string | null;
+            /** Is Active */
+            is_active: boolean;
+            /** Skill Count */
+            skill_count: number;
+            /** Has Embedding */
+            has_embedding: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * ProfileWorkspaceStatePublic
@@ -1444,6 +1761,39 @@ export interface operations {
             };
         };
     };
+    update_profile_api_v1_profile_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileMutationPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_latest_draft_profile_api_v1_profile_draft_get: {
         parameters: {
             query?: never;
@@ -1484,6 +1834,90 @@ export interface operations {
             };
         };
     };
+    list_profile_versions_api_v1_profile_versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileVersionItem"][];
+                };
+            };
+        };
+    };
+    confirm_profile_api_v1_profile_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ProfileConfirmRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileMutationPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_draft_profile_api_v1_profile__profile_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileDiscardResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_skill_taxonomy_api_v1_skills_taxonomy_get: {
         parameters: {
             query?: never;
@@ -1500,6 +1934,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillTaxonomyItem"][];
+                };
+            };
+        };
+    };
+    get_preferences_api_v1_preferences_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreferencesPublic"];
+                };
+            };
+        };
+    };
+    update_preferences_api_v1_preferences_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreferencesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreferencesPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

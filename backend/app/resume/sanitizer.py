@@ -8,7 +8,7 @@ from typing import Any
 from app.resume.date_validator import validate_profile_dates
 from app.resume.extract_text import is_contact_link, normalize_http_url
 from app.resume.pii_mask import mask_sensitive_ids
-from app.resume.url_verifier import verify_profile_urls
+from app.resume.url_verifier import verify_profile_urls_detailed
 from app.schemas.profile import Education, Experience, ExtractedSkill, Project, ResumeProfile
 
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
@@ -33,7 +33,9 @@ _FORBIDDEN_CLAUSE_RES: tuple[re.Pattern[str], ...] = (
         r"(?i)\b(?:gender|sex)\s*[:=-]\s*(?:male|female|non-binary|nonbinary|other|prefer\s+not)\b"
     ),
     re.compile(r"(?i)\b(?:religion)\s*[:=-]?\s*[A-Za-z]+(?:\s+[A-Za-z]+)?"),
-    re.compile(r"(?i)\b(?:caste|sub-?caste|category)\s*[:=-]\s*(?:sc|st|obc|ews|general|[A-Za-z]+)\b"),
+    re.compile(
+        r"(?i)\b(?:caste|sub-?caste|category)\s*[:=-]\s*(?:sc|st|obc|ews|general|[A-Za-z]+)\b"
+    ),
     re.compile(
         r"(?i)\b(?:marital\s*status)\s*[:=-]?\s*(?:single|married|unmarried|divorced|widowed)\b"
     ),
@@ -50,14 +52,26 @@ _FORBIDDEN_CLAUSE_RES: tuple[re.Pattern[str], ...] = (
 )
 
 
+_DATE_WARNING_MESSAGES: dict[str, str] = {
+    "future_start_date": "Removed an implausible future start date in Experience.",
+    "invalid_start_format": "Removed an invalid Experience start date (use YYYY-MM).",
+    "invalid_end_format": "Removed an invalid Experience end date (use YYYY-MM or 'present').",
+    "end_before_start": "Removed an Experience end date earlier than its start date.",
+    "future_education_start_year": "Removed an implausible future Education start year.",
+    "education_end_before_start": "Removed an Education end year earlier than its start year.",
+    "implausible_education_span": "Adjusted an implausible Education year range.",
+}
+
+
 @dataclass(frozen=True)
 class SanitizationReport:
-    """Non-PII counts of deterministic cleanups executed post-LLM."""
+    """Non-PII counts and user-facing messages of deterministic cleanups executed post-edit."""
 
     dropped_unverified_urls: int = 0
     date_audit_reasons: tuple[str, ...] = ()
     cleared_invalid_email: bool = False
     cleared_invalid_phone: bool = False
+    warnings: tuple[str, ...] = ()
 
 
 def scrub_narrative_text(text: str, *, strip_contact_urls: bool = True) -> str:
@@ -68,6 +82,7 @@ def scrub_narrative_text(text: str, *, strip_contact_urls: bool = True) -> str:
     for pattern in _FORBIDDEN_CLAUSE_RES:
         cleaned = pattern.sub("[REDACTED]", cleaned)
     if strip_contact_urls:
+
         def _scrub_url(match: re.Match[str]) -> str:
             raw = match.group(0).rstrip(".,;:")
             norm = normalize_http_url(raw)
@@ -93,21 +108,51 @@ def sanitize_resume_profile(
     extracted_links: Sequence[dict[str, Any]] | None,
     extracted_text: str,
     max_link_chars: int = 300,
+    allow_manual_https: bool = False,
 ) -> tuple[ResumeProfile, SanitizationReport]:
     """Validate dates/URLs/contact formats and scrub forbidden PII across every profile field."""
     dated_profile, date_reasons = validate_profile_dates(profile)
-    url_profile, dropped_urls = verify_profile_urls(
+    url_profile, dropped_urls, url_warnings = verify_profile_urls_detailed(
         dated_profile,
         extracted_links=extracted_links,
         extracted_text=extracted_text,
         max_link_chars=max_link_chars,
+        allow_manual_https=allow_manual_https,
     )
+
+    warnings: list[str] = list(url_warnings)
+    seen_warnings: set[str] = set(warnings)
+    redacted_sections: list[str] = []
+
+    def _add_warning(msg: str) -> None:
+        if msg not in seen_warnings:
+            seen_warnings.add(msg)
+            warnings.append(msg)
+
+    def _scrub_field(value: str, section: str) -> str:
+        scrubbed = scrub_narrative_text(value)
+        if (
+            scrubbed != re.sub(r"[ \t]+", " ", value).strip()
+            and ("[REDACTED" in scrubbed or "XXXX" in scrubbed)
+            and section not in redacted_sections
+        ):
+            redacted_sections.append(section)
+        return scrubbed
+
+    def _scrub_opt(value: str | None, section: str) -> str | None:
+        if value is None:
+            return None
+        return _scrub_field(value, section) or None
+
+    for reason in date_reasons:
+        _add_warning(_DATE_WARNING_MESSAGES.get(reason, "Adjusted an invalid date or year range."))
 
     email = url_profile.contact.email.strip() if url_profile.contact.email else None
     cleared_email = False
     if email and not _EMAIL_RE.match(email):
         email = None
         cleared_email = True
+        _add_warning("Removed invalid email address format.")
 
     phone = url_profile.contact.phone.strip() if url_profile.contact.phone else None
     cleared_phone = False
@@ -127,23 +172,24 @@ def sanitize_resume_profile(
         ):
             phone = None
             cleared_phone = True
+            _add_warning("Removed invalid phone number or ID-like number from Contact.")
 
     clean_contact = url_profile.contact.model_copy(
         update={
-            "full_name": _scrub_optional_str(url_profile.contact.full_name),
+            "full_name": _scrub_opt(url_profile.contact.full_name, "Contact"),
             "email": email,
             "phone": phone,
-            "location": _scrub_optional_str(url_profile.contact.location),
+            "location": _scrub_opt(url_profile.contact.location, "Contact"),
         }
     )
 
     clean_edu: list[Education] = [
         edu.model_copy(
             update={
-                "institution": scrub_narrative_text(edu.institution),
-                "degree": _scrub_optional_str(edu.degree),
-                "field_of_study": _scrub_optional_str(edu.field_of_study),
-                "grade": _scrub_optional_str(edu.grade),
+                "institution": _scrub_field(edu.institution, "Education"),
+                "degree": _scrub_opt(edu.degree, "Education"),
+                "field_of_study": _scrub_opt(edu.field_of_study, "Education"),
+                "grade": _scrub_opt(edu.grade, "Education"),
             }
         )
         for edu in url_profile.education
@@ -152,12 +198,14 @@ def sanitize_resume_profile(
     clean_exp: list[Experience] = [
         exp.model_copy(
             update={
-                "company": scrub_narrative_text(exp.company),
-                "role": scrub_narrative_text(exp.role),
+                "company": _scrub_field(exp.company, "Experience"),
+                "role": _scrub_field(exp.role, "Experience"),
                 "summary": [
-                    scrub_narrative_text(bullet) for bullet in exp.summary if bullet.strip()
+                    _scrub_field(bullet, "Experience") for bullet in exp.summary if bullet.strip()
                 ],
-                "skills_used": [scrub_narrative_text(s) for s in exp.skills_used if s.strip()],
+                "skills_used": [
+                    _scrub_field(s, "Experience") for s in exp.skills_used if s.strip()
+                ],
             }
         )
         for exp in url_profile.experience
@@ -166,9 +214,9 @@ def sanitize_resume_profile(
     clean_projects: list[Project] = [
         proj.model_copy(
             update={
-                "name": scrub_narrative_text(proj.name),
-                "description": scrub_narrative_text(proj.description),
-                "tech": [scrub_narrative_text(t) for t in proj.tech if t.strip()],
+                "name": _scrub_field(proj.name, "Projects"),
+                "description": _scrub_field(proj.description, "Projects"),
+                "tech": [_scrub_field(t, "Projects") for t in proj.tech if t.strip()],
             }
         )
         for proj in url_profile.projects
@@ -177,8 +225,8 @@ def sanitize_resume_profile(
     clean_skills: list[ExtractedSkill] = [
         sk.model_copy(
             update={
-                "name": scrub_narrative_text(sk.name),
-                "evidence": scrub_narrative_text(sk.evidence)[:200],
+                "name": _scrub_field(sk.name, "Skills"),
+                "evidence": _scrub_field(sk.evidence, "Skills")[:200],
             }
         )
         for sk in url_profile.skills
@@ -187,31 +235,40 @@ def sanitize_resume_profile(
     sanitized = url_profile.model_copy(
         update={
             "contact": clean_contact,
-            "summary": _scrub_optional_str(url_profile.summary),
+            "summary": _scrub_opt(url_profile.summary, "Summary"),
             "education": clean_edu,
             "experience": clean_exp,
             "projects": clean_projects,
             "skills": clean_skills,
             "certifications": [
-                scrub_narrative_text(c) for c in url_profile.certifications if c.strip()
+                _scrub_field(c, "Certifications") for c in url_profile.certifications if c.strip()
             ],
             "achievements": [
-                scrub_narrative_text(a) for a in url_profile.achievements if a.strip()
+                _scrub_field(a, "Achievements") for a in url_profile.achievements if a.strip()
             ],
             "languages_spoken": [
-                scrub_narrative_text(lang) for lang in url_profile.languages_spoken if lang.strip()
+                _scrub_field(lang, "Languages")
+                for lang in url_profile.languages_spoken
+                if lang.strip()
             ],
             "target_roles_suggested": [
-                scrub_narrative_text(role)
+                _scrub_field(role, "Target roles")
                 for role in url_profile.target_roles_suggested
                 if role.strip()
             ],
         }
     )
+
+    for section in redacted_sections:
+        _add_warning(
+            f"Redacted disallowed personal attribute, ID, or contact detail from {section}."
+        )
+
     report = SanitizationReport(
         dropped_unverified_urls=dropped_urls,
         date_audit_reasons=tuple(date_reasons),
         cleared_invalid_email=cleared_email,
         cleared_invalid_phone=cleared_phone,
+        warnings=tuple(warnings),
     )
     return sanitized, report

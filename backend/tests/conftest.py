@@ -103,9 +103,7 @@ async def pg_client(db_session: AsyncSession, tmp_path: Path) -> AsyncIterator[A
     test_storage = LocalDiskStorage(tmp_path / "storage")
     bind = db_session.bind
     assert isinstance(bind, AsyncEngine)
-    test_session_factory = async_sessionmaker(
-        bind=bind, expire_on_commit=False, autoflush=False
-    )
+    test_session_factory = async_sessionmaker(bind=bind, expire_on_commit=False, autoflush=False)
     set_budget_session_factory_override(test_session_factory)
 
     async def _override_db() -> AsyncIterator[AsyncSession]:

@@ -72,13 +72,19 @@ function StatusBadge({ status, isActive }: { status: ResumePublic["status"]; isA
 export function OnboardingWorkspace({
   initialResumes,
   initialSelectedDetail,
+  onSelectedChange,
 }: {
   initialResumes: ResumePublic[];
   initialSelectedDetail: ResumeDetail | null;
+  onSelectedChange?: (detail: ResumeDetail | null) => void;
 }) {
   const router = useRouter();
   const [resumes, setResumes] = useState<ResumePublic[]>(initialResumes);
   const [selected, setSelected] = useState<ResumeDetail | null>(initialSelectedDetail);
+
+  useEffect(() => {
+    onSelectedChange?.(selected);
+  }, [selected, onSelectedChange]);
   const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);

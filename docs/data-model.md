@@ -125,12 +125,34 @@
 - `raw_name` `VARCHAR(128) NOT NULL`
 - `normalized_name` `VARCHAR(128) NULL`
 - `category` `VARCHAR(32) NOT NULL`
-- `evidence` `VARCHAR(200) NOT NULL` *(exact <=200-char verified resume snippet)*
+- `evidence` `VARCHAR(200) NOT NULL` *(exact <=200-char verified resume snippet, or `"Added by candidate during profile review"` for student-added skills)*
 - `source` `VARCHAR(16) NOT NULL CHECK (source IN ('explicit', 'inferred'))`
 - `confidence` `DOUBLE PRECISION NOT NULL CHECK (confidence >= 0.0 AND confidence <= 1.0)`
-- `user_confirmed` `BOOLEAN NOT NULL DEFAULT FALSE`
+- `user_confirmed` `BOOLEAN NOT NULL DEFAULT FALSE` *(denotes that the student individually accepted, edited, or added this specific skill during M4 review; `POST /profile/confirm` never blanket-sets it across unreviewed skills)*
 - `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
 - Indexes: `ix_profile_skills_profile (profile_id)`, `ix_profile_skills_skill (skill_id)`
+
+---
+
+## Milestone M4 Preferences Table (`0007_preferences_table`)
+
+### `preferences`
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `user_id` `UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE`
+- `opportunity_types` `TEXT[] NOT NULL DEFAULT '{internship,job}'::text[]` (`CHECK (cardinality(opportunity_types) >= 1 AND opportunity_types <@ ARRAY['internship', 'job']::text[])`)
+- `desired_roles` `TEXT[] NOT NULL DEFAULT '{}'::text[]`
+- `locations` `TEXT[] NOT NULL DEFAULT '{}'::text[]` *(canonicalized city names via `normalize_city_list`, e.g. `Bangalore -> Bengaluru`)*
+- `remote_ok` `BOOLEAN NOT NULL DEFAULT TRUE`
+- `min_stipend_inr` `INTEGER NULL CHECK (min_stipend_inr IS NULL OR min_stipend_inr >= 0)`
+- `min_salary_inr` `INTEGER NULL CHECK (min_salary_inr IS NULL OR min_salary_inr >= 0)`
+- `graduation_year` `INTEGER NULL CHECK (graduation_year IS NULL OR (graduation_year >= 2000 AND graduation_year <= 2045))`
+- `notification_channels` `TEXT[] NOT NULL DEFAULT '{inapp,email}'::text[]` (`CHECK (notification_channels <@ ARRAY['inapp', 'email']::text[])`)
+- `digest_time_local` `TIME NOT NULL DEFAULT '08:00:00'::time`
+- `deadline_reminder_days` `INTEGER[] NOT NULL DEFAULT '{3,1}'::integer[]` (`CHECK (deadline_reminder_days <@ ARRAY[1, 2, 3, 5, 7]::integer[])`)
+- `quiet_hours_start` `TIME NULL`
+- `quiet_hours_end` `TIME NULL` (`CHECK ((quiet_hours_start IS NULL) = (quiet_hours_end IS NULL))`)
+- `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- `updated_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
 
 ### `llm_calls`
 - `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`

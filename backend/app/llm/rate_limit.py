@@ -43,9 +43,7 @@ def estimate_tokens(text: str, *, chars_per_token: float = 3.5) -> int:
 
 def estimate_cost_usd(model: str, input_tokens: int, output_tokens: int) -> Decimal:
     """Compute estimated USD cost from token counts using configured model rates."""
-    in_rate, out_rate = _MODEL_PRICING_PER_1M.get(
-        model, (Decimal("0.15"), Decimal("0.60"))
-    )
+    in_rate, out_rate = _MODEL_PRICING_PER_1M.get(model, (Decimal("0.15"), Decimal("0.60")))
     million = Decimal("1000000")
     cost = (Decimal(max(0, input_tokens)) * in_rate / million) + (
         Decimal(max(0, output_tokens)) * out_rate / million

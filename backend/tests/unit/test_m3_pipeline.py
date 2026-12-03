@@ -473,9 +473,7 @@ async def test_rate_limiter_scoped_runs_atomic_reservations_and_reconciliation()
         lease_extra = await limiter.acquire(
             estimated_tokens=500, estimated_cost_usd=Decimal("0.002")
         )
-        await limiter.commit_lease(
-            lease_extra, actual_tokens=300, actual_cost_usd=Decimal("0.002")
-        )
+        await limiter.commit_lease(lease_extra, actual_tokens=300, actual_cost_usd=Decimal("0.002"))
     # Total spent = 0.001 + 3*0.002 = 0.007; remaining daily budget = 0.003
     reserved_now, spent_now = await store.inspect_day("groq")
     assert reserved_now == Decimal("0")
@@ -488,9 +486,7 @@ async def test_rate_limiter_scoped_runs_atomic_reservations_and_reconciliation()
                 estimated_tokens=500, estimated_cost_usd=Decimal("0.002")
             )
             await asyncio.sleep(0.01)
-            await limiter.commit_lease(
-                lease_c, actual_tokens=500, actual_cost_usd=Decimal("0.002")
-            )
+            await limiter.commit_lease(lease_c, actual_tokens=500, actual_cost_usd=Decimal("0.002"))
             return True
         except LLMBudgetExceededError:
             return False
@@ -738,12 +734,7 @@ def test_sanitizer_and_embedder_scrub_education_evidence_and_identity_everywhere
     )
     sanitized, _ = sanitize_resume_profile(
         profile.model_copy(
-            update={
-                "summary": (
-                    profile.summary or ""
-                )
-                + " Handled 250000 daily requests cleanly."
-            }
+            update={"summary": (profile.summary or "") + " Handled 250000 daily requests cleanly."}
         ),
         extracted_links=[
             {
@@ -845,6 +836,4 @@ async def test_groq_retry_releases_failed_attempts_and_budget_fails_closed_on_db
         budget_store=pg_store,
     )
     with pytest.raises(LLMBudgetExceededError, match="unavailable"):
-        await fail_closed_limiter.acquire(
-            estimated_tokens=100, estimated_cost_usd=Decimal("0.001")
-        )
+        await fail_closed_limiter.acquire(estimated_tokens=100, estimated_cost_usd=Decimal("0.001"))

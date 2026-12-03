@@ -10,6 +10,7 @@ from app.resume.sanitizer import scrub_narrative_text
 from app.schemas.profile import ExtractedSkill
 
 MAX_EVIDENCE_CHARS = 200
+MANUAL_SKILL_EVIDENCE_DEFAULT = "Added by candidate during profile review"
 
 _DISQUALIFYING_CLAIM_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
@@ -103,9 +104,7 @@ def verify_skill_evidence(
             matched_clause = _locate_clause_window(norm_source, pos, len(norm_ev))
         elif norm_ev_dehyphen in dehyphenated_source:
             dpos = dehyphenated_source.find(norm_ev_dehyphen)
-            matched_clause = _locate_clause_window(
-                dehyphenated_source, dpos, len(norm_ev_dehyphen)
-            )
+            matched_clause = _locate_clause_window(dehyphenated_source, dpos, len(norm_ev_dehyphen))
         else:
             # Strict formatting-only recovery for broken PDF line wraps/spacing.
             best_line = ""
@@ -143,3 +142,67 @@ def verify_skill_evidence(
         verified.append(skill.model_copy(update={"evidence": scrubbed_ev}))
 
     return verified, drops
+
+
+def find_evidence_span(extracted_text: str | None, evidence: str) -> tuple[int, int] | None:
+    """Return exact (start, end) char offsets of evidence inside extracted_text, or None."""
+    if not extracted_text:
+        return None
+    stripped = evidence.strip()
+    if not stripped or stripped == MANUAL_SKILL_EVIDENCE_DEFAULT:
+        return None
+
+    exact_idx = extracted_text.find(stripped)
+    if exact_idx != -1:
+        return exact_idx, exact_idx + len(stripped)
+
+    ci_idx = extracted_text.lower().find(stripped.lower())
+    if ci_idx != -1:
+        return ci_idx, ci_idx + len(stripped)
+
+    tokens = stripped.split()
+    if tokens:
+        ws_pattern = re.compile(r"\s+".join(re.escape(tok) for tok in tokens), re.IGNORECASE)
+        match = ws_pattern.search(extracted_text)
+        if match is not None:
+            return match.start(), match.end()
+
+    # Map dehyphenated/collapsed lowercase text back to original character indices.
+    clean_chars: list[str] = []
+    orig_indices: list[int] = []
+    n = len(extracted_text)
+    i = 0
+    while i < n:
+        ch = extracted_text[i]
+        if (
+            ch == "-"
+            and i > 0
+            and extracted_text[i - 1].isalpha()
+            and i + 1 < n
+            and extracted_text[i + 1].isspace()
+        ):
+            j = i + 1
+            while j < n and extracted_text[j].isspace():
+                j += 1
+            if j < n and extracted_text[j].isalpha():
+                i = j
+                continue
+        if ch.isspace():
+            if clean_chars and clean_chars[-1] != " ":
+                clean_chars.append(" ")
+                orig_indices.append(i)
+            i += 1
+            continue
+        clean_chars.append(ch.lower())
+        orig_indices.append(i)
+        i += 1
+
+    clean_source = "".join(clean_chars)
+    clean_needle = _normalize_for_match(_dehyphenate_wraps(stripped))
+    if clean_needle:
+        pos = clean_source.find(clean_needle)
+        if pos != -1:
+            end_pos = pos + len(clean_needle) - 1
+            return orig_indices[pos], orig_indices[end_pos] + 1
+
+    return None

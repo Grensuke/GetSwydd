@@ -139,9 +139,7 @@ class ResumeRepository:
     async def promote_latest_parsed_if_none_active(self, user_id: UUID) -> None:
         """After deleting an active resume, activate the newest parsed/confirmed version."""
         await self.acquire_user_active_lock(user_id)
-        active_stmt = select(Resume.id).where(
-            Resume.user_id == user_id, Resume.is_active.is_(True)
-        )
+        active_stmt = select(Resume.id).where(Resume.user_id == user_id, Resume.is_active.is_(True))
         if (await self.session.execute(active_stmt)).scalar_one_or_none() is not None:
             return
         candidate_stmt = (

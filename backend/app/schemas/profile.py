@@ -193,9 +193,55 @@ class ProfileSkillPublic(BaseModel):
     normalized_name: str | None
     category: SkillCategory
     evidence: str
+    evidence_start: int | None = None
+    evidence_end: int | None = None
+    evidence_found: bool = False
     source: SkillSource
     confidence: float
     user_confirmed: bool
+
+
+class ProfileSkillUpdateInput(BaseModel):
+    """User-editable skill payload submitted on PUT /api/v1/profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID | None = None
+    name: str = Field(min_length=1, max_length=128)
+    category: SkillCategory = "other"
+    evidence: str | None = Field(default=None, max_length=200)
+    source: SkillSource = "explicit"
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0)
+    user_confirmed: bool = True
+
+
+class ProfileUpdateRequest(BaseModel):
+    """Editable structured profile payload submitted during student review."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: UUID | None = None
+    expected_updated_at: datetime
+    contact: ContactInfo
+    summary: str | None = None
+    education: list[Education] = Field(default_factory=list)
+    experience: list[Experience] = Field(default_factory=list)
+    projects: list[Project] = Field(default_factory=list)
+    skills: list[ProfileSkillUpdateInput] = Field(default_factory=list)
+    certifications: list[str] = Field(default_factory=list)
+    achievements: list[str] = Field(default_factory=list)
+    languages_spoken: list[str] = Field(default_factory=list)
+    inferred_seniority: InferredSeniority | None = None
+    target_roles_suggested: list[str] = Field(default_factory=list)
+
+
+class ProfileConfirmRequest(BaseModel):
+    """Confirmation request activating a target profile and optionally accepting specific skills."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: UUID | None = None
+    accepted_skill_ids: list[UUID] | None = None
 
 
 class ProfilePublic(BaseModel):
@@ -214,6 +260,37 @@ class ProfilePublic(BaseModel):
     has_embedding: bool = False
     profile: ResumeProfile
     skills: list[ProfileSkillPublic] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProfileMutationPublic(BaseModel):
+    """Profile mutation response pairing updated ProfilePublic with non-fatal sanitizer warnings."""
+
+    profile: ProfilePublic
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ProfileDiscardResponse(BaseModel):
+    """Response confirming hard deletion of an unconfirmed draft profile."""
+
+    deleted: bool = True
+    profile_id: UUID
+
+
+class ProfileVersionItem(BaseModel):
+    """Version history summary returned by GET /api/v1/profile/versions."""
+
+    id: UUID
+    resume_id: UUID
+    resume_filename: str
+    resume_version_number: int
+    version_number: int
+    confirmed_by_user: bool
+    confirmed_at: datetime | None
+    is_active: bool
+    skill_count: int
+    has_embedding: bool
     created_at: datetime
     updated_at: datetime
 

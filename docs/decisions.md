@@ -167,4 +167,24 @@
 - **Why:** Prevents process-lifetime lockout in long-running API servers, prevents concurrent requests or multiple workers from overspending daily LLM budgets, recovers cleanly from mid-call crashes, and ensures newer drafts remain cleanly accessible for M4 without destabilizing M5 matching.
 - **Alternatives rejected:** Process-global `_run_calls` integers, in-memory-only daily spend trackers, or mutating `GET /api/v1/profile` to hide the confirmed active profile when a newer unconfirmed draft exists.
 
+### ADR-021: Profile Review Edit Lifecycle, Draft Discard, Atomic Confirmation & Resume Active Sync
+- **Date:** 2026-12-03
+- **Decision:**
+  1. `PUT /api/v1/profile` edits unconfirmed drafts in place (avoiding version bloat across incremental saves) and forks a new unconfirmed draft version (`generation_key="manual-edit:<source_id>:<uuid4>"`) when editing an already confirmed profile, keeping the active profile intact until confirmed. Concurrency conflicts return `409 PROFILE_STALE_DRAFT`.
+  2. `DELETE /api/v1/profile/{id}` hard-deletes any non-active profile version (`is_active = FALSE`, including unconfirmed drafts and archived confirmed versions) along with its `profile_skills`, strictly protects the active profile (`409 PROFILE_CANNOT_DELETE_ACTIVE`, never auto-activating another version), and preserves the original `Resume` (row, file, and extracted text/links) while resetting an orphaned `needs_review` or `confirmed` resume back to `parsed` if no other profile references it.
+  3. On manual review edits (`PUT /api/v1/profile`), student-added `https://` links are permitted even when not present in original resume links, resume-grounded `http://` links remain valid in their verified category, unsafe schemes (`javascript:`, `data:`, non-HTTPS manual links) are stripped, and a `warnings: list[str]` array explains everything scrubbed or adjusted. Interactive skill normalization runs strictly deterministically via `SkillNormalizer.normalize_deterministic()` (zero LLM calls).
+  4. **Confirmation & `profile_skills.user_confirmed` semantics:** `profiles.confirmed_by_user` certifies the student reviewed and activated the overall profile for matching, whereas `profile_skills.user_confirmed` denotes individual student acceptance/addition/edit of that specific skill. `POST /api/v1/profile/confirm` NEVER blanket-sets `user_confirmed=True` across unreviewed extracted skills; it preserves per-skill flags and marks only IDs passed in `accepted_skill_ids` (or manually added/edited rows from `PUT`).
+  5. **Active Profile <-> Active Resume Sync:** `POST /api/v1/profile/confirm` atomically synchronizes `resumes.is_active = TRUE` (and transitions `parsed`/`needs_review` to `confirmed`) onto `target_profile.resume_id` under per-user advisory locks, so reactivating an earlier profile version switches both active profile and active resume consistently.
+- **Why:** Protects active matching state, prevents unreviewed inferred skills from masquerading as student-verified skills, guarantees resume/profile consistency across rollbacks, and gives students transparent sanitizer feedback.
+- **Alternatives rejected:** Blanket-setting `user_confirmed=True` on confirm, mutating confirmed profiles in place without confirmation, or invoking LLMs synchronously inside interactive `PUT /profile` requests.
+
+### ADR-022: Server-Verified Evidence Offsets & Preferences Pure-Read + City Aliases
+- **Date:** 2026-12-03
+- **Decision:**
+  1. Profile read and mutation APIs compute verified character spans (`evidence_start`, `evidence_end`, `evidence_found`) server-side against the linked `Resume.extracted_text` via `find_evidence_span()`. When unmatched (e.g., `"Added by candidate during profile review"`), `evidence_found=False` and UI renders a `"Snippet not found in extracted resume text"` fallback.
+  2. `GET /api/v1/preferences` is a pure read returning hydrated defaults (`is_saved=False`) without inserting a DB row; `PUT /api/v1/preferences` normalizes city aliases (e.g. `Bangalore -> Bengaluru`, `Bombay -> Mumbai`, `Gurgaon -> Gurugram`, `New Delhi/NCR -> Delhi NCR`) via `app.core.locations.normalize_city_list` and performs an atomic `ON CONFLICT DO UPDATE` upsert.
+  3. Keep `profiles.resume_id ON DELETE RESTRICT` (verified at SQL level that `DELETE FROM users` cascades `resumes` and `profiles` cleanly in PostgreSQL while blocking direct resume deletion that would orphan confirmed profiles).
+- **Why:** Prevents brittle frontend text search drift, avoids spurious DB writes on page view, normalizes job-location filters prior to M5/M7 matching, and preserves confirmed profile referential integrity.
+- **Alternatives rejected:** Client-side regex evidence matching, insert-on-GET preferences rows, or unnormalized free-text city filters.
+
 

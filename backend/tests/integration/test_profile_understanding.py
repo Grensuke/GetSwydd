@@ -441,9 +441,7 @@ async def test_cross_worker_postgres_budgets_crash_recovery_and_concurrent_uploa
         daily_budget_usd=Decimal("0.010"),
         budget_store=PostgresDailyBudgetStore(lambda: session_factory),
     )
-    lease_after = await worker_c.acquire(
-        estimated_tokens=500, estimated_cost_usd=Decimal("0.003")
-    )
+    lease_after = await worker_c.acquire(estimated_tokens=500, estimated_cost_usd=Decimal("0.003"))
     await worker_c.release_lease(lease_after)
     rem_res, rem_spent = await worker_c.budget_store.inspect_day("groq")
     assert rem_res == Decimal("0")
@@ -567,9 +565,7 @@ async def test_alembic_0005_0006_migrations_and_confirmed_activation_swap(
         ).scalar_one_or_none()
         idx_exists = (
             await conn.execute(
-                text(
-                    "SELECT 1 FROM pg_indexes WHERE indexname = 'uq_profiles_one_active_per_user'"
-                )
+                text("SELECT 1 FROM pg_indexes WHERE indexname = 'uq_profiles_one_active_per_user'")
             )
         ).scalar_one_or_none()
         assert check_exists == 1

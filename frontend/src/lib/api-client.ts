@@ -6,6 +6,21 @@ export type UserPublic = components["schemas"]["UserPublic"];
 export type AuthSessionResponse = components["schemas"]["AuthSessionResponse"];
 export type ResumePublic = components["schemas"]["ResumePublic"];
 export type ResumeDetail = components["schemas"]["ResumeDetail"];
+export type ProfilePublic = components["schemas"]["ProfilePublic"];
+export type ProfileWorkspaceStatePublic = components["schemas"]["ProfileWorkspaceStatePublic"];
+export type ProfileMutationPublic = components["schemas"]["ProfileMutationPublic"];
+export type ProfileUpdateRequest = components["schemas"]["ProfileUpdateRequest"];
+export type ProfileConfirmRequest = components["schemas"]["ProfileConfirmRequest"];
+export type ProfileVersionItem = components["schemas"]["ProfileVersionItem"];
+export type ProfileSkillPublic = components["schemas"]["ProfileSkillPublic"];
+export type ProfileSkillUpdateInput = components["schemas"]["ProfileSkillUpdateInput"];
+export type SkillTaxonomyItem = components["schemas"]["SkillTaxonomyItem"];
+export type ResumeProfile = components["schemas"]["ResumeProfile"];
+export type SkillCategory = SkillTaxonomyItem["category"];
+export type SkillSource = ProfileSkillPublic["source"];
+export type InferredSeniority = NonNullable<ResumeProfile["inferred_seniority"]>;
+export type PreferencesPublic = components["schemas"]["PreferencesPublic"];
+export type PreferencesUpdate = components["schemas"]["PreferencesUpdate"];
 
 export interface ApiErrorBody {
   error?: {

@@ -84,9 +84,7 @@ def validate_profile_dates(
         )
         if start_bad:
             reasons.append("invalid_exp_start_date")
-        end_val, end_bad = _normalize_exp_date(
-            exp.end, allow_present=True, max_ym=max_start_ym
-        )
+        end_val, end_bad = _normalize_exp_date(exp.end, allow_present=True, max_ym=max_start_ym)
         if end_bad:
             reasons.append("invalid_exp_end_date")
         if start_val is not None and end_val is not None and end_val != "present":

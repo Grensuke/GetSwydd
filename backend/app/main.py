@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
 from app.api.me import router as me_router
+from app.api.preferences import router as preferences_router
 from app.api.profiles import profile_router, skills_router
 from app.api.resumes import router as resumes_router
 from app.core.config import get_settings
@@ -96,6 +97,7 @@ def create_app() -> FastAPI:
     app.include_router(resumes_router, prefix="/api/v1")
     app.include_router(profile_router, prefix="/api/v1")
     app.include_router(skills_router, prefix="/api/v1")
+    app.include_router(preferences_router, prefix="/api/v1")
     return app
 
 

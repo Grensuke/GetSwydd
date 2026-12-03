@@ -14,9 +14,7 @@ def _normalize_node(node: dict[str, Any]) -> dict[str, Any]:
     out.pop("default", None)
 
     if "$defs" in out and isinstance(out["$defs"], dict):
-        out["$defs"] = {
-            name: _normalize_node(defn) for name, defn in out["$defs"].items()
-        }
+        out["$defs"] = {name: _normalize_node(defn) for name, defn in out["$defs"].items()}
 
     # In strict JSON Schema, $ref nodes must not carry sibling keywords such as default/title.
     if "$ref" in out:
