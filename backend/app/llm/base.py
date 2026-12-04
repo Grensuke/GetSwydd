@@ -43,6 +43,7 @@ class LLMCallContext:
     timeout_seconds: float = 30.0
     max_output_tokens: int = 2000
     estimated_reasoning_tokens: int = 1000
+    rate_limit_max_wait_seconds: float = 15.0
     is_json_judge: bool = False
 
 

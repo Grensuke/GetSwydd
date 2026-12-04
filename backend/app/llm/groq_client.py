@@ -94,6 +94,7 @@ class GroqClient:
             lease = await self._limiter.acquire(
                 estimated_tokens=reserved_total,
                 estimated_cost_usd=est_cost,
+                max_wait_seconds=ctx.rate_limit_max_wait_seconds,
             )
             committed = False
             try:
@@ -120,10 +121,15 @@ class GroqClient:
                     )
                 except groq.RateLimitError as exc:
                     raise LLMRateLimitError(f"Groq rate limit reached: {exc}") from exc
+                except groq.APIStatusError as exc:
+                    if exc.status_code == 400 and "json_validate_failed" in str(exc):
+                        raise LLMValidationError(
+                            f"Groq strict JSON validation failed: {exc}"
+                        ) from exc
+                    raise LLMUpstreamError(f"Groq upstream error: {type(exc).__name__}") from exc
                 except (
                     groq.APITimeoutError,
                     groq.APIConnectionError,
-                    groq.APIStatusError,
                 ) as exc:
                     raise LLMUpstreamError(f"Groq upstream error: {type(exc).__name__}") from exc
 

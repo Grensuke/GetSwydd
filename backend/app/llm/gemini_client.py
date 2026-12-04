@@ -104,7 +104,11 @@ class GeminiClient:
         est_cost = estimate_cost_usd(model_name, est_input, ctx.max_output_tokens)
         chat = self._build_chat_model(model=model_name, timeout_seconds=ctx.timeout_seconds)
         structured = chat.with_structured_output(schema, method="json_schema", include_raw=True)
-        lease = await self._limiter.acquire(estimated_tokens=reserved, estimated_cost_usd=est_cost)
+        lease = await self._limiter.acquire(
+            estimated_tokens=reserved,
+            estimated_cost_usd=est_cost,
+            max_wait_seconds=ctx.rate_limit_max_wait_seconds,
+        )
         committed = False
         try:
             started = time.monotonic()
@@ -205,7 +209,12 @@ class GeminiClient:
             for t in texts
         )
         est_cost = estimate_cost_usd(self._settings.embedding_model, est_input, 0)
-        lease = await self._limiter.acquire(estimated_tokens=est_input, estimated_cost_usd=est_cost)
+        lease = await self._limiter.acquire(
+            estimated_tokens=est_input,
+            estimated_cost_usd=est_cost,
+            request_count=len(texts),
+            max_wait_seconds=ctx.rate_limit_max_wait_seconds,
+        )
         committed = False
         try:
             started = time.monotonic()

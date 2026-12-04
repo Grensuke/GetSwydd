@@ -137,6 +137,7 @@ class BudgetReservation:
 class _WindowEntry:
     timestamp: float
     tokens: int
+    requests: int = 1
 
 
 @dataclass
@@ -490,13 +491,20 @@ class ProviderRateLimiter:
         *,
         estimated_tokens: int,
         estimated_cost_usd: Decimal,
+        request_count: int = 1,
         max_wait_seconds: float = 15.0,
     ) -> RateLimitLease:
         """Enforce scoped run call limit, RPM/TPM quota, and atomic shared daily USD budget."""
+        req_count = max(1, request_count)
         if estimated_tokens > self.tpm_limit:
             raise LLMRateLimitError(
                 f"Estimated request tokens ({estimated_tokens}) exceed {self.provider} "
                 f"per-minute quota ({self.tpm_limit} TPM)."
+            )
+        if req_count > self.rpm_limit:
+            raise LLMRateLimitError(
+                f"Request batch items ({req_count}) exceed {self.provider} "
+                f"per-minute quota ({self.rpm_limit} RPM)."
             )
 
         run_tracker = _ACTIVE_RUN_TRACKER.get()
@@ -512,10 +520,15 @@ class ProviderRateLimiter:
                     now = time.monotonic()
                     self._prune(now)
                     used_tokens = sum(entry.tokens for entry in self._window)
-                    if len(self._window) < self.rpm_limit and (
+                    used_requests = sum(entry.requests for entry in self._window)
+                    if (used_requests + req_count <= self.rpm_limit) and (
                         used_tokens + estimated_tokens <= self.tpm_limit
                     ):
-                        window_entry = _WindowEntry(timestamp=now, tokens=estimated_tokens)
+                        window_entry = _WindowEntry(
+                            timestamp=now,
+                            tokens=estimated_tokens,
+                            requests=req_count,
+                        )
                         self._window.append(window_entry)
                         break
                     oldest_ts = self._window[0].timestamp if self._window else now
