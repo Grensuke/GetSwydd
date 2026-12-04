@@ -1,7 +1,7 @@
 # Milestone M6 Checkpoint — Job Enrichment & Embeddings
 
 **Branch:** `feat/m6-job-enrichment` (branched from `main` after M5 merge / `m5-approved`)
-**Status:** M6 approved *pending* Hero's 50-posting hand-labeled live Groq deadline eval (`--max-cost-usd 0.25`) before tagging `m6-approved` and starting M7.
+**Status:** **M6 is approved only for false-deadline safety; deadline recall is unproven until Set 2 is run.** Wait for Hero's confirmation of `data/private/deadline_labels.json` before running the live false-deadline eval, and **do not tag `m6-approved` yet**.
 
 ---
 
@@ -68,14 +68,16 @@
 ---
 
 ## 4. Blocking Gate Before Tagging `m6-approved`
-1. **Live 50-Posting Hand-Labeled Eval (`data/private/deadline_labels.json`):** Fill `expected_deadline` / `must_be_low_confidence` inside `data/private/deadline_labeling_sheet.json`, save as `data/private/deadline_labels.json`, and run:
-   ```powershell
-   cd backend
-   .venv\Scripts\python.exe -m evals.deadline_eval --mode live --include-private --max-cost-usd 0.25
-   ```
-   Confirm live accuracy, false-deadline rate, and `Wrongly Expired Jobs` meet the Section 3 `>= 85%` target before tagging `m6-approved` and starting M7.
+1. **Set 1 — False-Deadline Safety Eval (`data/private/deadline_labels.json`):**
+   - Browser inspection of all 50 exported postings found **49** `page_status = "ok"`, **1** `page_status = "page_unavailable"` (`55941d14-d2f8-4ecd-a820-1b6d13bcf24d`, Coinbase `"Sorry, not found"` — exclude from scoring), **0** `login_required`, **0** with deadlines, and **0** `must_be_low_confidence = true`.
+   - DB `deadline_source` baseline (`459` total rows / all `50` labeled rows): `source_field = 0`, `llm_extracted = 0`, `none = 459`. Deterministic scanner (`scan_deadline_cues`) flagged **3/50** cues (**1/50** strong anchor `"due date"` on invoices; `0` actual application deadlines).
+   - Once Hero confirms the labels, run the live eval **once** (`--max-cost-usd 0.25`) strictly as a **FALSE-DEADLINE test** reporting invented deadlines, wrongly expired jobs, and any job where the pipeline returned a deadline (not `"accuracy >= 85%"`, since Set 1 contains zero positive deadlines).
+2. **Set 2 — Real Deadline Recall Eval (20–30 postings, unblocked after Set 1):**
+   - **M6 is approved only for false-deadline safety; deadline recall is unproven until Set 2 is run.**
+   - Build and hand-verify a second labeled set of **20–30 postings that actually contain deadlines** (including ambiguous numeric/relative formats) from allowed sources before tagging `m6-approved`.
 
 ---
 
 ## 5. What Milestone M7 Depends On
 - Active enriched postings in `jobs` (`is_active = TRUE`, canonical `required_skills` & `preferred_skills`, conservative nullable `eligibility_json`, literal verified `deadline` + `deadline_confidence`, and unit-normalized `1536`-dim `gemini-embedding-001` embeddings) paired with confirmed active `profiles` (`RETRIEVAL_DOCUMENT`, unit L2 norm) and `preferences`.
+- **M5/M7 ingestion follow-up:** Postings whose `apply_url` returns HTTP 404 or a soft not-found page (such as Coinbase `55941d14-d2f8-4ecd-a820-1b6d13bcf24d` showing `"Sorry, not found"`) should be deactivated by ingestion so M7 matching and apply buttons do not surface dead postings.

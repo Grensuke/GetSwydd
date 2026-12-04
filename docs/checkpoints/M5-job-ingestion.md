@@ -62,6 +62,7 @@
 ## 4. Known Issues & Open Follow-Ups
 1. **Optional Slug Trimming:** All 38 ATS company boards returned HTTP 200 cleanly; low-yield boards can be removed in [backend/config/job_boards.json](file:///c:/Users/STARK/Documents/GetSwydd/backend/config/job_boards.json) and will automatically retire in `job_sources` on the next `ingest`.
 2. **Real-Resume Calibration (carried forward from M3/M4):** `data/private/` gold-set eval against live Groq remains pending private resume files.
+3. **Dead Apply-Page Deactivation (M5/M7 follow-up):** Postings whose `apply_url` returns HTTP 404 or a soft not-found page (observed during M6 Set 1 labeling on Coinbase `55941d14-d2f8-4ecd-a820-1b6d13bcf24d`: `"Sorry, not found"`) should be deactivated by ingestion before M7 surfaces them as active opportunities.
 
 ---
 
