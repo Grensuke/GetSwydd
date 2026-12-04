@@ -1,6 +1,6 @@
 """Database repository for job sources, global jobs, and pipeline runs."""
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from app.jobs.enrich import JobEnrichmentOutcome
 
 from app.db.models.job import Job, JobSource, PipelineRun
+from app.db.models.profile import LLMCall
 from app.jobs.models import NormalizedJob, get_source_priority
 
 UpsertOutcome = Literal["inserted", "updated", "unchanged", "deduped_cross_source"]
@@ -658,3 +659,23 @@ class JobRepository:
             .limit(max(1, limit))
         )
         return [(row[0], str(row[1])) for row in (await self.session.execute(stmt)).all()]
+
+    async def get_provider_daily_tokens(
+        self,
+        *,
+        provider: str,
+        utc_day: date,
+    ) -> tuple[int, int]:
+        """Return summed (total_tokens, call_count) logged for provider on utc_day."""
+        day_start = datetime.combine(utc_day, datetime.min.time(), tzinfo=UTC)
+        day_end = day_start + timedelta(days=1)
+        stmt = select(
+            func.coalesce(func.sum(LLMCall.input_tokens + LLMCall.output_tokens), 0),
+            func.count(),
+        ).where(
+            LLMCall.provider == provider,
+            LLMCall.created_at >= day_start,
+            LLMCall.created_at < day_end,
+        )
+        row = (await self.session.execute(stmt)).one()
+        return int(row[0] or 0), int(row[1] or 0)

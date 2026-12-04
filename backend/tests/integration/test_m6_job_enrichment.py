@@ -267,6 +267,7 @@ async def test_enrichment_idempotency_retry_cap_reversible_expiry_and_cli_dry_ru
         assert dry_proc.returncode == 0, dry_proc.stderr
         assert "dry_run=True" in dry_proc.stdout
         assert "candidates_enrich=3" in dry_proc.stdout
+        assert "groq_tpd_report used_today=" in dry_proc.stdout
 
         # Advisory lock contention guard returns skipped_locked cleanly
         async with acquire_pipeline_advisory_lock(bind, "pipeline:enrich") as held:
@@ -530,5 +531,7 @@ async def test_200_job_postgres_embedding_run_without_429(
             ).scalar_one()
             assert run_row.status == "success"
             assert run_row.stats_json["embedded_total"] == 200
+            assert "groq_tpd_limit" in run_row.stats_json
+            assert run_res.groq_tpd_limit == settings.groq_tpd_limit
     finally:
         set_budget_session_factory_override(None)

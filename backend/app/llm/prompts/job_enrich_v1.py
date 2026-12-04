@@ -32,6 +32,9 @@ You extract structured metadata from public Indian student job and internship po
      sentences, paired with verbatim <= 200-char `evidence` copied directly from the posting.
    - Never extract negated skills ("no prior Rust required"). Never convert pay units.
    - Return [] (empty array) when list fields have no items.
+5. Eligibility rule: extract min_grad_year, max_grad_year, allowed_degrees, allowed_branches,
+   min_cgpa, or max_experience_years ONLY when stated as explicit requirements; return null / []
+   when uncertain so candidates are never wrongly excluded.
 
 # Format
 Return JSON conforming strictly to the JobEnrichment schema.

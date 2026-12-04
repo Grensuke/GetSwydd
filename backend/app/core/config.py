@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     # Per-provider Rate Limits & Budget Caps
     groq_rpm_limit: int = 30
     groq_tpm_limit: int = 8000
+    groq_tpd_limit: int = 200_000
     groq_max_calls_per_run: int = 100
     groq_daily_budget_usd: float = 1.00
 
@@ -87,6 +88,7 @@ class Settings(BaseSettings):
     # Storage & Uploads
     storage_path: str = "./storage"
     max_upload_mb: int = 5
+    max_profile_update_bytes: int = 262_144
     upload_multipart_overhead_bytes: int = 262_144
     max_pdf_pages: int = 10
     max_extracted_chars: int = 50_000
@@ -140,7 +142,7 @@ class Settings(BaseSettings):
     job_enrich_max_output_tokens: int = 900
     job_enrich_max_reasoning_tokens: int = 500
     job_enrich_max_jobs_per_run: int = 50
-    job_enrich_max_llm_tokens_per_run: int = 75_000
+    job_enrich_max_llm_tokens_per_run: int = 50_000
     job_enrich_max_attempts: int = 3
     job_enrich_concurrency: int = 1
     job_enrich_timeout_seconds: float = 30.0

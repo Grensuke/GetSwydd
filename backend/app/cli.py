@@ -294,6 +294,12 @@ def enrich(
             f"llm_tokens={result.llm_tokens_used} embed_tokens={result.embed_tokens_used} "
             f"est_cost_usd=${result.estimated_cost_usd} errors={result.enrich_errors}"
         )
+        tpd_pct = (result.groq_tpd_used / max(1, result.groq_tpd_limit)) * 100.0
+        typer.echo(
+            f"groq_tpd_report used_today={result.groq_tpd_used}/{result.groq_tpd_limit} "
+            f"({tpd_pct:.1f}%) run_est_or_used={result.llm_tokens_used} "
+            f"remaining_after={result.groq_tpd_remaining}"
+        )
 
     asyncio.run(_enrich(), loop_factory=selector_loop_factory)
 

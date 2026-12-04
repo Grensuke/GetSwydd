@@ -99,6 +99,32 @@ def scan_deadline_cues(title: str, description_text: str) -> DeadlineScanResult:
     )
 
 
+_MONTH_INDEX_TOKENS: dict[int, tuple[str, ...]] = {
+    1: ("jan", "january", "01", "1"),
+    2: ("feb", "february", "02", "2"),
+    3: ("mar", "march", "03", "3"),
+    4: ("apr", "april", "04", "4"),
+    5: ("may", "05", "5"),
+    6: ("jun", "june", "06", "6"),
+    7: ("jul", "july", "07", "7"),
+    8: ("aug", "august", "08", "8"),
+    9: ("sep", "sept", "september", "09", "9"),
+    10: ("oct", "october", "10"),
+    11: ("nov", "november", "11"),
+    12: ("dec", "december", "12"),
+}
+
+
+def _raw_date_matches_parsed(raw_txt: str, parsed_date: date) -> bool:
+    """Confirm the parsed day and month tokens actually appear in the literal date string."""
+    if not raw_txt:
+        return False
+    day_ok = bool(re.search(rf"(?<!\d)0?{parsed_date.day}(?!\d)", raw_txt))
+    month_tokens = "|".join(_MONTH_INDEX_TOKENS[parsed_date.month])
+    month_ok = bool(re.search(rf"(?i)(?<![a-z0-9])(?:{month_tokens})(?![a-z0-9])", raw_txt))
+    return day_ok and month_ok
+
+
 def verify_and_resolve_deadline(
     *,
     existing_deadline: date | None,
@@ -232,6 +258,19 @@ def verify_and_resolve_deadline(
             deadline_source="none",
             deadline_confidence=None,
             reason="rejected_invalid_iso",
+        )
+
+    # Require the extracted date text itself to literally appear in the posting & match day/month.
+    if (
+        not raw_txt
+        or verify_snippet_in_text(raw_txt, source_text=full_source_text) is None
+        or not _raw_date_matches_parsed(raw_txt, parsed_date)
+    ):
+        return ResolvedDeadline(
+            deadline=None,
+            deadline_source="none",
+            deadline_confidence=None,
+            reason="rejected_raw_deadline_not_literal",
         )
 
     min_valid_date = (

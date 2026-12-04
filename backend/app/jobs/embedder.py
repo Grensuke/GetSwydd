@@ -11,7 +11,8 @@ from app.llm.privacy import LLMPrivacyContext
 from app.llm.rate_limit import estimate_tokens
 from app.llm.router import LLMRouter
 
-JOB_PUBLIC_PRIVACY_CTX = LLMPrivacyContext(is_real_user_data=False, is_owner_dev=True)
+EMBEDDING_TASK_TYPE = "RETRIEVAL_DOCUMENT"
+JOB_PUBLIC_PRIVACY_CTX = LLMPrivacyContext(is_real_user_data=False, is_owner_dev=False)
 
 
 def _format_eligibility_summary(eligibility_json: dict[str, object]) -> str:
@@ -130,7 +131,7 @@ async def embed_job_text_batch(
     res = await router.embed(
         texts=list(texts),
         ctx=ctx,
-        task_type="RETRIEVAL_DOCUMENT",
+        task_type=EMBEDDING_TASK_TYPE,
     )
     return JobBatchEmbedOutcome(
         vectors=res.vectors,

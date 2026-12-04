@@ -289,3 +289,18 @@
   5. **Token-spaced batch embeddings (`gemini-embedding-001`, 1536 dims):** Global postings pass `LLMPrivacyContext(is_real_user_data=False, is_owner_dev=True)` cleanly on `GEMINI_TIER=free`. `plan_token_spaced_batches` caps batches at `JOB_EMBED_BATCH_SIZE = 20` and `JOB_EMBED_BATCH_MAX_TOKENS = 10,000` (`<= 2,500`-char text << `2,048` token cap), counting full batch item `request_count` and tokens inside `ProviderRateLimiter.acquire(..., max_wait_seconds=70.0)` so 200-job runs stay under `100 RPM / 30,000 TPM` without HTTP 429s.
 - **Why:** Prevents wasting free-tier Groq TPD on simple postings or truncated deadlines, caps poison-pill job failures cleanly after 3 attempts, eliminates ambiguous DD/MM vs MM/DD false expirations while keeping expiry reversible on edited postings, and avoids Gemini batch 429 bursts.
 - **Alternatives rejected:** Unconditional LLM enrichment on every job, silent head-only truncation, permanent retry loops on bad records, or single unbounded 200-item embedding bursts.
+
+
+---
+
+## ADR-033 — M6 Strict Deadline/Eligibility/Privacy Verification, TPD Headroom & M4 PUT Payload Guard (`2026-12-04`)
+
+- **Date:** 2026-12-04
+- **Decision:**
+  1. **Literal deadline text required for auto-expiry (`deadlines.py`):** Explicit extracted deadlines require both a verified `evidence` snippet AND a literal `deadline_raw_text` match (containing matching calendar day & month tokens) in the posting text; guessed calendar dates or unverified expressions reject to `None`. Auto-expiry requires verified/source deadlines AND `confidence >= 0.80`.
+  2. **Uncertain eligibility never hard-excludes:** Prompt & deterministic `_sanitize_eligibility()` leave ambiguous/generic cutoffs (`Any`, `all`, uncertain graduation years, vague CGPA statements) as `None` / unset so future M7 hard filters never exclude eligible students.
+  3. **Public job privacy context (`is_owner_dev=False`):** Global job postings use `LLMPrivacyContext(is_real_user_data=False, is_owner_dev=False)`, permitting `gemini-embedding-001` embeddings on `GEMINI_TIER=free` and in production without requiring owner privileges.
+  4. **Embedding task & normalization parity:** Profile (`app/resume/embedder.py`) and job (`app/jobs/embedder.py`) embeddings share `RETRIEVAL_DOCUMENT`, `embedding_model`, `embedding_dim=1536`, `embedding_content_hash`, and L2 unit normalization.
+  5. **Shared `200K TPD` buffer & reporting (`JOB_ENRICH_MAX_LLM_TOKENS_PER_RUN = 50_000`):** Lower M6 default token budget to `50_000` (reserving `~25K` M3 + `<= 50K` M6 + `~95K` M7 + **`>= 30K` safety buffer = `200K TPD`**), and surface live UTC-day `groq_tpd_report` (`used_today / limit / remaining_after`) on `python -m app.cli enrich`.
+  6. **M4 `PUT /api/v1/profile` DoS protection (`sanitizer.py`, `schemas/profile.py`, `upload_limit.py`):** Fix quadratic backtracking in `_INLINE_EMAIL_RE` (adding `(?<![A-Za-z0-9._%+-])` lookbehind, RFC `{1,64}`/`{1,253}` bounds, and `@` short-circuit; 80 KB runtime drops from `~23s` to `< 0.09s`), add explicit `max_length` constraints across every `ProfileUpdateRequest` text field & list, and reject oversized `> 256 KB` (`MAX_PROFILE_UPDATE_BYTES=262144`) `PUT /api/v1/profile` requests pre-parse with `413 PROFILE_PAYLOAD_TOO_LARGE`.
+- **Why:** Prevents silent LLM deadline guesses from deactivating live postings, protects M7 candidates against false hard exclusions, keeps global job embeddings decoupled from owner flags, guarantees free-tier TPD safety margin, and eliminates both `3 MB` JSON memory bloat and `80 KB` quadratic regex stalls on M4 profile updates.

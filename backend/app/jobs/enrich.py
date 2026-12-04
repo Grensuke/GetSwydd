@@ -39,7 +39,7 @@ from .deadlines import (
     verify_and_resolve_deadline,
 )
 
-JOB_PUBLIC_PRIVACY_CTX = LLMPrivacyContext(is_real_user_data=False, is_owner_dev=True)
+JOB_PUBLIC_PRIVACY_CTX = LLMPrivacyContext(is_real_user_data=False, is_owner_dev=False)
 
 _COMPENSATION_CUE_RE = re.compile(
     r"(?i)(?:₹|rs\.?\s*\d|inr\s*\d|\b\d+(?:\.\d+)?\s*lpa\b|\bstipend\b|\bctc\b|\bper\s+month\b)"
@@ -281,10 +281,19 @@ def _sanitize_eligibility(
             and elig.min_grad_year > elig.max_grad_year
         ):
             payload.pop("max_grad_year", None)
-        degrees = [d.strip()[:60] for d in (elig.allowed_degrees or []) if d.strip()]
+        _GENERIC_ELIG = {"any", "all", "n/a", "na", "none", "open", "unspecified"}
+        degrees = [
+            d.strip()[:60]
+            for d in (elig.allowed_degrees or [])
+            if d.strip() and d.strip().lower() not in _GENERIC_ELIG
+        ]
         if degrees:
             payload["allowed_degrees"] = list(dict.fromkeys(degrees))[:10]
-        branches = [b.strip()[:60] for b in (elig.allowed_branches or []) if b.strip()]
+        branches = [
+            b.strip()[:60]
+            for b in (elig.allowed_branches or [])
+            if b.strip() and b.strip().lower() not in _GENERIC_ELIG
+        ]
         if branches:
             payload["allowed_branches"] = list(dict.fromkeys(branches))[:12]
         if elig.min_cgpa is not None and elig.min_cgpa > 0:

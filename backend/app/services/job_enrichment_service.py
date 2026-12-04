@@ -71,6 +71,9 @@ class EnrichmentRunResult:
     embed_batches: int = 0
     embed_tokens_used: int = 0
     estimated_cost_usd: str = "0.000000"
+    groq_tpd_used: int = 0
+    groq_tpd_limit: int = 200_000
+    groq_tpd_remaining: int = 200_000
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
@@ -91,6 +94,9 @@ class EnrichmentRunResult:
             "embed_batches": self.embed_batches,
             "embed_tokens_used": self.embed_tokens_used,
             "estimated_cost_usd": self.estimated_cost_usd,
+            "groq_tpd_used": self.groq_tpd_used,
+            "groq_tpd_limit": self.groq_tpd_limit,
+            "groq_tpd_remaining": self.groq_tpd_remaining,
             "warnings": list(self.warnings),
             "errors": list(self.errors[:20]),
         }
@@ -220,6 +226,9 @@ class JobEnrichmentService:
                             job_id=job_id,
                         )
                     )
+                    groq_used_today, _ = await repo.get_provider_daily_tokens(
+                        provider="groq", utc_day=now_utc.date()
+                    )
 
                 det_only = 0
                 llm_needed = 0
@@ -272,6 +281,9 @@ class JobEnrichmentService:
                 cost_usd = estimate_cost_usd(
                     llm_model, est_enrich_in, est_enrich_out
                 ) + estimate_cost_usd(self.settings.embedding_model, est_embed_in, 0)
+                tpd_limit = max(1, self.settings.groq_tpd_limit)
+                est_total_llm = est_enrich_in + est_enrich_out
+                projected_used = groq_used_today + est_total_llm
                 return EnrichmentRunResult(
                     status="success",
                     dry_run=True,
@@ -279,10 +291,13 @@ class JobEnrichmentService:
                     candidates_enrich=len(pending_enrich),
                     enriched_deterministic=det_only,
                     enriched_llm=llm_needed,
-                    llm_tokens_used=est_enrich_in + est_enrich_out,
+                    llm_tokens_used=est_total_llm,
                     candidates_embed=len(pending_embed),
                     embed_tokens_used=est_embed_in,
                     estimated_cost_usd=str(cost_usd),
+                    groq_tpd_used=groq_used_today,
+                    groq_tpd_limit=tpd_limit,
+                    groq_tpd_remaining=max(0, tpd_limit - projected_used),
                 )
 
             # Live run path
@@ -446,6 +461,13 @@ class JobEnrichmentService:
                                 break
 
             res.estimated_cost_usd = str(total_cost.quantize(Decimal("0.000001")))
+            async with self.session_factory() as tpd_sess:
+                groq_used_today, _ = await JobRepository(tpd_sess).get_provider_daily_tokens(
+                    provider="groq", utc_day=now_utc.date()
+                )
+            res.groq_tpd_used = groq_used_today
+            res.groq_tpd_limit = max(1, self.settings.groq_tpd_limit)
+            res.groq_tpd_remaining = max(0, res.groq_tpd_limit - groq_used_today)
             any_work = res.enriched_total > 0 or res.embedded_total > 0
             any_fail = res.enrich_errors > 0 or bool(res.errors) or stopped_by_budget
             if any_fail and any_work:

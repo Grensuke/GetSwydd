@@ -56,6 +56,7 @@ class DeadlineEvalRow:
     confidence: float | None
     exact_match: bool
     high_conf_ok: bool
+    wrongly_expired: bool
     skill_forbidden_hit: int
     tokens_used: int
 
@@ -220,6 +221,21 @@ async def evaluate_deadlines(
             elif case.expected_deadline is None and outcome.deadline is not None:
                 high_conf_ok = False
 
+            pred_is_high_conf = outcome.deadline is not None and (
+                outcome.deadline_source == "source_field"
+                or (
+                    outcome.deadline_confidence is not None
+                    and outcome.deadline_confidence
+                    >= eval_settings.deadline_high_confidence_threshold
+                )
+            )
+            wrongly_expired = (
+                pred_is_high_conf
+                and outcome.deadline is not None
+                and outcome.deadline < today_ist
+                and (case.expected_deadline is None or case.expected_deadline >= today_ist)
+            )
+
             predicted_skills_lower = {
                 s.lower() for s in outcome.required_skills + outcome.preferred_skills
             }
@@ -235,6 +251,7 @@ async def evaluate_deadlines(
                     confidence=outcome.deadline_confidence,
                     exact_match=exact_ok,
                     high_conf_ok=high_conf_ok,
+                    wrongly_expired=wrongly_expired,
                     skill_forbidden_hit=forbidden_hits,
                     tokens_used=outcome.tokens_used,
                 )
@@ -254,6 +271,7 @@ async def evaluate_deadlines(
     false_deadlines = sum(1 for r in null_truth_rows if r.predicted is not None)
     false_deadline_rate = false_deadlines / len(null_truth_rows) if null_truth_rows else 0.0
     false_high_conf = sum(1 for r in rows if not r.high_conf_ok)
+    wrongly_expired_count = sum(1 for r in rows if r.wrongly_expired)
     avg_tokens = sum(r.tokens_used for r in rows) / total
     forbidden_total = sum(r.skill_forbidden_hit for r in rows)
 
@@ -270,6 +288,7 @@ async def evaluate_deadlines(
         f"- **False-Deadline Rate (non-null on null/trap):** "
         f"**{false_deadline_rate:.1%}** ({false_deadlines}/{len(null_truth_rows)})",
         f"- **High-Confidence Ambiguity/Trap Violations:** `{false_high_conf}`",
+        f"- **Wrongly Expired Jobs:** `{wrongly_expired_count}`",
         f"- **Forbidden/Injected Skill Leaks:** `{forbidden_total}`",
         f"- **Avg LLM Tokens / Call:** `{avg_tokens:.1f}`",
         "",

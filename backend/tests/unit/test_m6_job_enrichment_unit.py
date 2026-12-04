@@ -11,6 +11,8 @@ from app.db.models.job import Job
 from app.db.models.profile import Skill
 from app.jobs.deadlines import scan_deadline_cues, verify_and_resolve_deadline
 from app.jobs.embedder import (
+    EMBEDDING_TASK_TYPE,
+    JOB_PUBLIC_PRIVACY_CTX,
     build_job_embedding_text,
     embed_job_text_batch,
     plan_token_spaced_batches,
@@ -23,6 +25,7 @@ from app.jobs.enrich import (
 from app.llm.base import EmbeddingResult, LLMCallContext, LLMUsage
 from app.llm.fake_client import FakeLLMClient
 from app.llm.gemini_client import l2_normalize_vector
+from app.llm.privacy import assert_gemini_privacy_allowed
 from app.llm.prompts.job_enrich_v1 import build_job_excerpt_for_llm
 from app.llm.rate_limit import (
     InMemoryDailyBudgetStore,
@@ -31,6 +34,7 @@ from app.llm.rate_limit import (
 )
 from app.llm.router import LLMRouter
 from app.llm.strict_schema import to_strict_json_schema
+from app.resume.embedder import generate_profile_embedding
 from app.resume.normalizer import SkillNormalizer
 from app.resume.taxonomy_seed import load_taxonomy_entries
 from app.schemas.job_enrichment import JobDeadlineExtracted, JobEnrichment
@@ -476,4 +480,114 @@ async def test_48_case_synthetic_deadline_eval_meets_targets() -> None:
     assert "Deadline Precision:** **100.0%**" in report
     assert "False-Deadline Rate (non-null on null/trap):** **0.0%**" in report
     assert "High-Confidence Ambiguity/Trap Violations:** `0`" in report
+    assert "Wrongly Expired Jobs:** `0`" in report
     assert "Forbidden/Injected Skill Leaks:** `0`" in report
+
+
+async def test_literal_deadline_uncertain_eligibility_privacy_and_matching_embeddings() -> None:
+    """Verify literal deadline, null eligibility, non-owner privacy & embed parity."""
+    today = date(2026, 12, 4)
+    posted = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+
+    # (a) Non-literal / guessed day or calendar date must be rejected even if evidence matches!
+    guessed = verify_and_resolve_deadline(
+        existing_deadline=None,
+        existing_source="none",
+        existing_confidence=None,
+        extracted=JobDeadlineExtracted(
+            deadline_kind="explicit_date",
+            explicit_date_iso="2026-11-20",
+            deadline_raw_text="20 November 2026",
+            evidence="Application deadline: November 2026.",
+            confidence=0.95,
+        ),
+        title="Backend Intern",
+        description_text="Application deadline: November 2026.",
+        posted_at=posted,
+        today_ist=today,
+    )
+    assert guessed.deadline is None and guessed.reason == "rejected_raw_deadline_not_literal"
+
+    mismatched_day = verify_and_resolve_deadline(
+        existing_deadline=None,
+        existing_source="none",
+        existing_confidence=None,
+        extracted=JobDeadlineExtracted(
+            deadline_kind="explicit_date",
+            explicit_date_iso="2026-11-20",
+            deadline_raw_text="November 2026",
+            evidence="Application deadline: November 2026.",
+            confidence=0.95,
+        ),
+        title="Backend Intern",
+        description_text="Application deadline: November 2026.",
+        posted_at=posted,
+        today_ist=today,
+    )
+    assert (
+        mismatched_day.deadline is None
+        and mismatched_day.reason == "rejected_raw_deadline_not_literal"
+    )
+
+    # (b) Uncertain eligibility stays unset/null and strips generic placeholder strings
+    from app.jobs.enrich import _sanitize_eligibility
+    from app.schemas.job_enrichment import JobEligibility
+
+    sanitized_elig = _sanitize_eligibility(
+        JobEligibility(
+            min_grad_year=None,
+            max_grad_year=None,
+            allowed_degrees=["Any", "all"],
+            allowed_branches=["N/A"],
+            min_cgpa=None,
+            notes="2026 or 2027 grads welcome if available",
+        ),
+        resolved_deadline=guessed,
+        enrichment_mode="llm_verified",
+    )
+    assert sanitized_elig.get("min_grad_year") is None
+    assert sanitized_elig.get("max_grad_year") is None
+    assert sanitized_elig.get("min_cgpa") is None
+    assert "allowed_degrees" not in sanitized_elig
+    assert "allowed_branches" not in sanitized_elig
+
+    # (d) Public job embeddings must NOT require is_owner_dev=True even on production + free tier!
+    assert JOB_PUBLIC_PRIVACY_CTX.is_real_user_data is False
+    assert JOB_PUBLIC_PRIVACY_CTX.is_owner_dev is False
+    prod_free = get_settings().model_copy(
+        update={"app_env": "production", "gemini_tier": "free", "llm_primary_provider": "fake"}
+    )
+    assert_gemini_privacy_allowed(JOB_PUBLIC_PRIVACY_CTX, prod_free)
+
+    # (c) Profile and job embeddings use matching RETRIEVAL_DOCUMENT task_type & unit normalization
+    recorded_task_types: list[str] = []
+
+    class _SpyEmbedClient(FakeLLMClient):
+        async def embed(
+            self,
+            *,
+            texts: Sequence[str],
+            ctx: LLMCallContext,
+            task_type: str = "RETRIEVAL_DOCUMENT",
+        ) -> EmbeddingResult:
+            recorded_task_types.append(task_type)
+            return await super().embed(texts=texts, ctx=ctx, task_type=task_type)
+
+    spy_client = _SpyEmbedClient(prod_free)
+    router = LLMRouter(prod_free, primary=spy_client, fallback=None)
+    prof_out = await generate_profile_embedding(
+        "Seniority: student\nSkills: Python, FastAPI",
+        router=router,
+        privacy_ctx=JOB_PUBLIC_PRIVACY_CTX,
+        settings=prod_free,
+    )
+    job_out = await embed_job_text_batch(
+        ["Title: Backend Intern\nSkills: Python, FastAPI"],
+        router=router,
+        settings=prod_free,
+    )
+    assert recorded_task_types == [EMBEDDING_TASK_TYPE, EMBEDDING_TASK_TYPE]
+    assert prof_out.dim == job_out.dimension == 1536
+    assert prof_out.vector is not None
+    assert abs(sum(x * x for x in prof_out.vector) - 1.0) < 1e-6
+    assert abs(sum(x * x for x in job_out.vectors[0]) - 1.0) < 1e-6
