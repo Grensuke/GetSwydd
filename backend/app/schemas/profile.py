@@ -1,7 +1,7 @@
 """Pydantic v2 structured-output contracts for ResumeProfile and profile REST schemas."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -215,6 +215,61 @@ class ProfileSkillUpdateInput(BaseModel):
     user_confirmed: bool = True
 
 
+class ProfileUpdateContactInfo(BaseModel):
+    """Bounded contact payload submitted on PUT /api/v1/profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str | None = Field(default=None, max_length=160)
+    email: str | None = Field(default=None, max_length=320)
+    phone: str | None = Field(default=None, max_length=40)
+    location: str | None = Field(default=None, max_length=160)
+    links: dict[Annotated[str, Field(max_length=40)], Annotated[str, Field(max_length=300)]] = (
+        Field(default_factory=dict, max_length=20)
+    )
+
+
+class ProfileUpdateEducation(BaseModel):
+    """Bounded education entry submitted on PUT /api/v1/profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    institution: str = Field(max_length=200)
+    degree: str | None = Field(default=None, max_length=120)
+    field_of_study: str | None = Field(default=None, max_length=120)
+    start_year: int | None = Field(default=None, ge=1950, le=2050)
+    end_year: int | None = Field(default=None, ge=1950, le=2050)
+    grade: str | None = Field(default=None, max_length=40)
+
+
+class ProfileUpdateExperience(BaseModel):
+    """Bounded experience entry submitted on PUT /api/v1/profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    company: str = Field(max_length=200)
+    role: str = Field(max_length=200)
+    start: str | None = Field(default=None, max_length=32)
+    end: str | None = Field(default=None, max_length=32)
+    summary: list[Annotated[str, Field(max_length=500)]] = Field(
+        default_factory=list, max_length=15
+    )
+    skills_used: list[Annotated[str, Field(max_length=128)]] = Field(
+        default_factory=list, max_length=30
+    )
+
+
+class ProfileUpdateProject(BaseModel):
+    """Bounded project entry submitted on PUT /api/v1/profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=200)
+    description: str = Field(max_length=2000)
+    tech: list[Annotated[str, Field(max_length=128)]] = Field(default_factory=list, max_length=30)
+    links: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=10)
+
+
 class ProfileUpdateRequest(BaseModel):
     """Editable structured profile payload submitted during student review."""
 
@@ -222,17 +277,25 @@ class ProfileUpdateRequest(BaseModel):
 
     profile_id: UUID | None = None
     expected_updated_at: datetime
-    contact: ContactInfo
-    summary: str | None = None
-    education: list[Education] = Field(default_factory=list)
-    experience: list[Experience] = Field(default_factory=list)
-    projects: list[Project] = Field(default_factory=list)
-    skills: list[ProfileSkillUpdateInput] = Field(default_factory=list)
-    certifications: list[str] = Field(default_factory=list)
-    achievements: list[str] = Field(default_factory=list)
-    languages_spoken: list[str] = Field(default_factory=list)
+    contact: ProfileUpdateContactInfo
+    summary: str | None = Field(default=None, max_length=4000)
+    education: list[ProfileUpdateEducation] = Field(default_factory=list, max_length=10)
+    experience: list[ProfileUpdateExperience] = Field(default_factory=list, max_length=20)
+    projects: list[ProfileUpdateProject] = Field(default_factory=list, max_length=20)
+    skills: list[ProfileSkillUpdateInput] = Field(default_factory=list, max_length=80)
+    certifications: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list, max_length=30
+    )
+    achievements: list[Annotated[str, Field(max_length=300)]] = Field(
+        default_factory=list, max_length=30
+    )
+    languages_spoken: list[Annotated[str, Field(max_length=64)]] = Field(
+        default_factory=list, max_length=20
+    )
     inferred_seniority: InferredSeniority | None = None
-    target_roles_suggested: list[str] = Field(default_factory=list)
+    target_roles_suggested: list[Annotated[str, Field(max_length=128)]] = Field(
+        default_factory=list, max_length=20
+    )
 
 
 class ProfileConfirmRequest(BaseModel):

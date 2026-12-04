@@ -43,6 +43,9 @@ from app.resume.evidence import (
 from app.resume.normalizer import NormalizedSkillRecord, SkillNormalizer
 from app.resume.sanitizer import SanitizationReport, sanitize_resume_profile
 from app.schemas.profile import (
+    ContactInfo,
+    Education,
+    Experience,
     ExtractedSkill,
     LLMResumeProfile,
     ProfileDiscardResponse,
@@ -52,6 +55,7 @@ from app.schemas.profile import (
     ProfileUpdateRequest,
     ProfileVersionItem,
     ProfileWorkspaceStatePublic,
+    Project,
     ResumeProfile,
     SkillTaxonomyItem,
 )
@@ -551,11 +555,11 @@ class ProfileService:
             confirmed_flags.append(eff_confirmed)
 
         raw_profile = ResumeProfile(
-            contact=payload.contact,
+            contact=ContactInfo.model_validate(payload.contact.model_dump()),
             summary=payload.summary,
-            education=payload.education,
-            experience=payload.experience,
-            projects=payload.projects,
+            education=[Education.model_validate(e.model_dump()) for e in payload.education],
+            experience=[Experience.model_validate(e.model_dump()) for e in payload.experience],
+            projects=[Project.model_validate(p.model_dump()) for p in payload.projects],
             skills=raw_skills,
             certifications=payload.certifications,
             achievements=payload.achievements,
