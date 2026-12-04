@@ -66,69 +66,89 @@ def _has_disqualifying_claim(clause: str) -> bool:
     return any(pattern.search(clause) for pattern in _DISQUALIFYING_CLAIM_PATTERNS)
 
 
+def verify_snippet_in_text(
+    snippet: str,
+    *,
+    source_text: str,
+    anchor_token: str | None = None,
+    max_chars: int = MAX_EVIDENCE_CHARS,
+) -> tuple[str, str] | None:
+    """Verify snippet appears in source_text cleanly and return (evidence, clause_window)."""
+    raw_ev = snippet.strip()
+    if not raw_ev or not source_text:
+        return None
+    norm_source = _normalize_for_match(source_text)
+    dehyphenated_source = _normalize_for_match(_dehyphenate_wraps(source_text))
+    source_lines = [line.strip() for line in source_text.splitlines() if line.strip()]
+
+    candidate_ev = raw_ev
+    if len(candidate_ev) > max_chars:
+        prefix = candidate_ev[:max_chars].rstrip()
+        if _normalize_for_match(prefix) not in norm_source:
+            return None
+        candidate_ev = prefix
+
+    norm_ev = _normalize_for_match(candidate_ev)
+    norm_ev_dehyphen = _normalize_for_match(_dehyphenate_wraps(candidate_ev))
+
+    pos = norm_source.find(norm_ev)
+    if pos != -1:
+        return candidate_ev, _locate_clause_window(norm_source, pos, len(norm_ev))
+    if norm_ev_dehyphen in dehyphenated_source:
+        dpos = dehyphenated_source.find(norm_ev_dehyphen)
+        return candidate_ev, _locate_clause_window(dehyphenated_source, dpos, len(norm_ev_dehyphen))
+
+    best_line = ""
+    best_score = 0.0
+    for line in source_lines:
+        line_norm = _normalize_for_match(line)
+        if len(line_norm) < 6:
+            continue
+        score = float(fuzz.partial_ratio(norm_ev, line_norm))
+        if score > best_score:
+            best_score = score
+            best_line = line
+    if best_score >= 92.0:
+        if len(best_line) <= max_chars:
+            return best_line, _normalize_for_match(best_line)
+        truncated_line = best_line[:max_chars].rstrip()
+        if not anchor_token or _normalize_for_match(anchor_token) in _normalize_for_match(
+            truncated_line
+        ):
+            return truncated_line, _normalize_for_match(truncated_line)
+    return None
+
+
 def verify_skill_evidence(
     skills: Sequence[ExtractedSkill],
     *,
     extracted_text: str,
 ) -> tuple[list[ExtractedSkill], list[EvidenceDrop]]:
     """Keep only skills with verified <=200-char resume evidence showing real possession."""
-    norm_source = _normalize_for_match(extracted_text)
-    dehyphenated_source = _normalize_for_match(_dehyphenate_wraps(extracted_text))
     drops: list[EvidenceDrop] = []
     verified: list[ExtractedSkill] = []
-    source_lines = [line.strip() for line in extracted_text.splitlines() if line.strip()]
 
     for skill in skills:
         raw_ev = skill.evidence.strip()
         if not raw_ev:
             drops.append(EvidenceDrop(reason="skill_evidence_empty"))
             continue
+        if len(raw_ev) > MAX_EVIDENCE_CHARS and _normalize_for_match(
+            raw_ev[:MAX_EVIDENCE_CHARS].rstrip()
+        ) not in _normalize_for_match(extracted_text):
+            drops.append(EvidenceDrop(reason="skill_evidence_too_long"))
+            continue
 
-        # Strictly enforce <=200-char limit; only keep prefix if it remains an exact resume match.
-        candidate_ev = raw_ev
-        if len(candidate_ev) > MAX_EVIDENCE_CHARS:
-            prefix = candidate_ev[:MAX_EVIDENCE_CHARS].rstrip()
-            if _normalize_for_match(prefix) not in norm_source:
-                drops.append(EvidenceDrop(reason="skill_evidence_too_long"))
-                continue
-            candidate_ev = prefix
-
-        norm_ev = _normalize_for_match(candidate_ev)
-        norm_ev_dehyphen = _normalize_for_match(_dehyphenate_wraps(candidate_ev))
-
-        pos = norm_source.find(norm_ev)
-        matched_clause: str | None = None
-        final_ev = candidate_ev
-
-        if pos != -1:
-            matched_clause = _locate_clause_window(norm_source, pos, len(norm_ev))
-        elif norm_ev_dehyphen in dehyphenated_source:
-            dpos = dehyphenated_source.find(norm_ev_dehyphen)
-            matched_clause = _locate_clause_window(dehyphenated_source, dpos, len(norm_ev_dehyphen))
-        else:
-            # Strict formatting-only recovery for broken PDF line wraps/spacing.
-            best_line = ""
-            best_score = 0.0
-            for line in source_lines:
-                line_norm = _normalize_for_match(line)
-                if len(line_norm) < 6:
-                    continue
-                score = float(fuzz.partial_ratio(norm_ev, line_norm))
-                if score > best_score:
-                    best_score = score
-                    best_line = line
-            if best_score >= 92.0 and len(best_line) <= MAX_EVIDENCE_CHARS:
-                final_ev = best_line
-                matched_clause = _normalize_for_match(best_line)
-            elif best_score >= 92.0:
-                truncated_line = best_line[:MAX_EVIDENCE_CHARS].rstrip()
-                if _normalize_for_match(skill.name) in _normalize_for_match(truncated_line):
-                    final_ev = truncated_line
-                    matched_clause = _normalize_for_match(truncated_line)
-
-        if matched_clause is None:
+        matched = verify_snippet_in_text(
+            raw_ev,
+            source_text=extracted_text,
+            anchor_token=skill.name,
+            max_chars=MAX_EVIDENCE_CHARS,
+        )
+        if matched is None:
             drops.append(EvidenceDrop(reason="skill_evidence_missing"))
             continue
+        final_ev, matched_clause = matched
 
         if _has_disqualifying_claim(final_ev) or _has_disqualifying_claim(matched_clause):
             drops.append(EvidenceDrop(reason="skill_claim_disqualified"))

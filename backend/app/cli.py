@@ -3,6 +3,7 @@
 import asyncio
 from pathlib import Path
 from typing import Annotated
+from uuid import UUID
 
 import typer
 import uvicorn
@@ -13,6 +14,7 @@ from app.core.logging import configure_logging, get_logger
 from app.core.loop import selector_loop_factory
 from app.db.session import get_engine, get_session_factory
 from app.resume.taxonomy_seed import seed_taxonomy
+from app.services.job_enrichment_service import JobEnrichmentService
 from app.services.job_ingestion_service import JobIngestionService
 
 cli = typer.Typer(name="getswydd", help="GetSwydd operator CLI.", no_args_is_help=True)
@@ -229,6 +231,71 @@ def purge_source_cmd(
         typer.echo(f"{verb} {count} cached job(s) for source(s): {', '.join(names)}")
 
     asyncio.run(_purge(), loop_factory=selector_loop_factory)
+
+
+@cli.command()
+def enrich(
+    limit: Annotated[
+        int | None,
+        typer.Option(help="Max pending active jobs to enrich this run"),
+    ] = None,
+    embed_limit: Annotated[
+        int | None,
+        typer.Option(help="Max active jobs to embed this run"),
+    ] = None,
+    skip_embed: Annotated[
+        bool,
+        typer.Option("--skip-embed", help="Skip job embedding generation stage"),
+    ] = False,
+    embed_only: Annotated[
+        bool,
+        typer.Option("--embed-only", help="Run only batch embedding stage"),
+    ] = False,
+    job_id: Annotated[
+        UUID | None,
+        typer.Option(help="Optional single job UUID to re-enrich and/or embed"),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="Count eligible jobs and estimate token/USD cost without DB writes or LLM calls",
+        ),
+    ] = False,
+) -> None:
+    """Enrich active job postings (deterministic-first + LLM) and generate 1536-dim embeddings."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    if dry_run:
+        typer.echo(
+            "DRY RUN: estimating candidates and token/USD budget with zero DB writes or LLM calls."
+        )
+
+    async def _enrich() -> None:
+        engine = get_engine()
+        factory = get_session_factory()
+        service = JobEnrichmentService(engine=engine, session_factory=factory, settings=settings)
+        try:
+            result = await service.run_enrich(
+                limit=limit,
+                embed_limit=embed_limit,
+                skip_embed=skip_embed,
+                embed_only=embed_only,
+                job_id=job_id,
+                dry_run=dry_run,
+            )
+        finally:
+            await engine.dispose()
+        typer.echo(
+            f"enrich status={result.status} dry_run={result.dry_run} "
+            f"candidates_enrich={result.candidates_enrich} det={result.enriched_deterministic} "
+            f"llm={result.enriched_llm} expired={result.expired_on_enrich} "
+            f"candidates_embed={result.candidates_embed} embedded={result.embedded_total} "
+            f"llm_tokens={result.llm_tokens_used} embed_tokens={result.embed_tokens_used} "
+            f"est_cost_usd=${result.estimated_cost_usd} errors={result.enrich_errors}"
+        )
+
+    asyncio.run(_enrich(), loop_factory=selector_loop_factory)
 
 
 if __name__ == "__main__":
