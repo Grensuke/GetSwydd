@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 **Branch:** `feat/m2-resume-upload`
-**Status:** Ready for Re-Review (M2 review fixes + embedded hyperlink extraction completed; awaiting Hero's approval before merging to `main`, tagging `m2-approved`, and starting M3)
+**Status:** **Approved (`m2-approved`)** — M2 review fixes and embedded hyperlink extraction verified; merged to `main` and tagged `m2-approved`.
 
 ---
 
@@ -64,4 +64,4 @@ M3 (**Resume Understanding, Taxonomy Normalization, Embeddings & Gold-Set Evals*
 - `resumes` (`id`, `user_id`, `extracted_text`, `extracted_links`, `status = 'parsed'`, `is_active`), `exclude_contact_links()`, `MultimodalExtractor`, and atomic `LocalDiskStorage`.
 - Hero's 10–15 real/consenting friends' resumes in `data/private/` (Groq-only while `GEMINI_TIER=free`, calibrating `min_extracted_alpha_ratio` and benchmarking extraction/embedding models).
 
-**Next step:** Awaiting Hero's explicit re-review approval before merging `feat/m2-resume-upload` to `main`, tagging `m2-approved`, and preparing M3.
+**Next step:** Merged `feat/m2-resume-upload` into `main`, tagged `m2-approved`, and proceeded to M3.

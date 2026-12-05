@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-03
 - **Branch:** `feat/m3-resume-understanding` (branched from `main` / `m2-approved` at `68365aa`)
-- **Status:** Ready for Review (M3 code review fixes completed & verified; awaiting Hero's explicit approval before merging, tagging `m3-approved`, and starting M4)
+- **Status:** **Approved (`m3-approved`)** — M3 code review fixes verified; merged to `main` and tagged `m3-approved`.
 
 ---
 
@@ -69,4 +69,4 @@
 M4 (**Profile Review, Confirmation & Embedding Persistence UI**) builds directly on:
 - Draft profiles stored with `confirmed_by_user=FALSE, is_active=FALSE` (`GET /api/v1/profile`), `GET /api/v1/skills/taxonomy`, M4's atomic confirmation transaction (setting `confirmed_by_user=TRUE, is_active=TRUE` while deactivating any prior active profile under `pg_advisory_xact_lock('profile:<user_id>')`), and re-computing `profile_text` + `1536`-dim embedding whenever the student edits their draft.
 
-**Next step:** Awaiting Hero's explicit approval of this M3 checkpoint before merging `feat/m3-resume-understanding` to `main`, tagging `m3-approved`, or starting M4.
+**Next step:** Merged `feat/m3-resume-understanding` into `main`, tagged `m3-approved`, and proceeded to M4.

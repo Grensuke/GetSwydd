@@ -1,7 +1,7 @@
 # Milestone M5 Checkpoint — Job Ingestion Pipeline
 
 **Branch:** `feat/m5-job-ingestion`
-**Status:** Ready for Hero's M5 review and approval before starting Milestone M6.
+**Status:** **Approved (`m5-approved`)** — M5 job ingestion verified; merged to `main` and tagged `m5-approved`.
 
 ---
 
@@ -68,4 +68,4 @@
 
 ## 5. What Milestone M6 Depends On
 - Active normalized postings in `jobs` (`is_active = TRUE` with `embedding IS NULL` and `content_hash` change tracking) ready for M6 `JobEnrichment` structured extraction, skill taxonomy linking, high-confidence deadline parsing, and `gemini-embedding-001` (`1536`-dim) vector generation.
-- Ready for Hero's explicit M5 approval (and PR merge / `m5-approved` tag) before starting Milestone M6.
+- Merged `feat/m5-job-ingestion` into `main`, tagged `m5-approved`, and proceeded to Milestone M6 (Job Enrichment).

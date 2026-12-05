@@ -1,7 +1,7 @@
 # Milestone M4 Checkpoint — Profile Review, Confirmation, Versioning & Preferences
 
 **Branch:** `feat/m4-profile-review`
-**Status:** Ready for Hero's final M4 approval (Gate 1 approved; Gate 2 complete).
+**Status:** **Approved (`m4-approved`)** — Gate 1 and Gate 2 verified; merged to `main` and tagged `m4-approved`.
 
 ---
 
@@ -53,4 +53,4 @@
 
 ## 5. What Milestone M5 Depends On
 - Confirmed active profiles (`profiles.is_active = TRUE AND confirmed_by_user = TRUE`) and persisted `preferences` rows (`opportunity_types`, `desired_roles`, `locations` canonicalized via `app/core/locations.py`, `remote_ok`, INR floors, `graduation_year`) provide the exact user inputs consumed by M5/M7 matching and ranking.
-- Ready for Hero's explicit M4 approval (and PR merge / `m4-approved` tag) before starting Milestone M5 (Job Ingestion).
+- Merged `feat/m4-profile-review` into `main`, tagged `m4-approved`, and proceeded to Milestone M5 (Job Ingestion).
