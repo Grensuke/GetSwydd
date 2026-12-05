@@ -93,6 +93,7 @@ export function Providers({ children }: { children: ReactNode }) {
           {children}
           <Toaster
             position="bottom-right"
+            expand
             toastOptions={{
               className:
                 "bg-surface text-text border border-border rounded-xl shadow-[var(--shadow-float)]",

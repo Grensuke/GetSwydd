@@ -2,12 +2,16 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 
 import type {
+  MatchDetailPublic,
+  MatchListResponse,
   PreferencesPublic,
   ProfileVersionItem,
   ProfileWorkspaceStatePublic,
   ResumeDetail,
   ResumePublic,
+  SavedJobsListResponse,
   SkillTaxonomyItem,
+  UserJobStatus,
   UserPublic,
 } from "@/lib/api-client";
 
@@ -185,5 +189,98 @@ export async function getServerPreferences(): Promise<PreferencesPublic | null> 
     return (await res.json()) as PreferencesPublic;
   } catch {
     return null;
+  }
+}
+
+export async function getServerProfileState(): Promise<ProfileWorkspaceStatePublic> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return { active: null, draft: null };
+  }
+  try {
+    const res = await fetch(`${BACKEND_INTERNAL_URL}/api/v1/profile/state`, {
+      headers: { Cookie: cookieHeader },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { active: null, draft: null };
+    }
+    return (await res.json()) as ProfileWorkspaceStatePublic;
+  } catch {
+    return { active: null, draft: null };
+  }
+}
+
+export async function getServerMatches(params?: {
+  limit?: number;
+  offset?: number;
+}): Promise<{ data: MatchListResponse | null; errorStatus: number | null }> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return { data: null, errorStatus: 401 };
+  }
+  const qs = new URLSearchParams();
+  if (params?.limit !== undefined) qs.set("limit", String(params.limit));
+  if (params?.offset !== undefined) qs.set("offset", String(params.offset));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  try {
+    const res = await fetch(`${BACKEND_INTERNAL_URL}/api/v1/matches${suffix}`, {
+      headers: { Cookie: cookieHeader },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { data: null, errorStatus: res.status };
+    }
+    return { data: (await res.json()) as MatchListResponse, errorStatus: null };
+  } catch {
+    return { data: null, errorStatus: 503 };
+  }
+}
+
+export async function getServerSavedJobs(
+  status?: Exclude<UserJobStatus, "new">,
+): Promise<{ data: SavedJobsListResponse | null; errorStatus: number | null }> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return { data: null, errorStatus: 401 };
+  }
+  const suffix = status ? `?status=${encodeURIComponent(status)}` : "";
+  try {
+    const res = await fetch(`${BACKEND_INTERNAL_URL}/api/v1/jobs/saved${suffix}`, {
+      headers: { Cookie: cookieHeader },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { data: null, errorStatus: res.status };
+    }
+    return { data: (await res.json()) as SavedJobsListResponse, errorStatus: null };
+  } catch {
+    return { data: null, errorStatus: 503 };
+  }
+}
+
+export async function getServerJobDetail(jobId: string): Promise<{
+  data: MatchDetailPublic | null;
+  notFound: boolean;
+  errorStatus: number | null;
+}> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return { data: null, notFound: false, errorStatus: 401 };
+  }
+  try {
+    const res = await fetch(`${BACKEND_INTERNAL_URL}/api/v1/jobs/${encodeURIComponent(jobId)}`, {
+      headers: { Cookie: cookieHeader },
+      cache: "no-store",
+    });
+    if (res.status === 404 || res.status === 422) {
+      return { data: null, notFound: true, errorStatus: res.status };
+    }
+    if (!res.ok) {
+      return { data: null, notFound: false, errorStatus: res.status };
+    }
+    return { data: (await res.json()) as MatchDetailPublic, notFound: false, errorStatus: null };
+  } catch {
+    return { data: null, notFound: false, errorStatus: 503 };
   }
 }

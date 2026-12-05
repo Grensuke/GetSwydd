@@ -76,5 +76,6 @@ This file defines the standing rules for **GetSwydd** (Phase 1). It mirrors Sect
 - Business logic lives in service modules, never in route handlers. Repositories wrap database access.
 - No unused dependencies; pin versions via lockfile (`uv.lock`, `package-lock.json`); record why each major dependency exists in `docs/decisions.md`.
 - Git: feature branch per milestone, conventional commits (`feat:`, `fix:`, `docs:`, `chore:`, `test:`), clean history, and a tag at the end of each approved milestone (`m0-approved`, `m1-approved`, etc.).
+- Local CI verification checklist (run before every push): `uv run ruff check app tests`, `uv run ruff format --check app tests`, `uv run mypy app tests`, `uv run alembic upgrade head` on test DB, `uv run pytest -v`, plus `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` in `frontend/`.
 - Every public behavior change updates the relevant doc in the same commit.
 - Prefer boring, well-documented solutions over clever ones.

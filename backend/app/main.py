@@ -11,6 +11,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
+from app.api.jobs import router as jobs_router
+from app.api.matches import router as matches_router
 from app.api.me import router as me_router
 from app.api.preferences import router as preferences_router
 from app.api.profiles import profile_router, skills_router
@@ -21,6 +23,7 @@ from app.core.logging import configure_logging, get_logger, request_id_ctx
 from app.core.rate_limit import handle_rate_limit_exceeded, limiter
 from app.core.upload_limit import UploadSizeLimitMiddleware
 from app.db.session import get_engine, get_session_factory
+from app.services.match_service import recover_stuck_match_runs_on_startup
 from app.services.resume_service import recover_stuck_resumes_on_startup
 
 logger = get_logger(__name__)
@@ -44,8 +47,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
                 "Recovered interrupted resume extraction jobs on startup",
                 extra={"extra_fields": {"recovered_count": recovered}},
             )
+        recovered_matches = await recover_stuck_match_runs_on_startup(get_session_factory())
+        if recovered_matches:
+            logger.warning(
+                "Recovered interrupted match runs on startup",
+                extra={"extra_fields": {"recovered_count": recovered_matches}},
+            )
     except SQLAlchemyError:
-        logger.warning("Skipping startup resume recovery sweep; database not ready.")
+        logger.warning("Skipping startup recovery sweeps; database not ready.")
     logger.info("GetSwydd backend starting", extra={"extra_fields": {"env": settings.app_env}})
     yield
     await get_engine().dispose()
@@ -98,6 +107,8 @@ def create_app() -> FastAPI:
     app.include_router(profile_router, prefix="/api/v1")
     app.include_router(skills_router, prefix="/api/v1")
     app.include_router(preferences_router, prefix="/api/v1")
+    app.include_router(matches_router, prefix="/api/v1")
+    app.include_router(jobs_router, prefix="/api/v1")
     return app
 
 

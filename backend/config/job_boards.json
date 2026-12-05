@@ -15,10 +15,12 @@
     "requests_per_second": 1.0,
     "queries": [
       {"what": "software intern"},
+      {"what": "sde intern"},
       {"what": "software engineer fresher"},
+      {"what": "graduate engineer trainee"},
+      {"what": "data science intern"},
       {"what": "backend developer"},
-      {"what": "frontend developer"},
-      {"what": "data science intern"}
+      {"what": "frontend developer"}
     ]
   },
   "manual_csv": {
@@ -58,7 +60,16 @@
     "togetherai",
     "turing",
     "cloudflare",
-    "scaleai"
+    "scaleai",
+    "purestorage",
+    "highradius",
+    "smartsheet",
+    "gleanwork",
+    "twilio",
+    "contentstack",
+    "commerceiq",
+    "starburst",
+    "jfrog"
   ],
   "lever_sites": [
     "paytm",
@@ -68,6 +79,7 @@
     "cred",
     "fampay",
     "wealthfront",
-    "spotify"
+    "spotify",
+    "mindtickle"
   ]
 }

@@ -21,6 +21,7 @@ from app.llm.rate_limit import (
 from app.llm.router import LLMRouter
 from app.main import create_app
 from app.services.auth_service import forgot_password_limiter, resend_email_limiter
+from app.services.match_service import wait_for_pending_match_tasks
 from app.storage.local import LocalDiskStorage
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
@@ -119,6 +120,7 @@ async def pg_client(db_session: AsyncSession, tmp_path: Path) -> AsyncIterator[A
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client
+    await wait_for_pending_match_tasks()
     set_budget_session_factory_override(None)
     limiter.reset()
     resend_email_limiter.reset()

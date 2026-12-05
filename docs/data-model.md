@@ -275,3 +275,52 @@
 - `stats_json` `JSONB NOT NULL DEFAULT '{}'::jsonb` *(per-source fetched/filtered/inserted/updated/unchanged/deduped/deactivated/errors/warnings; credential-redacted)*
 - `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
 - Index: `ix_pipeline_runs_kind_started (kind, started_at DESC)`
+
+### `match_runs` (`0011_m7_matching_tables`)
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `user_id` `UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`
+- `profile_id` `UUID NULL REFERENCES profiles(id) ON DELETE CASCADE`
+- `trigger` `VARCHAR(32) NOT NULL CHECK (trigger IN ('manual_refresh', 'profile_confirm', 'daily_cron', 'cli', 'eval'))`
+- `status` `VARCHAR(32) NOT NULL CHECK (status IN ('queued', 'running', 'success', 'partial_success', 'failed', 'skipped_locked'))`
+- `total_candidates` `INTEGER NOT NULL DEFAULT 0`
+- `passed_filter` `INTEGER NOT NULL DEFAULT 0`
+- `unembedded_isolated_count` `INTEGER NOT NULL DEFAULT 0`
+- `reranked_count` `INTEGER NOT NULL DEFAULT 0`
+- `llm_tokens_used` `INTEGER NOT NULL DEFAULT 0`
+- `llm_unavailable_reason` `VARCHAR(160) NULL`
+- `error_code` `VARCHAR(64) NULL` *(e.g. `MATCH_RUN_INTERRUPTED` recovered on startup)*
+- `error_message` `TEXT NULL`
+- `started_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`, `finished_at` `TIMESTAMPTZ NULL`
+- `created_at` / `updated_at` `TIMESTAMPTZ`
+- Indexes: `ix_match_runs_user_started (user_id, started_at)`, `ix_match_runs_status_started (status, started_at)`
+
+### `matches` (`0011_m7_matching_tables`)
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `user_id` `UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`
+- `profile_id` `UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE`
+- `job_id` `UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE`
+- `run_id` `UUID NULL REFERENCES match_runs(id) ON DELETE SET NULL`
+- `skill_overlap_score` `DOUBLE PRECISION NOT NULL CHECK (0..100)`
+- `semantic_score` `DOUBLE PRECISION NULL CHECK (NULL OR 0..100)`
+- `candidate_score` `DOUBLE PRECISION NOT NULL CHECK (0..100)`
+- `llm_fit_score` `DOUBLE PRECISION NULL CHECK (NULL OR 0..100)`
+- `final_score` `DOUBLE PRECISION NOT NULL CHECK (0..100)`
+- `llm_reranked` `BOOLEAN NOT NULL DEFAULT FALSE`
+- `llm_unavailable_reason` `VARCHAR(160) NULL`
+- `matched_skills` `TEXT[] NOT NULL DEFAULT '{}'`
+- `missing_skills` `TEXT[] NOT NULL DEFAULT '{}'`
+- `reasons` `TEXT[] NOT NULL DEFAULT '{}'`
+- `red_flags` `TEXT[] NOT NULL DEFAULT '{}'`
+- `priority` `VARCHAR(16) NOT NULL CHECK (priority IN ('apply_soon', 'good_fit', 'ok'))`
+- `rerank_cache_key` `VARCHAR(255) NULL`
+- `rerank_provider` `VARCHAR(32) NULL`, `rerank_model` `VARCHAR(96) NULL`
+- `created_at` / `updated_at` `TIMESTAMPTZ`
+- Constraints & Indexes: `uq_matches_profile_job UNIQUE (profile_id, job_id)`, `ix_matches_user_profile_rank`, `ix_matches_job_id`, `ix_matches_cache_key`
+
+### `user_job_status` (`0011_m7_matching_tables`)
+- `user_id` `UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`
+- `job_id` `UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE`
+- `status` `VARCHAR(16) NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'saved', 'dismissed', 'applied'))`
+- `created_at` / `updated_at` `TIMESTAMPTZ`
+- Primary Key: `(user_id, job_id)`
+- Index: `ix_user_job_status_user_state_updated (user_id, status, updated_at)`

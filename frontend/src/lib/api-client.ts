@@ -21,6 +21,17 @@ export type SkillSource = ProfileSkillPublic["source"];
 export type InferredSeniority = NonNullable<ResumeProfile["inferred_seniority"]>;
 export type PreferencesPublic = components["schemas"]["PreferencesPublic"];
 export type PreferencesUpdate = components["schemas"]["PreferencesUpdate"];
+export type MatchItemPublic = components["schemas"]["MatchItemPublic"];
+export type MatchJobSummaryPublic = components["schemas"]["MatchJobSummaryPublic"];
+export type MatchListResponse = components["schemas"]["MatchListResponse"];
+export type MatchRefreshAcceptedResponse = components["schemas"]["MatchRefreshAcceptedResponse"];
+export type MatchRunPublic = components["schemas"]["MatchRunPublic"];
+export type MatchDetailPublic = components["schemas"]["MatchDetailPublic"];
+export type SavedJobItemPublic = components["schemas"]["SavedJobItemPublic"];
+export type SavedJobsListResponse = components["schemas"]["SavedJobsListResponse"];
+export type JobStatusUpdateResponse = components["schemas"]["JobStatusUpdateResponse"];
+export type ApplyPriority = MatchItemPublic["priority"];
+export type UserJobStatus = MatchItemPublic["user_status"];
 
 export interface ApiErrorBody {
   error?: {

@@ -1,26 +1,33 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
 
-import { EmptyState } from "@/components/empty-state";
-import { Button } from "@/components/ui/button";
+import { SavedJobsWorkspace } from "@/components/saved-jobs-workspace";
+import { SessionUnavailable } from "@/components/session-unavailable";
+import { getServerSavedJobs, getServerSession } from "@/lib/server-auth";
 
-export default function SavedPage() {
+export default async function SavedPage() {
+  const [{ user, needsRefresh, temporaryError }, savedState] = await Promise.all([
+    getServerSession(),
+    getServerSavedJobs(),
+  ]);
+
+  if (temporaryError) {
+    return <SessionUnavailable retryHref="/saved" />;
+  }
+  if (!user) {
+    if (needsRefresh) {
+      redirect("/api/v1/auth/session?next=%2Fsaved");
+    }
+    redirect("/login");
+  }
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text">Saved openings</h1>
-        <p className="mt-1 text-[16px] text-text-muted">
-          Track internships and roles you bookmark or mark as applied.
-        </p>
-      </div>
-      <EmptyState
-        title="No saved jobs yet"
-        description="Bookmark matches from your dashboard to keep deadlines and status notes organized here."
-        action={
-          <Button asChild variant="outline" className="min-h-[44px]">
-            <Link href="/dashboard">Back to dashboard</Link>
-          </Button>
-        }
-      />
-    </div>
+    <SavedJobsWorkspace
+      initialItems={savedState.data?.items ?? []}
+      initialErrorMessage={
+        savedState.errorStatus
+          ? "Could not load your saved openings right now. Click Retry to reload."
+          : null
+      }
+    />
   );
 }

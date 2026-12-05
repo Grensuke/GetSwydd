@@ -44,7 +44,8 @@ You extract structured metadata from public Indian student job and internship po
    - Never extract negated skills ("no prior Rust required"). Never convert pay units.
    - Return [] (empty array) when list fields have no items.
 5. Eligibility rule: extract min_grad_year, max_grad_year, allowed_degrees, allowed_branches,
-   min_cgpa, or max_experience_years ONLY when stated as explicit requirements; return null / []
+   min_cgpa, min_experience_years, or max_experience_years ONLY when stated as explicit
+   requirements; ignore preferred/nice-to-have years or company history years, and return null / []
    when uncertain so candidates are never wrongly excluded.
 
 # Format
@@ -57,6 +58,7 @@ _ANCHOR_SENTENCE_RE = re.compile(
     r"closes\s+on|submission\s+ends|submit\s+(?:\w+\s+)?by|"
     r"valid\s+(?:till|until)|due\s+date|within\s+\d+\s*(?:days?|weeks?|months?)|"
     r"stipend|salary|ctc|lpa|inr|rs\.?|batch|cgpa|gpa|graduat|b\.?tech|b\.?e\.?|mca|"
+    r"experience|years?|yrs?|fresher|"
     r"remote|work\s+from\s+home"
     r")\b"
 )

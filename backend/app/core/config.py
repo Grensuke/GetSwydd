@@ -156,6 +156,29 @@ class Settings(BaseSettings):
     daily_run_cron: str = "0 6 * * *"
     strong_match_threshold: int = 75
     match_rerank_top_n: int = 10
+    match_skill_weight: float = 0.65
+    match_semantic_weight: float = 0.35
+    match_semantic_floor: float = 0.35
+    match_semantic_ceil: float = 0.85
+    match_candidate_weight: float = 0.40
+    match_llm_weight: float = 0.60
+    match_exp_1_to_2yr_penalty: float = 15.0
+    match_exp_preferred_penalty: float = 8.0
+    match_seniority_manager_penalty: float = 15.0
+    match_seniority_associate_penalty: float = 8.0
+    match_cohort_year_mismatch_penalty: float = 20.0
+    match_apply_soon_threshold: int = 78
+    match_apply_soon_deadline_days: int = 7
+    match_min_candidate_score: float = 30.0
+    match_min_tier1_candidate_score: float = 35.0
+    match_max_rerank_calls_per_user_per_day: int = 10
+    match_max_llm_tokens_per_user_per_day: int = 15_000
+    match_tpd_shared_reserve_tokens: int = 75_000
+    match_rerank_max_input_chars: int = 2_800
+    match_rerank_max_output_tokens: int = 700
+    match_rerank_max_reasoning_tokens: int = 400
+    match_rerank_timeout_seconds: float = 25.0
+    match_rerank_rate_limit_wait_seconds: float = 90.0
     deadline_reminder_days: str = "3,1"
 
     # Frontend Internal

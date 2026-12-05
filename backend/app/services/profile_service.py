@@ -40,6 +40,7 @@ from app.resume.evidence import (
     find_evidence_span,
     verify_skill_evidence,
 )
+from app.resume.implications import augment_profile_skills_with_taxonomy_and_implications
 from app.resume.normalizer import NormalizedSkillRecord, SkillNormalizer
 from app.resume.sanitizer import SanitizationReport, sanitize_resume_profile
 from app.schemas.profile import (
@@ -149,7 +150,12 @@ async def run_profile_extraction_pipeline(
         settings=settings,
         base_ctx=extract_ctx,
     )
-    normalized_skills = _dedupe_normalized_skills(normalized_raw)
+    augmented_raw = augment_profile_skills_with_taxonomy_and_implications(
+        extracted_text=extracted_text,
+        existing_records=normalized_raw,
+        taxonomy_skills=taxonomy_skills,
+    )
+    normalized_skills = _dedupe_normalized_skills(augmented_raw)
     profile_text = build_profile_text(final_profile, normalized_skills)
 
     if generate_embedding:

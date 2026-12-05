@@ -27,7 +27,7 @@ test:
 	cd frontend && npm test
 
 lint:
-	cd backend && uv run ruff check app tests && uv run mypy app tests
+	cd backend && uv run ruff check app tests && uv run ruff format --check app tests && uv run mypy app tests
 	cd frontend && npm run lint && npm run typecheck
 
 ui-check: fixtures

@@ -12,10 +12,14 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
 from app.core.loop import selector_loop_factory
+from app.db.repositories.match_repo import MatchRepository
 from app.db.session import get_engine, get_session_factory
+from app.jobs.url_verifier import verify_active_apply_urls
 from app.resume.taxonomy_seed import seed_taxonomy
 from app.services.job_enrichment_service import JobEnrichmentService
 from app.services.job_ingestion_service import JobIngestionService
+from app.services.match_service import MatchService
+from app.services.profile_embedding_rebuild import rebuild_profile_embeddings
 
 cli = typer.Typer(name="getswydd", help="GetSwydd operator CLI.", no_args_is_help=True)
 logger = get_logger(__name__)
@@ -302,6 +306,134 @@ def enrich(
         )
 
     asyncio.run(_enrich(), loop_factory=selector_loop_factory)
+
+
+@cli.command("backfill-deterministic-skills")
+def backfill_deterministic_skills(
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Preview count only")] = False,
+) -> None:
+    """Populate deterministic skills and experience metadata on unenriched active survivors."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+
+    async def _run() -> None:
+        engine = get_engine()
+        service = JobEnrichmentService(
+            engine=engine, session_factory=get_session_factory(), settings=settings
+        )
+        try:
+            stats = await service.populate_deterministic_skills(dry_run=dry_run)
+        finally:
+            await engine.dispose()
+        typer.echo(
+            f"backfill-deterministic-skills dry_run={dry_run} "
+            f"candidates={stats['candidates']} updated={stats['updated']} "
+            f"excluded_skipped={stats['excluded_skipped']}"
+        )
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
+@cli.command("rebuild-profile-embeddings")
+def rebuild_profile_embeddings_cmd(
+    user_id: Annotated[UUID | None, typer.Option(help="Optional user UUID filter")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Preview count only")] = False,
+) -> None:
+    """Re-embed active confirmed profiles under RETRIEVAL_QUERY honoring GEMINI_TIER privacy."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+
+    async def _run() -> None:
+        engine = get_engine()
+        try:
+            summary = await rebuild_profile_embeddings(
+                get_session_factory(),
+                settings=settings,
+                user_id=user_id,
+                dry_run=dry_run,
+            )
+        finally:
+            await engine.dispose()
+        typer.echo(
+            f"rebuild-profile-embeddings dry_run={dry_run} candidates={summary.candidates} "
+            f"rebuilt={summary.rebuilt} skipped_privacy={summary.skipped_privacy} "
+            f"failed={summary.failed}"
+        )
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
+@cli.command("verify-apply-urls")
+def verify_apply_urls_cmd(
+    limit: Annotated[int, typer.Option(help="Max active jobs to inspect")] = 100,
+    source: Annotated[str | None, typer.Option(help="Optional job_source name filter")] = None,
+    rps: Annotated[float, typer.Option(help="Max requests per second per host")] = 1.0,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Check URLs without DB writes")
+    ] = False,
+) -> None:
+    """Politely verify active job apply_urls honoring robots.txt and host rate limits."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+
+    async def _run() -> None:
+        engine = get_engine()
+        try:
+            summary = await verify_active_apply_urls(
+                get_session_factory(),
+                settings=settings,
+                limit=limit,
+                source_name=source,
+                dry_run=dry_run,
+                requests_per_second=rps,
+            )
+        finally:
+            await engine.dispose()
+        typer.echo(
+            f"verify-apply-urls dry_run={dry_run} checked={summary.checked} alive={summary.alive} "
+            f"deactivated={summary.deactivated} skipped_robots={summary.skipped_robots} "
+            f"skipped_transient={summary.skipped_transient} errors={len(summary.errors)}"
+        )
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
+@cli.command("match")
+def match_cmd(
+    user_id: Annotated[UUID | None, typer.Option(help="Run matching for one user UUID")] = None,
+    top_n: Annotated[int | None, typer.Option(help="Override top-N LLM re-rank limit")] = None,
+    skip_llm: Annotated[bool, typer.Option("--skip-llm", help="Deterministic Tier-2 only")] = False,
+) -> None:
+    """Compute M7 job matches for one user or all active confirmed users."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+
+    async def _run() -> None:
+        engine = get_engine()
+        factory = get_session_factory()
+        svc = MatchService(engine=engine, session_factory=factory, settings=settings)
+        try:
+            if user_id is not None:
+                target_ids = [user_id]
+            else:
+                async with factory() as db:
+                    target_ids = await MatchRepository(db).list_active_confirmed_user_ids()
+            for uid in target_ids:
+                res = await svc.execute_match_run(
+                    user_id=uid,
+                    trigger="cli",
+                    top_n_override=top_n,
+                    skip_llm=skip_llm,
+                )
+                typer.echo(
+                    f"match user={uid} status={res.status} passed={res.passed_filter} "
+                    f"isolated={res.unembedded_isolated_count} reranked={res.reranked_count} "
+                    f"tokens={res.llm_tokens_used} unavailable={res.llm_unavailable_reason}"
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
 
 
 if __name__ == "__main__":
