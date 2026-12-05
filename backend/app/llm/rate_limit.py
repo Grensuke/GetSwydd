@@ -3,13 +3,15 @@
 import asyncio
 import contextlib
 import math
+import re
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from email.utils import parsedate_to_datetime
 from typing import Protocol
 from uuid import UUID, uuid4
 
@@ -49,6 +51,73 @@ def estimate_cost_usd(model: str, input_tokens: int, output_tokens: int) -> Deci
         Decimal(max(0, output_tokens)) * out_rate / million
     )
     return cost.quantize(Decimal("0.000001"))
+
+
+_DURATION_PART_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)(?![a-z])", re.IGNORECASE)
+_TRY_AGAIN_RE = re.compile(
+    r"try\s+again\s+in\s+((?:\d+(?:\.\d+)?\s*(?:ms|s|m|h|d)(?![a-z])\s*)+)",
+    re.IGNORECASE,
+)
+
+
+def parse_duration_seconds(raw: str | None) -> float | None:
+    """Parse seconds, Go duration strings (e.g. '19.44s', '1m26.4s', '585ms'), or HTTP dates."""
+    if not raw:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        val = float(text)
+        return max(0.0, val) if math.isfinite(val) else None
+    except ValueError:
+        pass
+
+    parts = _DURATION_PART_RE.findall(text)
+    if parts:
+        mult = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
+        total = sum(float(num) * mult[unit.lower()] for num, unit in parts)
+        return max(0.0, total)
+
+    try:
+        dt = parsedate_to_datetime(text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return max(0.0, (dt - datetime.now(UTC)).total_seconds())
+    except (TypeError, ValueError):
+        return None
+
+
+def extract_rate_limit_reset_seconds(
+    headers: Mapping[str, str] | None,
+    error_text: str = "",
+) -> tuple[float | None, str | None]:
+    """Extract provider retry wait seconds and limit category (TPD/TPM/RPM/RPD) from 429s."""
+    lower_hdrs = {k.lower(): v for k, v in (headers or {}).items()}
+    candidates: list[float] = []
+    for hdr in ("retry-after", "x-ratelimit-reset-tokens", "x-ratelimit-reset-requests"):
+        parsed = parse_duration_seconds(lower_hdrs.get(hdr))
+        if parsed is not None and parsed > 0:
+            candidates.append(parsed)
+
+    msg_match = _TRY_AGAIN_RE.search(error_text or "")
+    if msg_match:
+        parsed_msg = parse_duration_seconds(msg_match.group(1))
+        if parsed_msg is not None and parsed_msg > 0:
+            candidates.append(parsed_msg)
+
+    low_msg = (error_text or "").lower()
+    limit_kind: str | None = None
+    if "tokens per day" in low_msg or "(tpd)" in low_msg:
+        limit_kind = "TPD"
+    elif "tokens per minute" in low_msg or "(tpm)" in low_msg:
+        limit_kind = "TPM"
+    elif "requests per day" in low_msg or "(rpd)" in low_msg:
+        limit_kind = "RPD"
+    elif "requests per minute" in low_msg or "(rpm)" in low_msg:
+        limit_kind = "RPM"
+
+    return (max(candidates) if candidates else None), limit_kind
 
 
 def check_resume_input_token_budget(
@@ -480,11 +549,24 @@ class ProviderRateLimiter:
     budget_store: DailyBudgetStore
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     _window: deque[_WindowEntry] = field(default_factory=deque)
+    _cooldown_until: float = 0.0
 
     def _prune(self, now: float) -> None:
         cutoff = now - 60.0
         while self._window and self._window[0].timestamp < cutoff:
             self._window.popleft()
+
+    async def note_provider_backoff(
+        self,
+        wait_seconds: float,
+        *,
+        max_cooldown_seconds: float = 300.0,
+    ) -> float:
+        """Record a server-instructed Retry-After/reset cooldown shared across callers."""
+        bounded = max(0.0, min(wait_seconds, max_cooldown_seconds))
+        async with self._lock:
+            self._cooldown_until = max(self._cooldown_until, time.monotonic() + bounded)
+        return bounded
 
     async def acquire(
         self,
@@ -511,7 +593,12 @@ class ProviderRateLimiter:
         if run_tracker is not None:
             await run_tracker.acquire_slot(self.provider, self.max_calls_per_run)
 
-        deadline = time.monotonic() + max_wait_seconds
+        # For background/batch callers (>= 60s), allow waiting past a fixed 70s wall when
+        # waiting for 60s sliding-window drains plus bounded server reset cooldowns.
+        effective_wait_cap = (
+            max(max_wait_seconds, 180.0) if max_wait_seconds >= 60.0 else max_wait_seconds
+        )
+        deadline = time.monotonic() + effective_wait_cap
         window_entry: _WindowEntry | None = None
         try:
             while True:
@@ -519,10 +606,13 @@ class ProviderRateLimiter:
                 async with self._lock:
                     now = time.monotonic()
                     self._prune(now)
+                    cooldown_wait = max(0.0, self._cooldown_until - now)
                     used_tokens = sum(entry.tokens for entry in self._window)
                     used_requests = sum(entry.requests for entry in self._window)
-                    if (used_requests + req_count <= self.rpm_limit) and (
-                        used_tokens + estimated_tokens <= self.tpm_limit
+                    if (
+                        cooldown_wait <= 0.0
+                        and (used_requests + req_count <= self.rpm_limit)
+                        and (used_tokens + estimated_tokens <= self.tpm_limit)
                     ):
                         window_entry = _WindowEntry(
                             timestamp=now,
@@ -531,12 +621,23 @@ class ProviderRateLimiter:
                         )
                         self._window.append(window_entry)
                         break
-                    oldest_ts = self._window[0].timestamp if self._window else now
-                    wait_for = max(0.05, (oldest_ts + 60.0) - now)
+                    window_wait = (
+                        max(0.05, (self._window[0].timestamp + 60.0) - now)
+                        if self._window
+                        and (
+                            used_requests + req_count > self.rpm_limit
+                            or used_tokens + estimated_tokens > self.tpm_limit
+                        )
+                        else 0.0
+                    )
+                    wait_for = max(window_wait, cooldown_wait, 0.05)
+                    if cooldown_wait > 0.0 and max_wait_seconds >= 60.0:
+                        deadline = max(deadline, self._cooldown_until + 60.0)
 
                 if time.monotonic() + wait_for > deadline:
                     raise LLMRateLimitError(
-                        f"{self.provider} local RPM/TPM limiter exhausted wait budget."
+                        f"{self.provider} local RPM/TPM limiter exhausted wait budget.",
+                        retry_after_seconds=wait_for,
                     )
                 await asyncio.sleep(min(wait_for, 2.0))
 
@@ -568,7 +669,7 @@ class ProviderRateLimiter:
         actual_tokens: int,
         actual_cost_usd: Decimal,
     ) -> None:
-        """Adjust local TPM entry and settle exact spend into shared daily budget once."""
+        """Adjust local TPM entry to actual completion usage & time and settle USD spend once."""
         if lease._finalized:
             return
         lease._finalized = True
@@ -577,6 +678,7 @@ class ProviderRateLimiter:
             self._prune(now)
             if lease._window_entry is not None and actual_tokens >= 0:
                 lease._window_entry.tokens = actual_tokens
+                lease._window_entry.timestamp = now
         await self.budget_store.settle(lease.reservation, actual_cost_usd=actual_cost_usd)
 
     async def release_lease(self, lease: RateLimitLease) -> None:
@@ -648,3 +750,8 @@ def get_provider_rate_limiter(
 def reset_provider_rate_limiters() -> None:
     """Clear shared limiters (for isolated unit/integration tests)."""
     _LIMITERS.clear()
+
+
+async def backoff_sleep(seconds: float) -> None:
+    """Sleep asynchronously using rate_limit's asyncio binding (test-patchable)."""
+    await asyncio.sleep(max(0.0, seconds))

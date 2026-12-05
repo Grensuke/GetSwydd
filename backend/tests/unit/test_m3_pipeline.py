@@ -20,6 +20,7 @@ from app.llm.base import (
     LLMCallContext,
     LLMRateLimitError,
     LLMResult,
+    LLMUpstreamError,
     LLMUsage,
     LLMValidationError,
     MultimodalTextResult,
@@ -37,7 +38,9 @@ from app.llm.rate_limit import (
     PostgresDailyBudgetStore,
     ProviderRateLimiter,
     check_resume_input_token_budget,
+    extract_rate_limit_reset_seconds,
     llm_run_scope,
+    parse_duration_seconds,
     reset_provider_rate_limiters,
 )
 from app.llm.router import LLMRouter
@@ -837,3 +840,385 @@ async def test_groq_retry_releases_failed_attempts_and_budget_fails_closed_on_db
     )
     with pytest.raises(LLMBudgetExceededError, match="unavailable"):
         await fail_closed_limiter.acquire(estimated_tokens=100, estimated_cost_usd=Decimal("0.001"))
+
+
+@pytest.mark.asyncio
+async def test_rate_limiter_honors_provider_reset_beyond_70s_and_reconciles_timestamps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Batch waits respect >70s provider resets; short interactive waits still fail fast."""
+    sim_time = [100.0]
+
+    def fake_monotonic() -> float:
+        return sim_time[0]
+
+    async def fast_sleep(seconds: float) -> None:
+        sim_time[0] += seconds
+
+    monkeypatch.setattr("app.llm.rate_limit.time.monotonic", fake_monotonic)
+    monkeypatch.setattr("app.llm.rate_limit.asyncio.sleep", fast_sleep)
+
+    store = InMemoryDailyBudgetStore()
+    limiter = ProviderRateLimiter(
+        provider="groq",
+        rpm_limit=30,
+        tpm_limit=8000,
+        max_calls_per_run=10,
+        daily_budget_usd=Decimal("1.0"),
+        budget_store=store,
+    )
+
+    assert parse_duration_seconds("19.439999999s") == pytest.approx(19.44, abs=1e-3)
+    assert parse_duration_seconds("585ms") == pytest.approx(0.585)
+    assert parse_duration_seconds("1m26.4s") == pytest.approx(86.4)
+    reset_s, kind = extract_rate_limit_reset_seconds(
+        {"x-ratelimit-reset-tokens": "997ms"},
+        "Limit 200000, Used 197847, Requested 2198. Please try again in 19.44s (TPD).",
+    )
+    assert reset_s == pytest.approx(19.44)
+    assert kind == "TPD"
+
+    # Interactive wait (15s) fails fast when provider cooldown is 85s.
+    await limiter.note_provider_backoff(85.0)
+    with pytest.raises(LLMRateLimitError, match="exhausted wait budget"):
+        await limiter.acquire(
+            estimated_tokens=500,
+            estimated_cost_usd=Decimal("0.001"),
+            max_wait_seconds=15.0,
+        )
+
+    # Batch wait (70s) does NOT abort prematurely at 70s; waits out the 85s reset cleanly.
+    lease = await limiter.acquire(
+        estimated_tokens=500,
+        estimated_cost_usd=Decimal("0.001"),
+        max_wait_seconds=70.0,
+    )
+    assert sim_time[0] >= 185.0
+    sim_time[0] += 3.0
+    await limiter.commit_lease(lease, actual_tokens=420, actual_cost_usd=Decimal("0.0005"))
+    assert lease._window_entry is not None
+    assert lease._window_entry.tokens == 420
+    assert lease._window_entry.timestamp == pytest.approx(sim_time[0])
+
+
+@pytest.mark.asyncio
+async def test_groq_respects_reset_header_counts_schema_tokens_and_fails_fast_on_long_tpd(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Groq retries honor Retry-After/reset text, reconcile reasoning, and reject huge TPD waits."""
+    sim_time = [0.0]
+    sleeps: list[float] = []
+
+    def fake_monotonic() -> float:
+        return sim_time[0]
+
+    async def fast_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        sim_time[0] += seconds
+
+    monkeypatch.setattr("app.llm.rate_limit.time.monotonic", fake_monotonic)
+    monkeypatch.setattr("app.llm.rate_limit.asyncio.sleep", fast_sleep)
+
+    store = InMemoryDailyBudgetStore()
+    settings = _make_settings(groq_daily_budget_usd=1.0, groq_tpm_limit=8000)
+    limiter = ProviderRateLimiter(
+        provider="groq",
+        rpm_limit=30,
+        tpm_limit=8000,
+        max_calls_per_run=10,
+        daily_budget_usd=Decimal("1.0"),
+        budget_store=store,
+    )
+
+    dummy_req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    rate_resp = httpx.Response(
+        429,
+        request=dummy_req,
+        headers={"x-ratelimit-reset-tokens": "500ms"},
+    )
+    tpd_drip_err = groq.RateLimitError(
+        "Rate limit reached on tokens per day (TPD): Limit 200000, Used 197847, "
+        "Requested 2198. Please try again in 19.44s.",
+        response=rate_resp,
+        body={"error": {"type": "tokens"}},
+    )
+    ok_resp = SimpleNamespace(
+        usage=SimpleNamespace(
+            prompt_tokens=2198,
+            completion_tokens=420,
+            total_tokens=2618,
+            completion_tokens_details={"reasoning_tokens": 180},
+        ),
+        choices=[SimpleNamespace(message=SimpleNamespace(content='{"items": []}'))],
+    )
+    fake_create = AsyncMock(side_effect=[tpd_drip_err, ok_resp])
+    fake_sdk = cast(
+        Any,
+        SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=fake_create))),
+    )
+    client = GroqClient(settings, limiter=limiter, sdk_client=fake_sdk)
+    ctx = LLMCallContext(
+        purpose="job_enrich",
+        prompt_version="v1",
+        privacy_ctx=LLMPrivacyContext(is_real_user_data=False, is_owner_dev=False),
+        max_output_tokens=900,
+        estimated_reasoning_tokens=500,
+        rate_limit_max_wait_seconds=180.0,
+    )
+
+    res = await client.extract_structured(
+        system_prompt="s", user_content="u", schema=NormalizedSkillBatch, ctx=ctx
+    )
+    assert res.usage.input_tokens == 2198 and res.usage.output_tokens == 420
+    # Must wait ~19.94s (19.44s + 0.5s) across sleeps, not 1s fixed backoff!
+    assert sum(sleeps) >= 19.44
+    assert fake_create.await_count == 2
+    reserved, spent = await store.inspect_day("groq")
+    assert reserved == Decimal("0")
+    assert spent == res.usage.estimated_cost_usd
+
+    # Huge TPD reset (1h30m = 5400s > wait ceiling) fails fast immediately on attempt 1.
+    long_err = groq.RateLimitError(
+        "Limit 200000 (TPD). Please try again in 1h30m.",
+        response=httpx.Response(429, request=dummy_req),
+        body=None,
+    )
+    fail_create = AsyncMock(side_effect=[long_err])
+    fail_sdk = cast(
+        Any,
+        SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=fail_create))),
+    )
+    fast_fail_client = GroqClient(settings, limiter=limiter, sdk_client=fail_sdk)
+    with pytest.raises(LLMRateLimitError) as exc_info:
+        await fast_fail_client.extract_structured(
+            system_prompt="s", user_content="u", schema=NormalizedSkillBatch, ctx=ctx
+        )
+    assert exc_info.value.limit_kind == "TPD"
+    assert exc_info.value.retry_after_seconds == pytest.approx(5400.0)
+    assert fail_create.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_gemini_retries_transient_503_with_clean_lease_reconciliation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Gemini fallback retries transient 503s with bounded backoff without retrying 403s."""
+    sim_time = [0.0]
+    sleeps: list[float] = []
+
+    def fake_monotonic() -> float:
+        return sim_time[0]
+
+    async def fast_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        sim_time[0] += seconds
+
+    monkeypatch.setattr("app.llm.rate_limit.time.monotonic", fake_monotonic)
+    monkeypatch.setattr("app.llm.rate_limit.asyncio.sleep", fast_sleep)
+
+    store = InMemoryDailyBudgetStore()
+    settings = _make_settings(gemini_tier="free", gemini_api_key="test-key")
+    limiter = ProviderRateLimiter(
+        provider="gemini",
+        rpm_limit=100,
+        tpm_limit=30_000,
+        max_calls_per_run=10,
+        daily_budget_usd=Decimal("1.0"),
+        budget_store=store,
+    )
+    client = GeminiClient(settings, limiter=limiter)
+
+    ok_raw = {
+        "parsing_error": None,
+        "parsed": NormalizedSkillBatch(items=[]),
+        "raw": SimpleNamespace(
+            usage_metadata={
+                "input_tokens": 1100,
+                "output_tokens": 300,
+                "total_tokens": 1400,
+                "output_token_details": {"reasoning": 110},
+            }
+        ),
+    }
+    mock_ainvoke = AsyncMock(
+        side_effect=[
+            RuntimeError("503 UNAVAILABLE: high demand"),
+            RuntimeError("503 UNAVAILABLE: temporarily unavailable"),
+            ok_raw,
+        ]
+    )
+    fake_structured = SimpleNamespace(ainvoke=mock_ainvoke)
+    fake_chat = SimpleNamespace(with_structured_output=lambda *_a, **_kw: fake_structured)
+    monkeypatch.setattr(client, "_build_chat_model", lambda **_kw: fake_chat)
+
+    ctx = LLMCallContext(
+        purpose="job_enrich",
+        prompt_version="v1",
+        privacy_ctx=LLMPrivacyContext(is_real_user_data=False, is_owner_dev=False),
+        max_output_tokens=900,
+        estimated_reasoning_tokens=500,
+        rate_limit_max_wait_seconds=180.0,
+    )
+    res = await client.extract_structured(
+        system_prompt="s", user_content="u", schema=NormalizedSkillBatch, ctx=ctx
+    )
+    assert res.usage.input_tokens == 1100 and res.usage.output_tokens == 300
+    assert mock_ainvoke.await_count == 3
+    assert len(sleeps) == 2
+    reserved, spent = await store.inspect_day("gemini")
+    assert reserved == Decimal("0")
+    assert spent == res.usage.estimated_cost_usd  # charged strictly once
+
+    # Permanent 400 and 403 client errors must fail immediately without retries.
+    for perm_err_msg in ("403 PERMISSION_DENIED", "400 INVALID_ARGUMENT"):
+        perm_ainvoke = AsyncMock(side_effect=RuntimeError(perm_err_msg))
+        fake_chat_perm = SimpleNamespace(
+            with_structured_output=lambda *_a, _fn=perm_ainvoke, **_kw: SimpleNamespace(ainvoke=_fn)
+        )
+        monkeypatch.setattr(client, "_build_chat_model", lambda _fc=fake_chat_perm, **_kw: _fc)
+        with pytest.raises(LLMUpstreamError, match="RuntimeError"):
+            await client.extract_structured(
+                system_prompt="s", user_content="u", schema=NormalizedSkillBatch, ctx=ctx
+            )
+        assert perm_ainvoke.await_count == 1
+
+    # Transient 429 and TimeoutError retry with bounded backoff cleanly without duplicating charges.
+    rl_ainvoke = AsyncMock(side_effect=[RuntimeError("429 RESOURCE_EXHAUSTED"), ok_raw])
+    monkeypatch.setattr(
+        client,
+        "_build_chat_model",
+        lambda **_kw: SimpleNamespace(
+            with_structured_output=lambda *_a, **_k: SimpleNamespace(ainvoke=rl_ainvoke)
+        ),
+    )
+    sleeps.clear()
+    res_rl = await client.extract_structured(
+        system_prompt="s", user_content="u", schema=NormalizedSkillBatch, ctx=ctx
+    )
+    assert rl_ainvoke.await_count == 2
+    assert sum(sleeps) >= 2.0
+    assert res_rl.provider == "gemini"
+
+    timeout_ainvoke = AsyncMock(side_effect=[TimeoutError(), TimeoutError(), TimeoutError()])
+    monkeypatch.setattr(
+        client,
+        "_build_chat_model",
+        lambda **_kw: SimpleNamespace(
+            with_structured_output=lambda *_a, **_k: SimpleNamespace(ainvoke=timeout_ainvoke)
+        ),
+    )
+    sleeps.clear()
+    with pytest.raises(LLMUpstreamError, match="timed out"):
+        await client.extract_structured(
+            system_prompt="s", user_content="u", schema=NormalizedSkillBatch, ctx=ctx
+        )
+    assert timeout_ainvoke.await_count == 3
+    assert len(sleeps) == 2 and all(s >= 2.0 for s in sleeps)
+
+    # Exponential progression check on retries (attempt 0 < attempt 1).
+    s503_ainvoke = AsyncMock(
+        side_effect=[
+            RuntimeError("503 UNAVAILABLE"),
+            RuntimeError("503 UNAVAILABLE"),
+            ok_raw,
+        ]
+    )
+    monkeypatch.setattr(
+        client,
+        "_build_chat_model",
+        lambda **_kw: SimpleNamespace(
+            with_structured_output=lambda *_a, **_k: SimpleNamespace(ainvoke=s503_ainvoke)
+        ),
+    )
+    sleeps.clear()
+    await client.extract_structured(
+        system_prompt="s", user_content="u", schema=NormalizedSkillBatch, ctx=ctx
+    )
+    assert len(sleeps) == 2 and sleeps[1] > sleeps[0]
+
+
+@pytest.mark.asyncio
+async def test_router_simulated_groq_429_routes_cleanly_to_gemini(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Simulated Groq TPD 429 routes one request via LLMRouter to Gemini fallback cleanly."""
+
+    async def fast_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr("app.llm.rate_limit.asyncio.sleep", fast_sleep)
+
+    settings = _make_settings(
+        gemini_tier="free",
+        gemini_api_key="test-key",
+        llm_primary_provider="groq",
+        llm_fallback_provider="gemini",
+    )
+    groq_store = InMemoryDailyBudgetStore()
+    gem_store = InMemoryDailyBudgetStore()
+    groq_lim = ProviderRateLimiter(
+        provider="groq",
+        rpm_limit=30,
+        tpm_limit=8000,
+        max_calls_per_run=5,
+        daily_budget_usd=Decimal("1.0"),
+        budget_store=groq_store,
+    )
+    gem_lim = ProviderRateLimiter(
+        provider="gemini",
+        rpm_limit=100,
+        tpm_limit=30_000,
+        max_calls_per_run=5,
+        daily_budget_usd=Decimal("1.0"),
+        budget_store=gem_store,
+    )
+
+    dummy_req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    long_tpd_err = groq.RateLimitError(
+        "Limit 200000 (TPD). Please try again in 2h.",
+        response=httpx.Response(429, request=dummy_req),
+        body=None,
+    )
+    groq_create = AsyncMock(side_effect=[long_tpd_err])
+    groq_sdk = cast(
+        Any,
+        SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=groq_create))),
+    )
+    primary = GroqClient(settings, limiter=groq_lim, sdk_client=groq_sdk)
+    fallback = GeminiClient(settings, limiter=gem_lim)
+
+    gem_ok = {
+        "parsing_error": None,
+        "parsed": NormalizedSkillBatch(items=[]),
+        "raw": SimpleNamespace(
+            usage_metadata={"input_tokens": 900, "output_tokens": 210, "total_tokens": 1110}
+        ),
+    }
+    gem_ainvoke = AsyncMock(side_effect=[gem_ok])
+    monkeypatch.setattr(
+        fallback,
+        "_build_chat_model",
+        lambda **_kw: SimpleNamespace(
+            with_structured_output=lambda *_a, **_k: SimpleNamespace(ainvoke=gem_ainvoke)
+        ),
+    )
+
+    router = LLMRouter(settings, primary=primary, fallback=fallback)
+    ctx = LLMCallContext(
+        purpose="job_enrich",
+        prompt_version="v1",
+        privacy_ctx=LLMPrivacyContext(is_real_user_data=False, is_owner_dev=False),
+        max_output_tokens=900,
+        estimated_reasoning_tokens=500,
+        rate_limit_max_wait_seconds=180.0,
+    )
+    res = await router.extract_structured(
+        system_prompt="s", user_content="u", schema=NormalizedSkillBatch, ctx=ctx
+    )
+    assert res.provider == "gemini"
+    assert res.model == settings.llm_fallback_model_fast
+    assert groq_create.await_count == 1
+    assert gem_ainvoke.await_count == 1
+    assert await groq_store.inspect_day("groq") == (Decimal("0"), Decimal("0"))
+    _, gem_spent = await gem_store.inspect_day("gemini")
+    assert gem_spent == res.usage.estimated_cost_usd

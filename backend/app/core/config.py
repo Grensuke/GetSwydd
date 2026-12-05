@@ -146,13 +146,13 @@ class Settings(BaseSettings):
     job_enrich_max_attempts: int = 3
     job_enrich_concurrency: int = 1
     job_enrich_timeout_seconds: float = 30.0
-    job_enrich_rate_limit_wait_seconds: float = 70.0
+    job_enrich_rate_limit_wait_seconds: float = 180.0
     job_enrich_enable_skill_llm_fallback: bool = False
     job_embed_batch_size: int = 20
     job_embed_batch_max_tokens: int = 10_000
     job_embed_max_jobs_per_run: int = 200
     job_embed_text_max_chars: int = 2_500
-    job_embed_rate_limit_wait_seconds: float = 70.0
+    job_embed_rate_limit_wait_seconds: float = 180.0
     daily_run_cron: str = "0 6 * * *"
     strong_match_threshold: int = 75
     match_rerank_top_n: int = 10
