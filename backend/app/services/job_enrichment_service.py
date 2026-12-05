@@ -1,10 +1,12 @@
 """Orchestration service for M6 job enrichment (deterministic-first + LLM) and embeddings."""
 
+import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -30,10 +32,15 @@ from app.jobs.enrich import (
 )
 from app.jobs.http import redact_sensitive_text
 from app.llm.base import (
+    EmbeddingResult,
     LLMBudgetExceededError,
+    LLMCallContext,
     LLMClient,
     LLMError,
     LLMRateLimitError,
+    LLMResult,
+    MultimodalTextResult,
+    TModel,
 )
 from app.llm.prompts.job_enrich_v1 import (
     PROMPT_VERSION as JOB_ENRICH_PROMPT_VERSION,
@@ -50,6 +57,176 @@ from app.resume.normalizer import SkillNormalizer
 from app.resume.taxonomy_seed import load_taxonomy_entries, seed_taxonomy
 
 logger = get_logger(__name__)
+
+
+class RunTokenBudgetExceededError(LLMBudgetExceededError):
+    """Raised before launching an LLM call when remaining run token budget is insufficient."""
+
+
+@dataclass
+class TokenBudgetReservation:
+    """In-flight per-call reservation deducted atomically against run token capacity."""
+
+    reservation_id: UUID
+    estimated_tokens: int
+    finalized: bool = False
+
+
+class RunTokenBudget:
+    """Concurrency-safe token budget reserving input + output/reasoning estimates upfront."""
+
+    def __init__(self, *, max_tokens: int) -> None:
+        self.max_tokens = max(0, max_tokens)
+        self.used_tokens = 0
+        self.reserved_tokens = 0
+        self._lock = asyncio.Lock()
+
+    async def reserve(self, estimated_tokens: int) -> TokenBudgetReservation:
+        """Reserve estimated tokens atomically or raise before starting a provider call."""
+        est = max(1, estimated_tokens)
+        async with self._lock:
+            projected = self.used_tokens + self.reserved_tokens + est
+            if projected > self.max_tokens:
+                raise RunTokenBudgetExceededError(
+                    f"Run token budget exceeded: needed={est}, used={self.used_tokens}, "
+                    f"reserved={self.reserved_tokens}, limit={self.max_tokens}."
+                )
+            self.reserved_tokens += est
+            return TokenBudgetReservation(reservation_id=uuid4(), estimated_tokens=est)
+
+    async def settle(self, reservation: TokenBudgetReservation, *, actual_tokens: int) -> None:
+        """Reconcile a completed call reservation with exact provider token usage once."""
+        actual = max(0, actual_tokens)
+        async with self._lock:
+            if reservation.finalized:
+                return
+            reservation.finalized = True
+            self.reserved_tokens = max(0, self.reserved_tokens - reservation.estimated_tokens)
+            self.used_tokens += actual
+
+    async def release(
+        self, reservation: TokenBudgetReservation, *, partial_tokens: int = 0
+    ) -> None:
+        """Release an unused reservation back into headroom after a failed/aborted call once."""
+        partial = max(0, partial_tokens)
+        async with self._lock:
+            if reservation.finalized:
+                return
+            reservation.finalized = True
+            self.reserved_tokens = max(0, self.reserved_tokens - reservation.estimated_tokens)
+            if partial > 0:
+                self.used_tokens += partial
+
+    async def snapshot(self) -> tuple[int, int, int]:
+        """Return ``(used_tokens, reserved_tokens, remaining_tokens)`` atomically."""
+        async with self._lock:
+            rem = max(0, self.max_tokens - self.used_tokens - self.reserved_tokens)
+            return self.used_tokens, self.reserved_tokens, rem
+
+
+class _BudgetedLLMClient:
+    """Decorator enforcing RunTokenBudget reservations around every primary/fallback call."""
+
+    def __init__(
+        self,
+        inner: LLMClient,
+        *,
+        budget: RunTokenBudget,
+        chars_per_token: float,
+    ) -> None:
+        self._inner = inner
+        self._budget = budget
+        self._chars_per_token = chars_per_token
+        self.provider_name: str = inner.provider_name
+
+    def _estimate_call_tokens(
+        self,
+        *,
+        system_prompt: str,
+        user_content: str,
+        ctx: LLMCallContext,
+    ) -> int:
+        in_tok = estimate_tokens(system_prompt, chars_per_token=self._chars_per_token) + (
+            estimate_tokens(user_content, chars_per_token=self._chars_per_token)
+        )
+        out_tok = max(0, ctx.max_output_tokens) + max(0, ctx.estimated_reasoning_tokens)
+        return max(1, in_tok + out_tok)
+
+    async def extract_structured(
+        self,
+        *,
+        system_prompt: str,
+        user_content: str,
+        schema: type[TModel],
+        ctx: LLMCallContext,
+        model_override: str | None = None,
+    ) -> LLMResult[TModel]:
+        est = self._estimate_call_tokens(
+            system_prompt=system_prompt, user_content=user_content, ctx=ctx
+        )
+        reservation = await self._budget.reserve(est)
+        try:
+            res = await self._inner.extract_structured(
+                system_prompt=system_prompt,
+                user_content=user_content,
+                schema=schema,
+                ctx=ctx,
+                model_override=model_override,
+            )
+        except Exception:
+            await self._budget.release(reservation)
+            raise
+        actual = res.usage.input_tokens + res.usage.output_tokens
+        await self._budget.settle(reservation, actual_tokens=actual)
+        return res
+
+    async def judge_structured(
+        self,
+        *,
+        system_prompt: str,
+        user_content: str,
+        schema: type[TModel],
+        ctx: LLMCallContext,
+        model_override: str | None = None,
+    ) -> LLMResult[TModel]:
+        est = self._estimate_call_tokens(
+            system_prompt=system_prompt, user_content=user_content, ctx=ctx
+        )
+        reservation = await self._budget.reserve(est)
+        try:
+            res = await self._inner.judge_structured(
+                system_prompt=system_prompt,
+                user_content=user_content,
+                schema=schema,
+                ctx=ctx,
+                model_override=model_override,
+            )
+        except Exception:
+            await self._budget.release(reservation)
+            raise
+        actual = res.usage.input_tokens + res.usage.output_tokens
+        await self._budget.settle(reservation, actual_tokens=actual)
+        return res
+
+    async def embed(
+        self,
+        *,
+        texts: Sequence[str],
+        ctx: LLMCallContext,
+        task_type: str = "RETRIEVAL_DOCUMENT",
+    ) -> EmbeddingResult:
+        return await self._inner.embed(texts=texts, ctx=ctx, task_type=task_type)
+
+    async def extract_multimodal(
+        self,
+        *,
+        system_prompt: str,
+        pdf_bytes: bytes,
+        ctx: LLMCallContext,
+    ) -> MultimodalTextResult:
+        return await self._inner.extract_multimodal(
+            system_prompt=system_prompt, pdf_bytes=pdf_bytes, ctx=ctx
+        )
 
 
 @dataclass(slots=True)
@@ -312,6 +489,23 @@ class JobEnrichmentService:
                 run_id = run_row.id
 
             primary_client, fallback_client = self._resolve_clients()
+            run_token_budget = RunTokenBudget(
+                max_tokens=self.settings.job_enrich_max_llm_tokens_per_run
+            )
+            budgeted_primary = _BudgetedLLMClient(
+                primary_client,
+                budget=run_token_budget,
+                chars_per_token=self.settings.llm_chars_per_token_estimate,
+            )
+            budgeted_fallback = (
+                _BudgetedLLMClient(
+                    fallback_client,
+                    budget=run_token_budget,
+                    chars_per_token=self.settings.llm_chars_per_token_estimate,
+                )
+                if fallback_client is not None
+                else None
+            )
             res = EnrichmentRunResult(status="success", dry_run=False, lock_acquired=True)
             total_cost = Decimal("0")
             stopped_by_budget = False
@@ -330,68 +524,110 @@ class JobEnrichmentService:
                         )
                     res.candidates_enrich = len(pending_jobs)
 
-                    for job in pending_jobs:
-                        if res.llm_tokens_used >= self.settings.job_enrich_max_llm_tokens_per_run:
-                            res.warnings.append(
-                                "enrich_token_budget_cap_reached: preserving shared M7 TPD headroom"
-                            )
-                            break
+                    state_lock = asyncio.Lock()
+                    token_cap_hit = False
+                    provider_quota_hit = False
+                    concurrency = max(1, self.settings.job_enrich_concurrency)
+                    sem = asyncio.Semaphore(concurrency)
 
-                        try:
-                            async with self.session_factory() as job_sess, job_sess.begin():
-                                j_repo = JobRepository(job_sess)
-                                p_repo = ProfileRepository(job_sess)
-                                router = LLMRouter(
-                                    self.settings,
-                                    primary=primary_client,
-                                    fallback=fallback_client,
-                                    profile_repo=p_repo,
-                                )
-                                outcome = await enrich_single_job(
-                                    job,
-                                    taxonomy=taxonomy,
-                                    normalizer=normalizer,
-                                    router=router,
-                                    settings=self.settings,
-                                    today_ist=today_ist,
-                                    matcher=det_matcher,
-                                    force_llm=(job_id is not None),
-                                )
-                                expired_now = await j_repo.save_job_enrichment_result(
-                                    job.id,
-                                    content_hash=job.content_hash,
-                                    outcome=outcome,
-                                    enriched_at=datetime.now(UTC),
-                                    today_ist=today_ist,
-                                    high_conf_threshold=self.settings.deadline_high_confidence_threshold,
-                                )
-                                res.enriched_total += 1
-                                if outcome.llm_called:
-                                    res.enriched_llm += 1
-                                    res.llm_tokens_used += outcome.tokens_used
-                                    total_cost += estimate_cost_usd(
-                                        outcome.enrichment_model,
-                                        max(0, outcome.tokens_used - 260),
-                                        min(260, outcome.tokens_used),
+                    async def _process_one(job: Any) -> None:
+                        nonlocal total_cost, stopped_by_budget, token_cap_hit, provider_quota_hit
+                        async with sem:
+                            if provider_quota_hit:
+                                return
+                            det_req, det_pref = extract_deterministic_job_skills(
+                                title=job.title,
+                                description_text=job.description_text,
+                                taxonomy=taxonomy,
+                                matcher=det_matcher,
+                            )
+                            dl_scan = scan_deadline_cues(job.title, job.description_text)
+                            needs_llm = job_id is not None or should_call_llm_for_job(
+                                job,
+                                det_required=det_req,
+                                det_preferred=det_pref,
+                                deadline_scan=dl_scan,
+                            )
+                            if token_cap_hit and needs_llm:
+                                return
+
+                            try:
+                                async with self.session_factory() as job_sess, job_sess.begin():
+                                    j_repo = JobRepository(job_sess)
+                                    p_repo = ProfileRepository(job_sess)
+                                    router = LLMRouter(
+                                        self.settings,
+                                        primary=budgeted_primary,
+                                        fallback=budgeted_fallback,
+                                        profile_repo=p_repo,
                                     )
-                                else:
-                                    res.enriched_deterministic += 1
-                                if expired_now:
-                                    res.expired_on_enrich += 1
-                        except (LLMBudgetExceededError, LLMRateLimitError) as exc:
-                            stopped_by_budget = True
-                            msg = redact_sensitive_text(f"{type(exc).__name__}: {exc}", secrets)
-                            res.warnings.append(f"enrich_paused_on_quota: {msg}")
-                            break
-                        except (LLMError, Exception) as exc:
-                            res.enrich_errors += 1
-                            safe_msg = redact_sensitive_text(f"{job.id}: {exc}", secrets)
-                            res.errors.append(safe_msg)
-                            async with self.session_factory() as err_sess, err_sess.begin():
-                                await JobRepository(err_sess).record_job_enrichment_error(
-                                    job.id,
-                                    error_message=safe_msg,
-                                )
+                                    outcome = await enrich_single_job(
+                                        job,
+                                        taxonomy=taxonomy,
+                                        normalizer=normalizer,
+                                        router=router,
+                                        settings=self.settings,
+                                        today_ist=today_ist,
+                                        matcher=det_matcher,
+                                        force_llm=(job_id is not None),
+                                    )
+                                    expired_now = await j_repo.save_job_enrichment_result(
+                                        job.id,
+                                        content_hash=job.content_hash,
+                                        outcome=outcome,
+                                        enriched_at=datetime.now(UTC),
+                                        today_ist=today_ist,
+                                        high_conf_threshold=(
+                                            self.settings.deadline_high_confidence_threshold
+                                        ),
+                                    )
+                                async with state_lock:
+                                    res.enriched_total += 1
+                                    if outcome.llm_called:
+                                        res.enriched_llm += 1
+                                        total_cost += estimate_cost_usd(
+                                            outcome.enrichment_model,
+                                            max(0, outcome.tokens_used - 260),
+                                            min(260, outcome.tokens_used),
+                                        )
+                                    else:
+                                        res.enriched_deterministic += 1
+                                    if expired_now:
+                                        res.expired_on_enrich += 1
+                            except RunTokenBudgetExceededError:
+                                async with state_lock:
+                                    if not token_cap_hit:
+                                        token_cap_hit = True
+                                        res.warnings.append(
+                                            "enrich_token_budget_cap_reached: "
+                                            "preserving shared M7 TPD headroom"
+                                        )
+                            except (LLMBudgetExceededError, LLMRateLimitError) as exc:
+                                msg = redact_sensitive_text(f"{type(exc).__name__}: {exc}", secrets)
+                                async with state_lock:
+                                    stopped_by_budget = True
+                                    provider_quota_hit = True
+                                    res.warnings.append(f"enrich_paused_on_quota: {msg}")
+                            except (LLMError, Exception) as exc:
+                                safe_msg = redact_sensitive_text(f"{job.id}: {exc}", secrets)
+                                async with state_lock:
+                                    res.enrich_errors += 1
+                                    res.errors.append(safe_msg)
+                                async with self.session_factory() as err_sess, err_sess.begin():
+                                    await JobRepository(err_sess).record_job_enrichment_error(
+                                        job.id,
+                                        error_message=safe_msg,
+                                    )
+
+                    if concurrency == 1:
+                        for job in pending_jobs:
+                            await _process_one(job)
+                            if provider_quota_hit:
+                                break
+                    else:
+                        await asyncio.gather(*(_process_one(job) for job in pending_jobs))
+
+                    res.llm_tokens_used = run_token_budget.used_tokens
 
                 if not skip_embed:
                     async with self.session_factory() as emb_sel_sess:
