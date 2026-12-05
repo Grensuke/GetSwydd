@@ -3,10 +3,10 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Request
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.api.deps import get_current_user
-from app.api.resumes import get_llm_router_override
+from app.api.resumes import get_llm_router_override, get_resume_session_factory
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import get_user_or_ip_rate_limit_key, limiter
 from app.core.security import require_csrf
@@ -14,7 +14,7 @@ from app.db.models.user import User
 from app.db.repositories.profile_repo import ProfileRepository
 from app.db.repositories.resume_repo import ResumeRepository
 from app.db.repositories.skill_repo import SkillRepository
-from app.db.session import get_db_session
+from app.db.session import get_db_session, get_engine
 from app.llm.router import LLMRouter
 from app.schemas.profile import (
     ProfileConfirmRequest,
@@ -26,6 +26,7 @@ from app.schemas.profile import (
     ProfileWorkspaceStatePublic,
     SkillTaxonomyItem,
 )
+from app.services.match_service import MatchService
 from app.services.profile_service import ProfileService
 
 profile_router = APIRouter(prefix="/profile", tags=["profile"])
@@ -113,19 +114,29 @@ async def confirm_profile(
     payload: ProfileConfirmRequest | None = Body(default=None),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_resume_session_factory),
     settings: Settings = Depends(get_settings),
     llm_router: LLMRouter | None = Depends(get_llm_router_override),
 ) -> ProfileMutationPublic:
     """Confirm and activate a profile version atomically while syncing active resume state."""
     del request
     effective = payload or ProfileConfirmRequest()
-    return await _profile_service(session, settings).confirm_profile(
+    result = await _profile_service(session, settings).confirm_profile(
         user_id=current_user.id,
         user_email=current_user.email,
         profile_id=effective.profile_id,
         accepted_skill_ids=effective.accepted_skill_ids,
         router=llm_router,
     )
+    bound = session_factory.kw.get("bind")
+    engine = bound if isinstance(bound, AsyncEngine) else get_engine()
+    await MatchService(
+        engine=engine,
+        session_factory=session_factory,
+        settings=settings,
+        router_override=llm_router,
+    ).enqueue_match_run(user_id=current_user.id, trigger="profile_confirm")
+    return result
 
 
 @profile_router.delete(

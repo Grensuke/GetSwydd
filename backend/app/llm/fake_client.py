@@ -24,6 +24,7 @@ from app.schemas.job_enrichment import (
     JobEligibility,
     JobEnrichment,
 )
+from app.schemas.match import ApplyPriority, MatchJudgement
 from app.schemas.profile import (
     ContactLinkEntry,
     Education,
@@ -488,6 +489,70 @@ class FakeLLMClient:
             compensation=comp,
         )
 
+    @staticmethod
+    def _fake_rerank_match(user_content: str) -> MatchJudgement:
+        """Compute deterministic grounded MatchJudgement offline for tests/CI."""
+        req_m = re.search(r"Extracted required skills:\s*(.+)", user_content)
+        prof_m = re.search(r"Normalized skills:\s*(.+)", user_content)
+        title_m = re.search(r"Title:\s*(.+)", user_content)
+        type_m = re.search(r"Type:\s*(internship|job)", user_content)
+
+        req_skills = (
+            [s.strip() for s in req_m.group(1).split(",") if s.strip() and s.strip() != "none"]
+            if req_m
+            else []
+        )
+        prof_skills = (
+            [s.strip() for s in prof_m.group(1).split(",") if s.strip() and s.strip() != "none"]
+            if prof_m
+            else []
+        )
+        prof_low = {s.lower(): s for s in prof_skills}
+        matched = [prof_low[s.lower()] for s in req_skills if s.lower() in prof_low]
+        missing = [s for s in req_skills if s.lower() not in prof_low]
+
+        ratio = len(matched) / max(1, len(req_skills)) if req_skills else 0.5
+        score = int(round(35 + ratio * 55))
+        flags: list[str] = []
+        title = title_m.group(1).strip() if title_m else "Opportunity"
+        opp = type_m.group(1) if type_m else "job"
+        if opp == "internship":
+            score = min(96, score + 8)
+        if re.search(r"\b(?:2\+|2\s*[-–to]+\s*4)\s*(?:years?|yrs?)\b", user_content, re.I):
+            score = max(15, score - 22)
+            flags.append("Posting states 2+ years of experience.")
+        if "manager" in title.lower() and opp != "internship":
+            score = max(12, score - 20)
+            flags.append("Title indicates manager-level track.")
+
+        dl_m = re.search(r"Verified deadline:\s*(.+)", user_content)
+        has_dl = bool(dl_m and dl_m.group(1).strip().lower() not in {"none", ""})
+        priority: ApplyPriority = (
+            "apply_soon"
+            if (score >= 78 and has_dl)
+            else ("good_fit" if score >= 55 else "ok")
+        )
+        reasons = [
+            (
+                f"Candidate shares {', '.join(matched[:4])} with the posting."
+                if matched
+                else f"Evaluated role alignment for {title}."
+            ),
+            (
+                f"Missing required skills: {', '.join(missing[:3])}."
+                if missing
+                else f"Matches core requirements for this {opp}."
+            ),
+        ]
+        return MatchJudgement(
+            fit_score=score,
+            matched_skills=matched,
+            missing_skills=missing,
+            reasons=reasons,
+            red_flags=flags,
+            apply_priority=priority,
+        )
+
     async def extract_structured(
         self,
         *,
@@ -503,6 +568,8 @@ class FakeLLMClient:
             parsed = cast(TModel, self._fake_parse_resume(user_content))
         elif schema is JobEnrichment:
             parsed = cast(TModel, self._fake_enrich_job(user_content))
+        elif schema is MatchJudgement:
+            parsed = cast(TModel, self._fake_rerank_match(user_content))
         elif schema is NormalizedSkillBatch:
             parsed = cast(
                 TModel,
