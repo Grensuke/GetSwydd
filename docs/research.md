@@ -257,3 +257,18 @@ Total organization-wide ceiling on Groq free plan: **200,000 TPD** (`8,000 TPM` 
   - **M7 Match Re-Ranking (`MATCH_RERANK_TOP_N = 10`, ADR-011):** `~95,000 TPD` budget (~75–80 candidate re-ranks/day).
   - **Unallocated Safety Buffer:** **`30,000 TPD`** (`15%`) reserved against retries, error-feedback loops, and traffic spikes (`25K + 50K + 95K + 30K = 200K`).
 - **Paid-Tier Upgrade Plan (Groq Developer Tier):** Removes the `200K TPD` ceiling cleanly (`1,000 RPM / 250,000 TPM`, `$0.075/$0.30` per 1M `gpt-oss-20b` tokens ≈ `$0.15` per 1,000 enriched jobs), enabling raising `GROQ_RPM_LIMIT`, `GROQ_TPM_LIMIT`, `JOB_ENRICH_MAX_JOBS_PER_RUN=250+`, `JOB_ENRICH_MAX_LLM_TOKENS_PER_RUN=500000`, `JOB_ENRICH_CONCURRENCY=4`, and `MATCH_RERANK_TOP_N=30`.
+
+---
+
+## 8. M7 Rate-Limit Telemetry & Empirical Token Rate (`2026-12-05`)
+
+- **Groq TPD/RPD Reset Behavior (`console.groq.com/docs/rate-limits`, re-verified `2026-12-05` HTTP 200 OK):**
+  - Official docs do **not** declare a fixed UTC midnight reset. Both the official illustrative daily RPD header example (`x-ratelimit-limit-requests: 14400`, `remaining: 14370`, `x-ratelimit-reset-requests: 2m59.56s` = `30 / 14400 * 86400s`) and live M6 Groq `429` telemetry (`"Limit 200000, Used 197847, Requested 2198. Please try again in 19.44s (TPD)"` = `45 / 200000 * 86400s`) follow a **rolling/continuous 24-hour (`86,400 s`) refill bucket**, not a UTC midnight cliff.
+  - M7's pre-run Groq TPD guard queries `llm_calls` over a **rolling 24-hour window** (`created_at >= now() - 24h`) and persists live server `Retry-After` / TPD reset cooldowns.
+- **Empirical Enrichment Cost & Throughput (`2026-12-05` Backfill Run):**
+  - Prioritized enrichment processed `24` live LLM internship postings consuming `49,193` tokens (`2,049.7` tokens/job observed — higher than the `~1,500` target due to longer real JD excerpts + reasoning/output tokens).
+  - On Groq's free tier (`8,000 TPM`, `200,000 TPD`, `50,000` per-run enrich cap), background enrichment averages `~24` LLM jobs per run (`~3` calls/min); deterministic skill/experience matching populates `required_skills`, `preferred_skills`, and `eligibility_json` on all surviving jobs at `0` LLM tokens so M7 matching works cleanly without waiting for full backlog LLM enrichment.
+  - **Groq Developer Plan Upgrade Config Changes (when ready to clear backlog at ~$0.15 / 1,000 jobs):**
+    - `GROQ_RPM_LIMIT=1000` (from `30`), `GROQ_TPM_LIMIT=250000` (from `8000`), `GROQ_TPD_LIMIT=10000000` (or Developer account ceiling)
+    - `JOB_ENRICH_MAX_JOBS_PER_RUN=250`, `JOB_ENRICH_MAX_LLM_TOKENS_PER_RUN=500000`, `JOB_ENRICH_CONCURRENCY=4`
+    - `MATCH_RERANK_TOP_N=20`–`30`, raising M7 daily LLM capacity far beyond the free-tier ~7–8 users/day ceiling.
