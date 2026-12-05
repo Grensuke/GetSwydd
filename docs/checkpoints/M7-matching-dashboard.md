@@ -1,7 +1,7 @@
 # Milestone M7 Checkpoint — Matching Engine, Dashboard & Job Tracker
 
 **Branch:** `feat/m7-matching-dashboard` (branched from `main` `57523f4` after `m6-approved` `215323d`)
-**Status:** **PENDING HERO REVIEW (`m7-approved` NOT YET TAGGED):** Gate 1 (backend, experience guard, scoring, async refresh API, LOPO eval) and Gate 2 (`/dashboard`, `/jobs/[id]`, `/saved`, Visual & A11y QA) are complete. Final approval & git tag await Hero's inspection of their real top-15 matches in the dashboard and verification of the synthetic match eval pairs.
+**Status:** **APPROVED (`m7-approved`):** GitHub CI passed, Hero reviewed their real dashboard matches (`46 -> 12` after A1–C9 + Zebra/30-floor fixes) and verified live Tier-1 Groq (`openai/gpt-oss-20b`, `match_rerank_v2`) results, and all local CI parity checks passed (`116` backend `pytest`, `40` frontend Vitest, `24` Playwright screenshots / `0` Axe violations).
 
 ---
 
@@ -92,13 +92,11 @@
 
 ---
 
-## 5. Known Issues & Next Steps Before Tagging `m7-approved`
+## 5. Known Issues & Follow-Ups
 
-1. **`parse_job_location` with `"Remote (United States)"` + `country="India"`:** Synthetic trap `p1_bad_us_remote_location_trap` revealed that an explicit non-India parenthetical (`Remote (United States)`) paired with a permissive `country="India"` hint passes `evaluate_job_filters`. Real Adzuna India / company India ATS boards rarely combine `"Remote (United States)"` with `country="India"`, but hardening `parse_job_location` to reject explicit foreign-country qualifiers inside `location_raw` even when `country="India"` is queued for M7 fix/M8 prep.
-2. **Hero Real Top-15 Review & Eval Verification (Action Required Before Approval):**
-   - Start backend (`make dev-backend`) and frontend (`make dev-frontend`), sign in as Hero's real account, confirm/update your profile & preferences, open [http://localhost:3000/dashboard](http://localhost:3000/dashboard), click **Refresh matches**, and inspect your real **top 15 matches** across `/dashboard`, `/jobs/[id]`, and `/saved`.
-   - Re-run the pool audit against your real confirmed profile once confirmed.
-   - **Tag policy:** Branch `feat/m7-matching-dashboard` remains open without `m7-approved` until Hero reviews their real top-15 dashboard results and approves both M6 & M7 merges.
+1. **`parse_job_location` with `"Remote (United States)"` + `country="India"`:** Synthetic trap `p1_bad_us_remote_location_trap` revealed that an explicit non-India parenthetical (`Remote (United States)`) paired with a permissive `country="India"` hint passes `evaluate_job_filters`. Hardening `parse_job_location` to reject explicit foreign-country qualifiers inside `location_raw` even when `country="India"` is queued for M8 prep.
+2. **External LOPO Match Eval Labels:** `backend/evals/gold_set/match_cases.py` (`36` synthetic cases / `144` pairs) passed `95.14%` LOPO CV and verified ranking mechanics; external human-verified real-posting pairs will be added before final production launch.
+3. **Approval Recorded:** Hero reviewed the updated live dashboard and approved M7 after green GitHub CI (`m7-approved` tagged on `feat/m7-matching-dashboard`).
 
 ---
 
