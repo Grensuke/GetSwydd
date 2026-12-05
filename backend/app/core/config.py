@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     # Per-provider Rate Limits & Budget Caps
     groq_rpm_limit: int = 30
     groq_tpm_limit: int = 8000
+    groq_tpd_limit: int = 200_000
     groq_max_calls_per_run: int = 100
     groq_daily_budget_usd: float = 1.00
 
@@ -87,6 +88,7 @@ class Settings(BaseSettings):
     # Storage & Uploads
     storage_path: str = "./storage"
     max_upload_mb: int = 5
+    max_profile_update_bytes: int = 262_144
     upload_multipart_overhead_bytes: int = 262_144
     max_pdf_pages: int = 10
     max_extracted_chars: int = 50_000
@@ -135,6 +137,22 @@ class Settings(BaseSettings):
     greenhouse_max_detail_fetches_per_board: int = 15
     job_raw_json_max_bytes: int = 16_384
     deadline_high_confidence_threshold: float = 0.80
+    job_enrich_model_tier: Literal["fast", "strong"] = "fast"
+    job_enrich_max_input_chars: int = 3_600
+    job_enrich_max_output_tokens: int = 900
+    job_enrich_max_reasoning_tokens: int = 500
+    job_enrich_max_jobs_per_run: int = 50
+    job_enrich_max_llm_tokens_per_run: int = 50_000
+    job_enrich_max_attempts: int = 3
+    job_enrich_concurrency: int = 1
+    job_enrich_timeout_seconds: float = 30.0
+    job_enrich_rate_limit_wait_seconds: float = 180.0
+    job_enrich_enable_skill_llm_fallback: bool = False
+    job_embed_batch_size: int = 20
+    job_embed_batch_max_tokens: int = 10_000
+    job_embed_max_jobs_per_run: int = 200
+    job_embed_text_max_chars: int = 2_500
+    job_embed_rate_limit_wait_seconds: float = 180.0
     daily_run_cron: str = "0 6 * * *"
     strong_match_threshold: int = 75
     match_rerank_top_n: int = 10

@@ -1,9 +1,11 @@
 """PostgreSQL integration tests for M4 profile review, confirm, versioning, cascade, and prefs."""
 
 import asyncio
+import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from uuid import UUID
 
@@ -18,6 +20,7 @@ from app.db.repositories.skill_repo import SkillRepository
 from app.db.session import validate_test_database_name
 from app.resume.evidence import MANUAL_SKILL_EVIDENCE_DEFAULT
 from app.resume.pii_mask import compute_verhoeff_check_digit
+from app.resume.sanitizer import scrub_narrative_text
 from app.resume.taxonomy_seed import load_taxonomy_entries
 from httpx import AsyncClient
 from sqlalchemy import func, select, text
@@ -753,4 +756,74 @@ async def test_put_profile_scrubs_dpdp_attributes_and_concurrent_confirm_rate_li
     assert up_b.status_code == 201
     confirm_b = await pg_client.post("/api/v1/profile/confirm", headers=CSRF, json={})
     assert confirm_b.status_code == 200
+    limiter.reset()
+
+
+async def test_put_profile_rejects_3mb_and_oversized_fields_with_linear_sanitizer(
+    pg_client: AsyncClient,
+) -> None:
+    """Reject 3 MB PUT /profile cleanly pre-parse, enforce field bounds, and stay O(n) at 80 KB."""
+    limiter.reset()
+    # 1. Pathological 80 KB sanitizer inputs must run in linear sub-second time (previously ~23s!)
+    for sample in (
+        ("user.name.domain." * 4800)[:80_000],
+        ("a@" * 40_000)[:80_000],
+        ("1-" * 40_000)[:80_000],
+    ):
+        t0 = time.perf_counter()
+        scrub_narrative_text(sample)
+        assert (time.perf_counter() - t0) < 0.50
+
+    await _signup(pg_client, "dos.guard@example.edu", "DoS Guard")
+    up = await pg_client.post(
+        "/api/v1/resumes",
+        headers=CSRF,
+        files={"file": ("dos.pdf", build_single_column_pdf(), "application/pdf")},
+    )
+    assert up.status_code == 201
+    draft = (await pg_client.get("/api/v1/profile")).json()
+
+    # 2. ~3 MB PUT /api/v1/profile payload must be rejected immediately with 413 pre-parse!
+    huge_body = json.dumps(
+        {
+            "profile_id": draft["id"],
+            "expected_updated_at": draft["updated_at"],
+            "contact": draft["profile"]["contact"],
+            "summary": "a" * (3 * 1024 * 1024),
+        }
+    ).encode("utf-8")
+    t_http0 = time.perf_counter()
+    res_413 = await pg_client.put(
+        "/api/v1/profile",
+        headers={**CSRF, "Content-Type": "application/json"},
+        content=huge_body,
+    )
+    assert res_413.status_code == 413
+    assert res_413.json()["error"]["code"] == "PROFILE_PAYLOAD_TOO_LARGE"
+    assert (time.perf_counter() - t_http0) < 1.0
+
+    # 3. Under 256 KB but exceeding field or list bounds returns clean 422 Pydantic error
+    res_422_str = await pg_client.put(
+        "/api/v1/profile",
+        headers=CSRF,
+        json={
+            "profile_id": draft["id"],
+            "expected_updated_at": draft["updated_at"],
+            "contact": draft["profile"]["contact"],
+            "summary": "x" * 5000,
+        },
+    )
+    assert res_422_str.status_code == 422
+
+    res_422_list = await pg_client.put(
+        "/api/v1/profile",
+        headers=CSRF,
+        json={
+            "profile_id": draft["id"],
+            "expected_updated_at": draft["updated_at"],
+            "contact": draft["profile"]["contact"],
+            "certifications": [f"Cert {i}" for i in range(35)],
+        },
+    )
+    assert res_422_list.status_code == 422
     limiter.reset()

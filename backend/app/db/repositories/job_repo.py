@@ -1,13 +1,17 @@
 """Database repository for job sources, global jobs, and pipeline runs."""
 
-from datetime import date, datetime
-from typing import Any, Literal
+from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
-from sqlalchemy import CursorResult, delete, func, select, update
+from sqlalchemy import CursorResult, case, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+if TYPE_CHECKING:
+    from app.jobs.enrich import JobEnrichmentOutcome
+
 from app.db.models.job import Job, JobSource, PipelineRun
+from app.db.models.profile import LLMCall
 from app.jobs.models import NormalizedJob, get_source_priority
 
 UpsertOutcome = Literal["inserted", "updated", "unchanged", "deduped_cross_source"]
@@ -315,33 +319,56 @@ class JobRepository:
                     cross_job.deactivation_reason = "superseded"
 
             if existing_own is not None:
+                content_unchanged = existing_own.content_hash == payload.content_hash
+                preserved_llm_expired = (
+                    content_unchanged
+                    and existing_own.deadline_source == "llm_extracted"
+                    and _is_immediately_expired(
+                        deadline=existing_own.deadline,
+                        deadline_source=existing_own.deadline_source,
+                        deadline_confidence=existing_own.deadline_confidence,
+                        today_ist=today_ist,
+                        high_conf_threshold=high_conf_threshold,
+                    )
+                )
+                effective_expired = immediately_expired or preserved_llm_expired
+
                 reactivated = False
                 if not existing_own.is_active and existing_own.deactivation_reason in {
                     "stale",
                     "expired",
                     "superseded",
                 }:
-                    if immediately_expired:
+                    if effective_expired:
                         existing_own.is_active = False
                         existing_own.deactivation_reason = "expired"
                     else:
                         existing_own.is_active = True
                         existing_own.deactivation_reason = None
                         reactivated = True
-                elif existing_own.is_active and immediately_expired:
+                elif existing_own.is_active and effective_expired:
                     existing_own.is_active = False
                     existing_own.deactivation_reason = "expired"
 
                 existing_own.last_seen_at = seen_at
-                if existing_own.content_hash == payload.content_hash:
+                if content_unchanged:
                     await self.session.flush()
                     return "updated" if reactivated else "unchanged"
 
                 self._apply_payload(existing_own, payload)
                 existing_own.embedding = None
                 existing_own.embedding_model = None
+                existing_own.embedding_content_hash = None
+                existing_own.embedding_dim = None
                 existing_own.required_skills = []
+                existing_own.preferred_skills = []
                 existing_own.eligibility_json = {}
+                existing_own.enrichment_content_hash = None
+                existing_own.enriched_at = None
+                existing_own.enrichment_model = None
+                existing_own.enrichment_prompt_version = None
+                existing_own.enrichment_attempts = 0
+                existing_own.enrichment_error = None
                 await self.session.flush()
                 return "updated"
 
@@ -478,3 +505,177 @@ class JobRepository:
             )
         )
         return int(del_res.rowcount) if isinstance(del_res, CursorResult) else 0
+
+    async def list_jobs_pending_enrichment(
+        self,
+        *,
+        prompt_version: str,
+        max_attempts: int,
+        limit: int,
+        job_id: UUID | None = None,
+    ) -> list[Job]:
+        """Select active jobs needing enrichment (hash/prompt stale or unenriched) cleanly."""
+        stmt = select(Job).join(JobSource, JobSource.id == Job.source_id)
+        if job_id is not None:
+            stmt = stmt.where(Job.id == job_id)
+        else:
+            stmt = stmt.where(
+                Job.is_active.is_(True),
+                Job.enrichment_attempts < max_attempts,
+                (
+                    Job.enrichment_content_hash.is_distinct_from(Job.content_hash)
+                    | Job.enrichment_prompt_version.is_distinct_from(prompt_version)
+                ),
+            )
+        source_priority = case((JobSource.kind == "adzuna", 1), else_=0)
+        opp_priority = case((Job.opportunity_type == "internship", 0), else_=1)
+        stmt = stmt.order_by(
+            source_priority.asc(),
+            opp_priority.asc(),
+            Job.posted_at.desc().nulls_last(),
+            Job.first_seen_at.desc(),
+        ).limit(max(1, limit))
+        return list((await self.session.execute(stmt)).scalars().all())
+
+    async def save_job_enrichment_result(
+        self,
+        job_id: UUID,
+        *,
+        content_hash: str,
+        outcome: "JobEnrichmentOutcome",
+        enriched_at: datetime,
+        today_ist: date,
+        high_conf_threshold: float,
+    ) -> bool:
+        """Persist verified enrichment fields cleanly and apply reversible IST deadline expiry."""
+        job = (await self.session.execute(select(Job).where(Job.id == job_id))).scalar_one()
+        job.opportunity_type = outcome.opportunity_type
+        job.is_remote = outcome.is_remote
+        job.deadline = outcome.deadline
+        job.deadline_source = outcome.deadline_source
+        job.deadline_confidence = outcome.deadline_confidence
+        job.required_skills = list(outcome.required_skills)
+        job.preferred_skills = list(outcome.preferred_skills)
+        job.eligibility_json = dict(outcome.eligibility_json)
+        job.stipend_min = outcome.stipend_min
+        job.stipend_max = outcome.stipend_max
+        job.salary_min = outcome.salary_min
+        job.salary_max = outcome.salary_max
+        job.currency = outcome.currency
+        job.compensation_period = outcome.compensation_period
+        job.is_estimated = outcome.is_estimated
+        job.enrichment_content_hash = content_hash
+        job.enriched_at = enriched_at
+        job.enrichment_model = outcome.enrichment_model
+        job.enrichment_prompt_version = outcome.enrichment_prompt_version
+        job.enrichment_attempts = 0
+        job.enrichment_error = None
+
+        expired_now = _is_immediately_expired(
+            deadline=outcome.deadline,
+            deadline_source=outcome.deadline_source,
+            deadline_confidence=outcome.deadline_confidence,
+            today_ist=today_ist,
+            high_conf_threshold=high_conf_threshold,
+        )
+        if expired_now:
+            job.is_active = False
+            job.deactivation_reason = "expired"
+        elif not job.is_active and job.deactivation_reason == "expired":
+            job.is_active = True
+            job.deactivation_reason = None
+
+        await self.session.flush()
+        return expired_now
+
+    async def record_job_enrichment_error(self, job_id: UUID, *, error_message: str) -> int:
+        """Increment enrichment_attempts and store redacted last error without marking enriched."""
+        job = (await self.session.execute(select(Job).where(Job.id == job_id))).scalar_one()
+        job.enrichment_attempts = int(job.enrichment_attempts) + 1
+        job.enrichment_error = error_message[:1000]
+        await self.session.flush()
+        return int(job.enrichment_attempts)
+
+    async def list_jobs_pending_embedding(
+        self,
+        *,
+        embedding_model: str,
+        embedding_dim: int,
+        limit: int,
+        job_id: UUID | None = None,
+    ) -> list[Job]:
+        """Select active jobs missing embeddings or needing re-embedding cleanly."""
+        stmt = select(Job)
+        if job_id is not None:
+            stmt = stmt.where(Job.id == job_id)
+        else:
+            stmt = stmt.where(
+                Job.is_active.is_(True),
+                (
+                    Job.embedding.is_(None)
+                    | Job.embedding_content_hash.is_distinct_from(Job.content_hash)
+                    | Job.embedding_model.is_distinct_from(embedding_model)
+                    | Job.embedding_dim.is_distinct_from(embedding_dim)
+                ),
+            )
+        enriched_first = case((Job.enrichment_content_hash.is_not(None), 0), else_=1)
+        stmt = stmt.order_by(
+            enriched_first.asc(),
+            Job.posted_at.desc().nulls_last(),
+            Job.first_seen_at.desc(),
+        ).limit(max(1, limit))
+        return list((await self.session.execute(stmt)).scalars().all())
+
+    async def save_job_embeddings_batch(
+        self,
+        updates: list[tuple[UUID, str, list[float], str, int]],
+    ) -> int:
+        """Persist a batch of job embeddings and their content/model/dim metadata."""
+        updated = 0
+        for j_id, c_hash, vec, model_name, dim in updates:
+            res = await self.session.execute(
+                update(Job)
+                .where(Job.id == j_id)
+                .values(
+                    embedding=vec,
+                    embedding_content_hash=c_hash,
+                    embedding_model=model_name,
+                    embedding_dim=dim,
+                    updated_at=func.now(),
+                )
+            )
+            if isinstance(res, CursorResult) and res.rowcount:
+                updated += int(res.rowcount)
+        await self.session.flush()
+        return updated
+
+    async def list_jobs_for_labeling_sheet(self, *, limit: int = 50) -> list[tuple[Job, str]]:
+        """Sample diverse recent active postings across sources for Hero's hand labeling sheet."""
+        stmt = (
+            select(Job, JobSource.name)
+            .join(JobSource, JobSource.id == Job.source_id)
+            .where(Job.is_active.is_(True))
+            .order_by(Job.posted_at.desc().nulls_last(), Job.first_seen_at.desc())
+            .limit(max(1, limit))
+        )
+        return [(row[0], str(row[1])) for row in (await self.session.execute(stmt)).all()]
+
+    async def get_provider_daily_tokens(
+        self,
+        *,
+        provider: str,
+        utc_day: date,
+    ) -> tuple[int, int]:
+        """Return summed (total_tokens, call_count) logged for provider on utc_day."""
+        day_start = datetime.combine(utc_day, datetime.min.time(), tzinfo=UTC)
+        day_end = day_start + timedelta(days=1)
+        stmt = select(
+            func.coalesce(func.sum(LLMCall.input_tokens + LLMCall.output_tokens), 0),
+            func.count(),
+        ).where(
+            LLMCall.provider == provider,
+            LLMCall.created_at >= day_start,
+            LLMCall.created_at < day_end,
+        )
+        row = (await self.session.execute(stmt)).one()
+        return int(row[0] or 0), int(row[1] or 0)

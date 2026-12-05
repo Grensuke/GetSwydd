@@ -11,14 +11,16 @@ from app.resume.pii_mask import mask_sensitive_ids
 from app.resume.url_verifier import verify_profile_urls_detailed
 from app.schemas.profile import Education, Experience, ExtractedSkill, Project, ResumeProfile
 
-_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
-_INLINE_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}$")
+_INLINE_EMAIL_RE = re.compile(
+    r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}"
+)
 _PHONE_RE = re.compile(r"^\+?\d[\d\s\-()]{7,18}\d$")
 _DATE_LOOKALIKE_RE = re.compile(
     r"^(?:\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{4}[-/.]\d{1,2}[-/.]\d{1,2})$"
 )
-_INLINE_PHONE_RE = re.compile(r"(?<!\w)(?:\+?\d[\d\s\-()]{8,15}\d)(?!\w)")
-_URL_RE = re.compile(r"https?://[^\s<>\"'\])}]+", re.IGNORECASE)
+_INLINE_PHONE_RE = re.compile(r"(?<![\w+])(?:\+?\d[\d\s\-()]{8,15}\d)(?!\w)")
+_URL_RE = re.compile(r"https?://[^\s<>\"'\])}]{1,1000}", re.IGNORECASE)
 
 # Scrub forbidden demographic / identity clauses while preserving legitimate city/employer names.
 _FORBIDDEN_CLAUSE_RES: tuple[re.Pattern[str], ...] = (
@@ -77,11 +79,13 @@ class SanitizationReport:
 def scrub_narrative_text(text: str, *, strip_contact_urls: bool = True) -> str:
     """Scrub national IDs, emails, phones, forbidden attributes, and contact URLs from prose."""
     cleaned = mask_sensitive_ids(text)
-    cleaned = _INLINE_EMAIL_RE.sub("[REDACTED]", cleaned)
-    cleaned = _INLINE_PHONE_RE.sub("[REDACTED]", cleaned)
+    if "@" in cleaned:
+        cleaned = _INLINE_EMAIL_RE.sub("[REDACTED]", cleaned)
+    if any(ch.isdigit() for ch in cleaned):
+        cleaned = _INLINE_PHONE_RE.sub("[REDACTED]", cleaned)
     for pattern in _FORBIDDEN_CLAUSE_RES:
         cleaned = pattern.sub("[REDACTED]", cleaned)
-    if strip_contact_urls:
+    if strip_contact_urls and "http" in cleaned.lower():
 
         def _scrub_url(match: re.Match[str]) -> str:
             raw = match.group(0).rstrip(".,;:")

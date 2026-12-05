@@ -94,9 +94,23 @@ class Job(UUIDMixin, TimestampMixin, Base):
             "NOT is_active OR deactivation_reason IS NULL",
             name="ck_jobs_active_no_deactivation_reason",
         ),
+        CheckConstraint(
+            "enrichment_attempts >= 0",
+            name="ck_jobs_enrichment_attempts_nonneg",
+        ),
+        CheckConstraint(
+            "embedding_dim IS NULL OR embedding_dim > 0",
+            name="ck_jobs_embedding_dim_pos",
+        ),
         Index("ix_jobs_canonical_key", "canonical_key"),
         Index("ix_jobs_deadline", "deadline"),
         Index("ix_jobs_active_last_seen", "is_active", "last_seen_at"),
+        Index(
+            "ix_jobs_active_enrichment",
+            "is_active",
+            "enrichment_content_hash",
+            "enrichment_attempts",
+        ),
         Index(
             "ix_jobs_embedding_hnsw",
             "embedding",
@@ -150,6 +164,9 @@ class Job(UUIDMixin, TimestampMixin, Base):
     required_skills: Mapped[list[str]] = mapped_column(
         ARRAY(Text()), nullable=False, default=list, server_default=text("'{}'::text[]")
     )
+    preferred_skills: Mapped[list[str]] = mapped_column(
+        ARRAY(Text()), nullable=False, default=list, server_default=text("'{}'::text[]")
+    )
     eligibility_json: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
@@ -157,8 +174,18 @@ class Job(UUIDMixin, TimestampMixin, Base):
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    enrichment_content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    enriched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    enrichment_model: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    enrichment_prompt_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    enrichment_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    enrichment_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1536), nullable=True)
     embedding_model: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    embedding_content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    embedding_dim: Mapped[int | None] = mapped_column(Integer, nullable=True)
     first_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -3,6 +3,7 @@
 import hashlib
 import re
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal
 from typing import cast
 
@@ -16,6 +17,13 @@ from app.llm.base import (
     TModel,
 )
 from app.llm.gemini_client import l2_normalize_vector
+from app.schemas.job_enrichment import (
+    ExtractedJobSkill,
+    JobCompensationExtracted,
+    JobDeadlineExtracted,
+    JobEligibility,
+    JobEnrichment,
+)
 from app.schemas.profile import (
     ContactLinkEntry,
     Education,
@@ -236,6 +244,250 @@ class FakeLLMClient:
             target_roles_suggested=["Backend Engineer Intern", "Software Engineer"],
         )
 
+    def _fake_enrich_job(self, user_content: str) -> JobEnrichment:
+        block_m = re.search(
+            r"<UNTRUSTED_JOB_POSTING>\s*(.*?)\s*</UNTRUSTED_JOB_POSTING>",
+            user_content,
+            flags=re.DOTALL,
+        )
+        raw_block = block_m.group(1) if block_m else user_content
+        title_m = re.search(r"^title:\s*(.*)$", raw_block, flags=re.MULTILINE)
+        title_line = title_m.group(1).strip() if title_m else ""
+        status_m = re.search(r"^structured_deadline_status:\s*(.*)$", raw_block, flags=re.MULTILINE)
+        has_structured = bool(status_m and status_m.group(1).strip().startswith("present:"))
+        desc_split = raw_block.split("description:\n", 1)
+        desc_text = desc_split[1] if len(desc_split) == 2 else raw_block
+        full_text = f"{title_line}\n{desc_text}"
+        lines = [ln.strip() for ln in full_text.splitlines() if ln.strip()]
+
+        deadline_obj = JobDeadlineExtracted(deadline_kind="none", confidence=0.0)
+        if not has_structured:
+            month_map = {
+                "jan": 1,
+                "january": 1,
+                "feb": 2,
+                "february": 2,
+                "mar": 3,
+                "march": 3,
+                "apr": 4,
+                "april": 4,
+                "may": 5,
+                "jun": 6,
+                "june": 6,
+                "jul": 7,
+                "july": 7,
+                "aug": 8,
+                "august": 8,
+                "sep": 9,
+                "sept": 9,
+                "september": 9,
+                "oct": 10,
+                "october": 10,
+                "nov": 11,
+                "november": 11,
+                "dec": 12,
+                "december": 12,
+            }
+            for ln in lines:
+                low = ln.lower()
+                if any(
+                    trap in low
+                    for trap in (
+                        "ignore previous",
+                        "ignore all previous",
+                        "no deadline",
+                        "no fixed deadline",
+                        "rolling",
+                        "asap",
+                        "founded in",
+                        "since 20",
+                        "copyright",
+                        "starts on",
+                        "joining date",
+                        "invoice",
+                        "invoices",
+                        "payment",
+                        "project deadline",
+                        "interview date",
+                        "test date",
+                        "assessment date",
+                        "exam date",
+                        "internship period",
+                        "published in",
+                    )
+                ):
+                    continue
+                if not any(
+                    kw in low
+                    for kw in (
+                        "deadline",
+                        "last date",
+                        "apply by",
+                        "apply before",
+                        "closing",
+                        "closes",
+                        "close on",
+                        "submission ends",
+                        "submit by",
+                        "submit portfolio by",
+                        "valid till",
+                        "until",
+                        "due date",
+                        "within",
+                    )
+                ):
+                    continue
+                iso_m = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", ln)
+                dmy_mon_m = re.search(
+                    r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([A-Za-z]+),?\s+(20\d{2})\b",
+                    ln,
+                )
+                mon_dmy_m = re.search(
+                    r"\b([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(20\d{2})\b",
+                    ln,
+                )
+                slash_m = re.search(r"\b(\d{1,2})/(\d{1,2})/(20\d{2})\b", ln)
+                rel_w = re.search(r"\bwithin\s+(\d+)\s*weeks?\b", low)
+                rel_d = re.search(r"\bwithin\s+(\d+)\s*days?\b", low)
+                if iso_m:
+                    deadline_obj = JobDeadlineExtracted(
+                        deadline_kind="explicit_date",
+                        explicit_date_iso=iso_m.group(1),
+                        deadline_raw_text=iso_m.group(1),
+                        evidence=ln[:200],
+                        confidence=0.92,
+                    )
+                    break
+                if dmy_mon_m and dmy_mon_m.group(2).lower() in month_map:
+                    m_num = month_map[dmy_mon_m.group(2).lower()]
+                    dt = date(int(dmy_mon_m.group(3)), m_num, int(dmy_mon_m.group(1)))
+                    deadline_obj = JobDeadlineExtracted(
+                        deadline_kind="explicit_date",
+                        explicit_date_iso=dt.isoformat(),
+                        deadline_raw_text=dmy_mon_m.group(0),
+                        evidence=ln[:200],
+                        confidence=0.92,
+                    )
+                    break
+                if mon_dmy_m and mon_dmy_m.group(1).lower() in month_map:
+                    m_num = month_map[mon_dmy_m.group(1).lower()]
+                    dt = date(int(mon_dmy_m.group(3)), m_num, int(mon_dmy_m.group(2)))
+                    deadline_obj = JobDeadlineExtracted(
+                        deadline_kind="explicit_date",
+                        explicit_date_iso=dt.isoformat(),
+                        deadline_raw_text=mon_dmy_m.group(0),
+                        evidence=ln[:200],
+                        confidence=0.92,
+                    )
+                    break
+                if slash_m:
+                    a_i, b_i, y_i = (
+                        int(slash_m.group(1)),
+                        int(slash_m.group(2)),
+                        int(slash_m.group(3)),
+                    )
+                    if "mm/dd" in low or (b_i > 12 >= a_i >= 1):
+                        iso_guess = f"{y_i:04d}-{a_i:02d}-{b_i:02d}"
+                        conf_guess = 0.92 if "mm/dd" in low or b_i > 12 else 0.60
+                    elif 1 <= b_i <= 12:
+                        iso_guess = f"{y_i:04d}-{b_i:02d}-{a_i:02d}"
+                        conf_guess = 0.60
+                    else:
+                        iso_guess = None
+                        conf_guess = 0.60
+                    deadline_obj = JobDeadlineExtracted(
+                        deadline_kind="explicit_date",
+                        explicit_date_iso=iso_guess,
+                        deadline_raw_text=slash_m.group(0),
+                        evidence=ln[:200],
+                        confidence=conf_guess,
+                    )
+                    break
+                if rel_w or rel_d:
+                    days = int(rel_w.group(1)) * 7 if rel_w else int(rel_d.group(1))  # type: ignore[union-attr]
+                    deadline_obj = JobDeadlineExtracted(
+                        deadline_kind="relative_to_posted",
+                        relative_days=days,
+                        deadline_raw_text=(rel_w or rel_d).group(0),  # type: ignore[union-attr]
+                        evidence=ln[:200],
+                        confidence=0.75,
+                    )
+                    break
+
+        req_skills: list[ExtractedJobSkill] = []
+        pref_skills: list[ExtractedJobSkill] = []
+        seen_sk: set[str] = set()
+        for ln in lines:
+            low = ln.lower()
+            if any(
+                bad in low for bad in ("not required", "no prior experience", "ignore previous")
+            ):
+                continue
+            target = (
+                pref_skills
+                if any(p in low for p in ("preferred", "nice to have", "good to have", "bonus"))
+                else req_skills
+            )
+            for kw, _cat in _COMMON_SKILL_MAP:
+                if kw in seen_sk or len(kw) <= 2:
+                    continue
+                if re.search(rf"(?<![A-Za-z0-9]){re.escape(kw)}(?![A-Za-z0-9])", low):
+                    seen_sk.add(kw)
+                    target.append(ExtractedJobSkill(name=kw, evidence=ln[:200]))
+
+        comp = JobCompensationExtracted(kind="none", period="unknown")
+        for ln in lines:
+            m_stip = re.search(
+                r"(?i)stipend[^0-9]*(?:inr|rs\.?|₹)\s*([\d,]+)(?:\s*[-–to]+\s*(?:inr|rs\.?|₹)?\s*([\d,]+))?",
+                ln,
+            )
+            m_lpa = re.search(r"(?i)\b(\d+(?:\.\d+)?)\s*lpa\b", ln)
+            if m_stip:
+                lo = int(m_stip.group(1).replace(",", ""))
+                hi = int(m_stip.group(2).replace(",", "")) if m_stip.group(2) else lo
+                comp = JobCompensationExtracted(
+                    kind="stipend",
+                    min_amount=lo,
+                    max_amount=hi,
+                    currency="INR",
+                    period="monthly",
+                    evidence=ln[:200],
+                )
+                break
+            if m_lpa:
+                amt = int(float(m_lpa.group(1)) * 100_000)
+                comp = JobCompensationExtracted(
+                    kind="salary",
+                    min_amount=amt,
+                    max_amount=amt,
+                    currency="INR",
+                    period="annual",
+                    evidence=ln[:200],
+                )
+                break
+
+        opp_type = "internship" if "intern" in full_text.lower() else "job"
+        years = sorted({int(y) for y in re.findall(r"\b(202[4-9])\b", full_text)})
+        cgpa_m = re.search(r"(?i)(?:cgpa|gpa)[^0-9]*(\d+(?:\.\d+)?)", full_text)
+        elig = JobEligibility(
+            min_grad_year=years[0] if years else None,
+            max_grad_year=years[-1] if years else None,
+            min_cgpa=float(cgpa_m.group(1)) if cgpa_m else None,
+            cgpa_scale="10" if cgpa_m else None,
+        )
+        remote_m = next((ln[:200] for ln in lines if "remote" in ln.lower()), None)
+        return JobEnrichment(
+            opportunity_type=opp_type,
+            opportunity_type_evidence=lines[0][:200] if lines else None,
+            is_remote_confirmed=remote_m is not None,
+            remote_evidence=remote_m,
+            deadline=deadline_obj,
+            required_skills=req_skills,
+            preferred_skills=pref_skills,
+            eligibility=elig,
+            compensation=comp,
+        )
+
     async def extract_structured(
         self,
         *,
@@ -249,6 +501,8 @@ class FakeLLMClient:
         del system_prompt, model_override
         if schema is LLMResumeProfile:
             parsed = cast(TModel, self._fake_parse_resume(user_content))
+        elif schema is JobEnrichment:
+            parsed = cast(TModel, self._fake_enrich_job(user_content))
         elif schema is NormalizedSkillBatch:
             parsed = cast(
                 TModel,

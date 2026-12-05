@@ -236,11 +236,20 @@
 - `compensation_period` `VARCHAR(16) NOT NULL DEFAULT 'unknown' CHECK (compensation_period IN ('monthly', 'annual', 'hourly', 'unknown'))`
 - `is_estimated` `BOOLEAN NOT NULL DEFAULT FALSE` *(e.g. Adzuna `salary_is_predicted`)*
 - `required_skills` `TEXT[] NOT NULL DEFAULT '{}'::text[]` *(populated in M6)*
+- `preferred_skills` `TEXT[] NOT NULL DEFAULT '{}'::text[]` *(`0010_jobs_enrichment`)*
 - `eligibility_json` `JSONB NOT NULL DEFAULT '{}'::jsonb` *(populated in M6)*
 - `raw_json` `JSONB NOT NULL DEFAULT '{}'::jsonb` *(body stripped, credential-redacted, capped `<= 16 KB`)*
 - `content_hash` `VARCHAR(64) NOT NULL` *(SHA-256 of normalized meaningful fields; excludes volatile timestamps)*
+- `enrichment_content_hash` `VARCHAR(64) NULL` *(`0010_jobs_enrichment`; tracks hash at last clean enrichment)*
+- `enriched_at` `TIMESTAMPTZ NULL` *(`0010_jobs_enrichment`)*
+- `enrichment_model` `VARCHAR(96) NULL` *(`0010_jobs_enrichment`)*
+- `enrichment_prompt_version` `VARCHAR(32) NULL` *(`0010_jobs_enrichment`)*
+- `enrichment_attempts` `INTEGER NOT NULL DEFAULT 0 CHECK (enrichment_attempts >= 0)` *(`0010_jobs_enrichment`; max 3 before manual/content-change reset)*
+- `enrichment_error` `TEXT NULL` *(`0010_jobs_enrichment`; credential-redacted last failure)*
 - `embedding` `vector(1536) NULL` *(populated in M6)*
 - `embedding_model` `VARCHAR(96) NULL`
+- `embedding_content_hash` `VARCHAR(64) NULL` *(`0010_jobs_enrichment`)*
+- `embedding_dim` `INTEGER NULL CHECK (embedding_dim IS NULL OR embedding_dim > 0)` *(`0010_jobs_enrichment`)*
 - `first_seen_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
 - `last_seen_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
 - `is_active` `BOOLEAN NOT NULL DEFAULT TRUE`
@@ -253,6 +262,7 @@
   - `ix_jobs_canonical_key` on `(canonical_key)` *(non-unique)*
   - `ix_jobs_deadline` on `(deadline)`
   - `ix_jobs_active_last_seen` on `(is_active, last_seen_at)`
+  - `ix_jobs_active_enrichment` on `(is_active, enrichment_content_hash, enrichment_attempts)` *(`0010_jobs_enrichment`)*
   - HNSW `ix_jobs_embedding_hnsw` `USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)`
 - *Planned M7/M8 FK compatibility:* `matches.job_id` and `user_job_status.job_id` will reference `jobs(id) ON DELETE CASCADE`, and `notifications.job_id` `ON DELETE SET NULL`, enabling clean `purge-source` cleanup.
 

@@ -152,6 +152,9 @@ def build_profile_text(
     return "\n".join(sections).strip() or "Candidate profile"
 
 
+PROFILE_EMBEDDING_TASK_TYPE = "RETRIEVAL_QUERY"
+
+
 async def generate_profile_embedding(
     profile_text: str,
     *,
@@ -159,7 +162,7 @@ async def generate_profile_embedding(
     privacy_ctx: LLMPrivacyContext,
     settings: Settings,
 ) -> ProfileEmbeddingOutcome:
-    """Generate unit-normalized RETRIEVAL_DOCUMENT embedding; degrade cleanly on gate/timeout."""
+    """Generate unit-normalized RETRIEVAL_QUERY embedding for asymmetric job retrieval."""
     ctx = LLMCallContext(
         purpose="profile_embed",
         prompt_version="embedding_v1",
@@ -172,7 +175,7 @@ async def generate_profile_embedding(
         res = await router.embed(
             texts=[profile_text],
             ctx=ctx,
-            task_type="RETRIEVAL_DOCUMENT",
+            task_type=PROFILE_EMBEDDING_TASK_TYPE,
         )
     except PrivacyGateError:
         return ProfileEmbeddingOutcome(

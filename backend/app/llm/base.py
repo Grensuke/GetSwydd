@@ -17,7 +17,18 @@ class LLMError(Exception):
 
 
 class LLMRateLimitError(LLMError):
-    """Raised when provider RPM/TPM quota or local rate limit prevents a call."""
+    """Raised when provider RPM/TPM/TPD quota or local rate limit prevents a call."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after_seconds: float | None = None,
+        limit_kind: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+        self.limit_kind = limit_kind
 
 
 class LLMUpstreamError(LLMError):
@@ -43,6 +54,7 @@ class LLMCallContext:
     timeout_seconds: float = 30.0
     max_output_tokens: int = 2000
     estimated_reasoning_tokens: int = 1000
+    rate_limit_max_wait_seconds: float = 15.0
     is_json_judge: bool = False
 
 

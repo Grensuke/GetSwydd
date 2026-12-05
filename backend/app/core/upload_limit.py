@@ -28,12 +28,19 @@ class UploadSizeLimitMiddleware:
 
         method = str(scope.get("method", "GET")).upper()
         path = str(scope.get("path", "")).rstrip("/")
-        if method != "POST" or path != self.path_prefix:
+        settings = get_settings()
+        is_resume_upload = method == "POST" and path == self.path_prefix
+        is_profile_update = method == "PUT" and path == "/api/v1/profile"
+        if not is_resume_upload and not is_profile_update:
             await self.app(scope, receive, send)
             return
 
-        settings = get_settings()
-        max_bytes = settings.max_upload_mb * 1024 * 1024 + settings.upload_multipart_overhead_bytes
+        if is_resume_upload:
+            max_bytes = (
+                settings.max_upload_mb * 1024 * 1024 + settings.upload_multipart_overhead_bytes
+            )
+        else:
+            max_bytes = settings.max_profile_update_bytes
 
         headers_dict = {
             k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])
@@ -45,7 +52,12 @@ class UploadSizeLimitMiddleware:
             except ValueError:
                 content_length = -1
             if content_length > max_bytes:
-                await self._send_413(send, settings.max_upload_mb)
+                await self._send_413(
+                    send,
+                    max_upload_mb=settings.max_upload_mb,
+                    is_profile_update=is_profile_update,
+                    max_profile_bytes=max_bytes,
+                )
                 return
 
         total_bytes = 0
@@ -78,15 +90,33 @@ class UploadSizeLimitMiddleware:
             exceeded = True
 
         if exceeded and not response_started:
-            await self._send_413(send, settings.max_upload_mb)
+            await self._send_413(
+                send,
+                max_upload_mb=settings.max_upload_mb,
+                is_profile_update=is_profile_update,
+                max_profile_bytes=max_bytes,
+            )
 
     @staticmethod
-    async def _send_413(send: Send, max_upload_mb: int) -> None:
-        payload: dict[str, Any] = error_envelope(
-            "FILE_TOO_LARGE",
-            f"Resume file exceeds the {max_upload_mb} MB upload limit.",
-            {"max_upload_mb": max_upload_mb},
-        )
+    async def _send_413(
+        send: Send,
+        max_upload_mb: int,
+        *,
+        is_profile_update: bool = False,
+        max_profile_bytes: int = 262_144,
+    ) -> None:
+        if is_profile_update:
+            payload: dict[str, Any] = error_envelope(
+                "PROFILE_PAYLOAD_TOO_LARGE",
+                f"Profile update payload exceeds the {max_profile_bytes // 1024} KB limit.",
+                {"max_bytes": max_profile_bytes},
+            )
+        else:
+            payload = error_envelope(
+                "FILE_TOO_LARGE",
+                f"Resume file exceeds the {max_upload_mb} MB upload limit.",
+                {"max_upload_mb": max_upload_mb},
+            )
         body = json.dumps(payload).encode("utf-8")
         await send(
             {

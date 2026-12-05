@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import math
+import random
 import time
 from collections.abc import Sequence
 from typing import Any
@@ -32,10 +33,38 @@ from app.llm.prompts.pdf_multimodal_v1 import (
 )
 from app.llm.rate_limit import (
     ProviderRateLimiter,
+    backoff_sleep,
     estimate_cost_usd,
     estimate_tokens,
+    extract_rate_limit_reset_seconds,
     get_provider_rate_limiter,
 )
+
+
+def _classify_gemini_exception(exc: Exception) -> tuple[bool, bool, str]:
+    """Classify Gemini error into (is_rate_limit, is_transient_retryable, label)."""
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return False, True, type(exc).__name__
+    msg = str(exc).lower()
+    if "429" in msg or "quota" in msg or "resource_exhausted" in msg:
+        return True, True, type(exc).__name__
+    if any(
+        tok in msg
+        for tok in (
+            "503",
+            "unavailable",
+            "high demand",
+            "500",
+            "502",
+            "504",
+            "deadline_exceeded",
+            "temporarily",
+            "overloaded",
+            "try again later",
+        )
+    ):
+        return False, True, type(exc).__name__
+    return False, False, type(exc).__name__
 
 
 def l2_normalize_vector(vector: Sequence[float]) -> list[float]:
@@ -93,55 +122,108 @@ class GeminiClient:
         ctx: LLMCallContext,
         model_override: str | None = None,
     ) -> LLMResult[TModel]:
-        """Run a privacy-gated Gemini structured output call."""
+        """Run a privacy-gated Gemini structured output call with bounded 503/429 backoff."""
         assert_gemini_privacy_allowed(ctx.privacy_ctx, self._settings)
         model_name = self._select_chat_model(ctx, model_override)
         est_input = estimate_tokens(
             f"{system_prompt}\n{user_content}",
             chars_per_token=self._settings.llm_chars_per_token_estimate,
         )
-        reserved = est_input + ctx.max_output_tokens
-        est_cost = estimate_cost_usd(model_name, est_input, ctx.max_output_tokens)
+        reserved_output = ctx.max_output_tokens + ctx.estimated_reasoning_tokens
+        reserved = est_input + reserved_output
+        est_cost = estimate_cost_usd(model_name, est_input, reserved_output)
         chat = self._build_chat_model(model=model_name, timeout_seconds=ctx.timeout_seconds)
         structured = chat.with_structured_output(schema, method="json_schema", include_raw=True)
-        lease = await self._limiter.acquire(estimated_tokens=reserved, estimated_cost_usd=est_cost)
-        committed = False
-        try:
-            started = time.monotonic()
-            try:
-                raw_result: Any = await asyncio.wait_for(
-                    structured.ainvoke(
-                        [SystemMessage(content=system_prompt), HumanMessage(content=user_content)]
-                    ),
-                    timeout=ctx.timeout_seconds,
-                )
-            except TimeoutError as exc:
-                raise LLMUpstreamError("Gemini structured call timed out.") from exc
-            except Exception as exc:
-                msg = str(exc).lower()
-                if "429" in msg or "quota" in msg or "resource_exhausted" in msg:
-                    raise LLMRateLimitError(
-                        f"Gemini rate limit exceeded: {type(exc).__name__}"
-                    ) from exc
-                raise LLMUpstreamError(f"Gemini upstream failure: {type(exc).__name__}") from exc
+        max_attempts = 3
+        wait_ceiling = (
+            max(ctx.rate_limit_max_wait_seconds, 180.0)
+            if ctx.rate_limit_max_wait_seconds >= 60.0
+            else ctx.rate_limit_max_wait_seconds
+        )
+        next_acquire_wait = ctx.rate_limit_max_wait_seconds
 
-            latency_ms = max(1, int((time.monotonic() - started) * 1000))
-            parsing_err = raw_result.get("parsing_error") if isinstance(raw_result, dict) else None
-            parsed_obj = raw_result.get("parsed") if isinstance(raw_result, dict) else raw_result
-            raw_msg = raw_result.get("raw") if isinstance(raw_result, dict) else None
-            usage_meta = getattr(raw_msg, "usage_metadata", None) or {}
-            in_tok = int(usage_meta.get("input_tokens", est_input) or est_input)
-            out_tok = int(usage_meta.get("output_tokens", 0) or 0)
-            actual_cost = estimate_cost_usd(model_name, in_tok, out_tok)
-            await self._limiter.commit_lease(
-                lease,
-                actual_tokens=in_tok + out_tok,
-                actual_cost_usd=actual_cost,
+        raw_result: Any = None
+        for attempt in range(max_attempts):
+            lease = await self._limiter.acquire(
+                estimated_tokens=reserved,
+                estimated_cost_usd=est_cost,
+                max_wait_seconds=next_acquire_wait,
             )
-            committed = True
-        finally:
-            if not committed:
-                await self._limiter.release_lease(lease)
+            committed = False
+            try:
+                started = time.monotonic()
+                try:
+                    raw_result = await asyncio.wait_for(
+                        structured.ainvoke(
+                            [
+                                SystemMessage(content=system_prompt),
+                                HumanMessage(content=user_content),
+                            ]
+                        ),
+                        timeout=ctx.timeout_seconds,
+                    )
+                except Exception as exc:
+                    await self._limiter.release_lease(lease)
+                    committed = True
+                    is_rl, is_retryable, label = _classify_gemini_exception(exc)
+                    if is_rl:
+                        reset_sec, limit_kind = extract_rate_limit_reset_seconds(None, str(exc))
+                        if attempt >= max_attempts - 1 or (
+                            reset_sec is not None and reset_sec > wait_ceiling
+                        ):
+                            raise LLMRateLimitError(
+                                f"Gemini rate limit exceeded: {label}",
+                                retry_after_seconds=reset_sec,
+                                limit_kind=limit_kind,
+                            ) from exc
+                        wait_s = (
+                            reset_sec + 0.5
+                            if reset_sec is not None
+                            else min(12.0, 2.0 * (2**attempt)) + random.uniform(0.0, 0.5)
+                        )
+                        await self._limiter.note_provider_backoff(
+                            wait_s,
+                            max_cooldown_seconds=max(wait_ceiling, 300.0),
+                        )
+                        next_acquire_wait = max(ctx.rate_limit_max_wait_seconds, wait_s + 60.0)
+                        continue
+                    if is_retryable and attempt < max_attempts - 1:
+                        wait_s = min(10.0, 2.0 * (2**attempt)) + random.uniform(0.0, 0.8)
+                        await backoff_sleep(wait_s)
+                        continue
+                    if isinstance(exc, TimeoutError):
+                        raise LLMUpstreamError("Gemini structured call timed out.") from exc
+                    raise LLMUpstreamError(f"Gemini upstream failure: {label}") from exc
+
+                latency_ms = max(1, int((time.monotonic() - started) * 1000))
+                parsing_err = (
+                    raw_result.get("parsing_error") if isinstance(raw_result, dict) else None
+                )
+                parsed_obj = (
+                    raw_result.get("parsed") if isinstance(raw_result, dict) else raw_result
+                )
+                raw_msg = raw_result.get("raw") if isinstance(raw_result, dict) else None
+                usage_meta = getattr(raw_msg, "usage_metadata", None) or {}
+                in_tok = int(usage_meta.get("input_tokens", est_input) or est_input)
+                out_tok = int(usage_meta.get("output_tokens", 0) or 0)
+                total_tok = int(usage_meta.get("total_tokens", 0) or 0)
+                out_details = usage_meta.get("output_token_details") or {}
+                reasoning_tok = int(
+                    (out_details.get("reasoning", 0) if isinstance(out_details, dict) else 0) or 0
+                )
+                reconciled_out = max(out_tok, reasoning_tok)
+                actual_total_tokens = max(in_tok + reconciled_out, total_tok)
+                actual_cost = estimate_cost_usd(model_name, in_tok, reconciled_out)
+                await self._limiter.commit_lease(
+                    lease,
+                    actual_tokens=actual_total_tokens,
+                    actual_cost_usd=actual_cost,
+                )
+                committed = True
+                break
+            finally:
+                if not committed:
+                    await self._limiter.release_lease(lease)
 
         if parsing_err is not None or parsed_obj is None:
             raise LLMValidationError(f"Gemini structured parse failed: {parsing_err}")
@@ -157,7 +239,7 @@ class GeminiClient:
             prompt_version=ctx.prompt_version,
             usage=LLMUsage(
                 input_tokens=in_tok,
-                output_tokens=out_tok,
+                output_tokens=reconciled_out,
                 latency_ms=latency_ms,
                 estimated_cost_usd=actual_cost,
             ),
@@ -205,7 +287,12 @@ class GeminiClient:
             for t in texts
         )
         est_cost = estimate_cost_usd(self._settings.embedding_model, est_input, 0)
-        lease = await self._limiter.acquire(estimated_tokens=est_input, estimated_cost_usd=est_cost)
+        lease = await self._limiter.acquire(
+            estimated_tokens=est_input,
+            estimated_cost_usd=est_cost,
+            request_count=len(texts),
+            max_wait_seconds=ctx.rate_limit_max_wait_seconds,
+        )
         committed = False
         try:
             started = time.monotonic()

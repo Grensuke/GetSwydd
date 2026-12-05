@@ -599,3 +599,53 @@ def test_description_clean_truncation_and_distinct_canonical_keys() -> None:
     )
     assert k_intern_in != k_ft_in
     assert k_remote_in != k_remote_us
+
+
+@respx.mock
+async def test_posted_at_preserves_greenhouse_first_published_and_lever_created_at() -> None:
+    """Ensure updated_at/updatedAt timestamps never override original publication/creation times."""
+    respx.get("https://boards-api.greenhouse.io/v1/boards/pubcheck/jobs").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "jobs": [
+                    {
+                        "id": 777,
+                        "title": "Software Engineer Intern",
+                        "company_name": "PubCheck",
+                        "location": {"name": "Bengaluru, India"},
+                        "content": "<p>Python APIs</p>",
+                        "absolute_url": "https://job-boards.greenhouse.io/pubcheck/jobs/777",
+                        "first_published": "2026-09-09T10:50:29-04:00",
+                        "updated_at": "2026-12-03T23:59:59Z",
+                    }
+                ]
+            },
+        )
+    )
+    respx.get("https://api.lever.co/v0/postings/leverpub").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "lv-pub-1",
+                    "text": "Data Science Intern",
+                    "hostedUrl": "https://jobs.lever.co/leverpub/lv-pub-1",
+                    "applyUrl": "https://jobs.lever.co/leverpub/lv-pub-1/apply",
+                    "country": "IN",
+                    "createdAt": 1757916149833,
+                    "updatedAt": 1796300000000,
+                    "categories": {"commitment": "Intern", "location": "Bengaluru"},
+                    "descriptionPlain": "ML systems",
+                }
+            ],
+        )
+    )
+    async with httpx.AsyncClient() as client:
+        gh = GreenhouseSource(client=client, board_token="pubcheck", requests_per_second=100.0)
+        gh_norm = [gh.normalize(r) async for r in gh.fetch()]
+        assert gh_norm[0].posted_at == datetime(2026, 9, 9, 14, 50, 29, tzinfo=UTC)
+
+        lv = LeverSource(client=client, site="leverpub", requests_per_second=100.0)
+        lv_norm = [lv.normalize(r) async for r in lv.fetch()]
+        assert lv_norm[0].posted_at == datetime.fromtimestamp(1757916149.833, tz=UTC)

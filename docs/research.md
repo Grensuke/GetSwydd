@@ -233,3 +233,27 @@ Verified Date: **2026-12-03** *(checked against official developer docs and live
 ### 6.4 Ingestion HTML Hygiene & Multi-Source Locking
 - **HTML Stripping:** Use Python stdlib `html.parser.HTMLParser` + `html.unescape` (handles Greenhouse double-escaped entities, drops `<script>`/`<style>`, preserves block/list newlines) — zero new third-party dependencies required.
 - **Advisory Lock Scope:** Because M5 commits per source (and uses savepoints per job), `pg_advisory_xact_lock` would prematurely release on the first source commit. Hold a session-level `pg_try_advisory_lock` on a dedicated `AUTOCOMMIT` `AsyncConnection` across the entire pipeline run and unlock in `finally`, runnable under `asyncio.run(..., loop_factory=selector_loop_factory)` (`ADR-017`).
+
+
+---
+
+## 7. M6 Enrichment & Embedding Rate Limits, Batching & Shared TPD Budget (`2026-12-04`)
+
+### 7.1 Official Provider Rate-Limit & Batch Citations
+- **Google Gemini Embeddings (`gemini-embedding-001`):**
+  - Embeddings docs (`https://ai.google.dev/gemini-api/docs/embeddings`, verified 200 OK on `2026-12-04`, asymmetric retrieval re-verified `2026-12-05`): **2,048 max input tokens** per text (`~2,040` safe after request/task overhead); MRL `1536` dimensions require client-side L2 normalization; supports asymmetric retrieval `task_type` (`RETRIEVAL_QUERY` for query texts such as student profiles searching job indices, `RETRIEVAL_DOCUMENT` for indexed job postings); paid tier pricing `$0.15 / 1M` input tokens.
+  - Rate Limits docs (`https://ai.google.dev/gemini-api/docs/rate-limits`, verified 200 OK on `2026-12-04`) & SDK source check (`langchain-google-genai==4.5.3` `GoogleGenerativeAIEmbeddings.aembed_documents`): free-tier `gemini-embedding-001` limits are **100 RPM / 30,000 TPM / 1,000 RPD**, `_DEFAULT_BATCH_SIZE = 100` max texts per `embed_content` call, and batch item count/tokens count directly against RPM/TPM quotas — requiring explicit per-batch token spacing across minute windows (`JOB_EMBED_BATCH_SIZE = 20`, `JOB_EMBED_BATCH_MAX_TOKENS = 10_000`) to avoid HTTP `429`.
+- **Groq Structured Extraction (`openai/gpt-oss-20b`):**
+  - Models docs (`https://console.groq.com/docs/models`, verified 200 OK on `2026-12-04`): `131,072` context window, `65,536` max completion tokens, ~`1,000 tok/s`, `$0.075 / 1M` input, `$0.30 / 1M` output.
+  - Rate Limits docs (`https://console.groq.com/docs/rate-limits`, verified 200 OK on `2026-12-04`): Free-tier org-wide limits for `openai/gpt-oss-20b` (and `120b`) are **30 RPM / 1,000 RPD / 8,000 TPM / 200,000 TPD** (Developer tier raises to `1,000 RPM` and `250,000 TPM`).
+
+### 7.2 Daily Groq Free-Tier Shared Token Budget (M3 + M6 + M7)
+Total organization-wide ceiling on Groq free plan: **200,000 TPD** (`8,000 TPM` sliding 60s window).
+- **M6 per-job target:** compact head+tail+anchor-sentence excerpt (`JOB_ENRICH_MAX_INPUT_CHARS = 3_600`, `~1,030` input tokens) + system prompt (`~220` tokens) + output/low-reasoning (`~250` tokens actual avg) = **~1,500 tokens/job average** (max reserve capped at `max_output_tokens=900` + `estimated_reasoning_tokens=500` -> `<= 2,700` tokens/call worst-case, fitting cleanly inside `8,000 TPM`).
+- **Deterministic pre-filter:** taxonomy exact/alias/fuzzy skill extraction + regex deadline/compensation scan skips LLM calls completely (`0` tokens) for postings that already carry `source_field` deadlines or zero deadline/comp cues with deterministic skills.
+- **Shared Daily Allocation (`200,000 TPD` free ceiling with explicit `30,000 TPD` buffer):**
+  - **M3 Resume Parsing:** `~25,000 TPD` reserve (~6 new/reparsed student resumes/day × ~4,000 tokens).
+  - **M6 Job Enrichment (`JOB_ENRICH_MAX_LLM_TOKENS_PER_RUN = 50_000`, `JOB_ENRICH_MAX_JOBS_PER_RUN = 50`):** Typical `~35,000–48,000 TPD`; **hard-capped worst case `50,000 TPD`** even if 100% of jobs need LLM calls.
+  - **M7 Match Re-Ranking (`MATCH_RERANK_TOP_N = 10`, ADR-011):** `~95,000 TPD` budget (~75–80 candidate re-ranks/day).
+  - **Unallocated Safety Buffer:** **`30,000 TPD`** (`15%`) reserved against retries, error-feedback loops, and traffic spikes (`25K + 50K + 95K + 30K = 200K`).
+- **Paid-Tier Upgrade Plan (Groq Developer Tier):** Removes the `200K TPD` ceiling cleanly (`1,000 RPM / 250,000 TPM`, `$0.075/$0.30` per 1M `gpt-oss-20b` tokens ≈ `$0.15` per 1,000 enriched jobs), enabling raising `GROQ_RPM_LIMIT`, `GROQ_TPM_LIMIT`, `JOB_ENRICH_MAX_JOBS_PER_RUN=250+`, `JOB_ENRICH_MAX_LLM_TOKENS_PER_RUN=500000`, `JOB_ENRICH_CONCURRENCY=4`, and `MATCH_RERANK_TOP_N=30`.
