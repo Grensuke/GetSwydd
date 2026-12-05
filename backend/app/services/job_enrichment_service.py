@@ -9,11 +9,13 @@ from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.db.locks import acquire_pipeline_advisory_lock
+from app.db.models.job import Job
 from app.db.models.profile import Skill
 from app.db.repositories.job_repo import JobRepository
 from app.db.repositories.profile_repo import ProfileRepository
@@ -29,6 +31,11 @@ from app.jobs.enrich import (
     enrich_single_job,
     extract_deterministic_job_skills,
     should_call_llm_for_job,
+)
+from app.jobs.experience import (
+    enrichment_priority_bucket,
+    extract_experience_requirements,
+    is_hard_excluded_experience,
 )
 from app.jobs.http import redact_sensitive_text
 from app.llm.base import (
@@ -279,6 +286,36 @@ class EnrichmentRunResult:
         }
 
 
+def _partition_and_prioritize_pending_jobs(
+    jobs: Sequence[Any],
+    *,
+    single_job_mode: bool,
+) -> tuple[list[Any], list[Any]]:
+    """Separate >=3yr deterministic exclusions and sort survivors by M7 priority tier."""
+    if single_job_mode:
+        return [], list(jobs)
+
+    excluded: list[Any] = []
+    scored_survivors: list[tuple[int, int, float, Any]] = []
+    for job in jobs:
+        exp = extract_experience_requirements(
+            job.title,
+            job.description_text,
+            opportunity_type=job.opportunity_type,
+        )
+        if is_hard_excluded_experience(job.opportunity_type, exp):
+            excluded.append(job)
+            continue
+        bucket = enrichment_priority_bucket(job.opportunity_type, exp)
+        seniority_rank = 1 if (exp.has_seniority_manager or exp.has_seniority_associate) else 0
+        ref_dt = job.posted_at or job.first_seen_at
+        neg_ts = -ref_dt.timestamp() if ref_dt is not None else 0.0
+        scored_survivors.append((bucket, seniority_rank, neg_ts, job))
+
+    scored_survivors.sort(key=lambda item: (item[0], item[1], item[2]))
+    return excluded, [item[3] for item in scored_survivors]
+
+
 class JobEnrichmentService:
     """Coordinate deterministic-first LLM enrichment and token-spaced job embeddings."""
 
@@ -383,16 +420,20 @@ class JobEnrichmentService:
             if dry_run:
                 async with self.session_factory() as ro_sess:
                     repo = JobRepository(ro_sess)
-                    pending_enrich = (
+                    raw_pending_enrich = (
                         []
                         if embed_only
                         else await repo.list_jobs_pending_enrichment(
                             prompt_version=JOB_ENRICH_PROMPT_VERSION,
                             max_attempts=self.settings.job_enrich_max_attempts,
-                            limit=enrich_cap,
+                            limit=1 if job_id is not None else None,
                             job_id=job_id,
                         )
                     )
+                    excluded_enrich, survivor_enrich = _partition_and_prioritize_pending_jobs(
+                        raw_pending_enrich, single_job_mode=(job_id is not None)
+                    )
+                    pending_enrich = survivor_enrich[:enrich_cap]
                     pending_embed = (
                         []
                         if skip_embed
@@ -407,7 +448,7 @@ class JobEnrichmentService:
                         provider="groq", utc_day=now_utc.date()
                     )
 
-                det_only = 0
+                det_only = len(excluded_enrich)
                 llm_needed = 0
                 est_enrich_in = 0
                 sys_toks = estimate_tokens(
@@ -465,7 +506,7 @@ class JobEnrichmentService:
                     status="success",
                     dry_run=True,
                     lock_acquired=True,
-                    candidates_enrich=len(pending_enrich),
+                    candidates_enrich=len(excluded_enrich) + len(pending_enrich),
                     enriched_deterministic=det_only,
                     enriched_llm=llm_needed,
                     llm_tokens_used=est_total_llm,
@@ -516,12 +557,18 @@ class JobEnrichmentService:
             ):
                 if not embed_only:
                     async with self.session_factory() as sel_sess:
-                        pending_jobs = await JobRepository(sel_sess).list_jobs_pending_enrichment(
+                        raw_pending_jobs = await JobRepository(
+                            sel_sess
+                        ).list_jobs_pending_enrichment(
                             prompt_version=JOB_ENRICH_PROMPT_VERSION,
                             max_attempts=self.settings.job_enrich_max_attempts,
-                            limit=enrich_cap,
+                            limit=1 if job_id is not None else None,
                             job_id=job_id,
                         )
+                    excluded_jobs, survivor_jobs = _partition_and_prioritize_pending_jobs(
+                        raw_pending_jobs, single_job_mode=(job_id is not None)
+                    )
+                    pending_jobs = [*excluded_jobs, *survivor_jobs[:enrich_cap]]
                     res.candidates_enrich = len(pending_jobs)
 
                     state_lock = asyncio.Lock()
@@ -724,3 +771,59 @@ class JobEnrichmentService:
 
             logger.info("Job enrichment run finished", extra={"extra_fields": res.to_stats_dict()})
             return res
+
+    async def populate_deterministic_skills(self, *, dry_run: bool = False) -> dict[str, int]:
+        """Populate deterministic skills and experience metadata on unenriched survivors cleanly."""
+        taxonomy, _ = await self._load_taxonomy_and_normalizer(dry_run=dry_run)
+        det_matcher = DeterministicSkillMatcher(taxonomy)
+        updated = 0
+        excluded_skipped = 0
+        async with self.session_factory() as db:
+            jobs = list(
+                (
+                    await db.execute(
+                        select(Job).where(
+                            Job.is_active.is_(True),
+                            Job.enrichment_content_hash.is_(None),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for job in jobs:
+                exp = extract_experience_requirements(
+                    job.title or "",
+                    job.description_text or "",
+                    opportunity_type=job.opportunity_type,
+                )
+                if is_hard_excluded_experience(job.opportunity_type, exp):
+                    excluded_skipped += 1
+                    continue
+                det_req, det_pref = extract_deterministic_job_skills(
+                    title=job.title or "",
+                    description_text=job.description_text or "",
+                    taxonomy=taxonomy,
+                    matcher=det_matcher,
+                )
+                elig = dict(job.eligibility_json or {})
+                if exp.min_experience_years is not None:
+                    elig["min_experience_years"] = exp.min_experience_years
+                if exp.max_experience_years is not None and "max_experience_years" not in elig:
+                    elig["max_experience_years"] = exp.max_experience_years
+                if exp.preferred_experience_years is not None:
+                    elig["preferred_experience_years"] = exp.preferred_experience_years
+                if exp.has_fresher_cue:
+                    elig["has_fresher_cue"] = True
+                sigs = exp.seniority_signals()
+                if sigs:
+                    elig["seniority_review_signals"] = sigs
+                elig["deterministic_skills_populated"] = True
+                if not dry_run:
+                    job.required_skills = det_req
+                    job.preferred_skills = det_pref
+                    job.eligibility_json = elig
+                updated += 1
+            if not dry_run:
+                await db.commit()
+        return {"candidates": len(jobs), "updated": updated, "excluded_skipped": excluded_skipped}

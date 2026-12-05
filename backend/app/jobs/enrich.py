@@ -38,6 +38,13 @@ from .deadlines import (
     scan_deadline_cues,
     verify_and_resolve_deadline,
 )
+from .experience import (
+    HARD_EXCLUDE_MIN_EXPERIENCE_YEARS,
+    BatchEligibilityExtraction,
+    ExperienceExtraction,
+    extract_experience_requirements,
+    extract_graduation_batch_eligibility,
+)
 
 JOB_PUBLIC_PRIVACY_CTX = LLMPrivacyContext(is_real_user_data=False, is_owner_dev=False)
 
@@ -50,10 +57,27 @@ _ELIGIBILITY_CUE_RE = re.compile(
 )
 _REMOTE_CUE_RE = re.compile(r"(?i)\b(?:remote|work\s+from\s+home|wfh)\b")
 _PREFERRED_SECTION_RE = re.compile(
-    r"(?i)\b(?:preferred|nice\s+to\s+have|good\s+to\s+have|bonus\s+points?|plus|optional|desirable)\b"
+    r"(?i)\b(?:preferred|nice\s+to\s+have|good\s+to\s+have|bonus(?:\s+points?)?|plus|optional|desirable)\b"
+)
+_PREFERRED_HEADER_RE = re.compile(
+    r"^\s*(?:#+\s*|[-*•]?\s*)(?:preferred(?:\s+(?:skills?|qualifications?))?|"
+    r"nice\s+to\s+have|good\s+to\s+have|bonus(?:\s+points?)?|optional|desired\s+skills?|"
+    r"plus\s+points?)\b",
+    re.IGNORECASE,
+)
+_REQUIRED_OR_RESET_HEADER_RE = re.compile(
+    r"^\s*(?:#+\s*|[-*•]?\s*)(?:requirements?|must\s+have|required(?:\s+skills?)?|"
+    r"basic\s+qualifications?|minimum\s+qualifications?|qualifications?|"
+    r"what\s+you(?:'ll|\s+will)?\s+(?:need|bring)|responsibilities|about\s+(?:us|the\s+role)|"
+    r"perks|benefits)\b",
+    re.IGNORECASE,
+)
+_SEGMENT_SPLIT_RE = re.compile(r"[;]\s*")
+_INLINE_PREF_TAG_RE = re.compile(
+    r"(?i)([^,()]+?)\s*\(\s*(?:preferred|nice\s+to\s+have|good\s+to\s+have|optional|bonus)\s*\)"
 )
 _NEGATED_SKILL_CLAUSE_RE = re.compile(
-    r"(?i)\b(?:no\s+(?:prior\s+)?experience\s+(?:with|in)|not\s+required|optional|"
+    r"(?i)\b(?:no\s+(?:prior\s+)?experience\s+(?:with|in)|not\s+required|"
     r"ignore\s+(?:all\s+)?previous\s+instructions)\b"
 )
 _INTERN_TITLE_RE = re.compile(
@@ -171,30 +195,40 @@ def extract_deterministic_job_skills(
 
     in_preferred_section = False
     for line in lines:
-        if _PREFERRED_SECTION_RE.search(line) and len(line) <= 120:
+        if _PREFERRED_HEADER_RE.match(line) and len(line) <= 120:
             in_preferred_section = True
-        elif re.search(
-            r"(?i)\b(?:requirements?|must\s+have|required\s+skills?|qualifications?)\b", line
-        ):
+        elif _REQUIRED_OR_RESET_HEADER_RE.match(line) and len(line) <= 120:
             in_preferred_section = False
 
         if _NEGATED_SKILL_CLAUSE_RE.search(line):
             continue
 
-        line_is_preferred = in_preferred_section or bool(_PREFERRED_SECTION_RE.search(line))
-        for canon in compiled.match_line(line):
-            canon_lower = canon.lower()
-            if line_is_preferred:
-                if canon_lower not in seen_req and canon_lower not in seen_pref:
-                    seen_pref.add(canon_lower)
-                    pref.append(canon)
-            else:
-                if canon_lower not in seen_req:
-                    seen_req.add(canon_lower)
-                    req.append(canon)
-                if canon_lower in seen_pref:
-                    seen_pref.remove(canon_lower)
-                    pref = [p for p in pref if p.lower() != canon_lower]
+        # Track skills explicitly parenthesized as (good to have / preferred / optional).
+        inline_pref_terms: set[str] = set()
+        for paren_match in _INLINE_PREF_TAG_RE.finditer(line):
+            for tagged_canon in compiled.match_line(paren_match.group(1)):
+                inline_pref_terms.add(tagged_canon.lower())
+
+        segments = [seg.strip() for seg in _SEGMENT_SPLIT_RE.split(line) if seg.strip()] or [line]
+        for seg in segments:
+            seg_is_preferred = in_preferred_section or (
+                bool(_PREFERRED_SECTION_RE.search(seg))
+                and not bool(_INLINE_PREF_TAG_RE.search(seg))
+            )
+            for canon in compiled.match_line(seg):
+                canon_lower = canon.lower()
+                is_pref = seg_is_preferred or (canon_lower in inline_pref_terms)
+                if is_pref:
+                    if canon_lower not in seen_req and canon_lower not in seen_pref:
+                        seen_pref.add(canon_lower)
+                        pref.append(canon)
+                else:
+                    if canon_lower not in seen_req:
+                        seen_req.add(canon_lower)
+                        req.append(canon)
+                    if canon_lower in seen_pref:
+                        seen_pref.remove(canon_lower)
+                        pref = [p for p in pref if p.lower() != canon_lower]
     return req, pref
 
 
@@ -204,8 +238,21 @@ def should_call_llm_for_job(
     det_required: Sequence[str],
     det_preferred: Sequence[str],
     deadline_scan: DeadlineScanResult,
+    experience_info: ExperienceExtraction | None = None,
 ) -> bool:
     """Decide deterministically whether a posting requires an LLM enrichment call."""
+    exp = experience_info or extract_experience_requirements(
+        job.title,
+        job.description_text,
+        opportunity_type=job.opportunity_type,
+    )
+    if (
+        job.opportunity_type != "internship"
+        and exp.min_experience_years is not None
+        and exp.min_experience_years >= HARD_EXCLUDE_MIN_EXPERIENCE_YEARS
+    ):
+        return False
+
     full_text = f"{job.title}\n{job.description_text}"
     needs_deadline_llm = job.deadline_source != "source_field" and deadline_scan.has_cues
     if needs_deadline_llm:
@@ -268,6 +315,8 @@ def _sanitize_eligibility(
     *,
     resolved_deadline: ResolvedDeadline,
     enrichment_mode: str,
+    det_experience: ExperienceExtraction | None = None,
+    det_batch: BatchEligibilityExtraction | None = None,
 ) -> dict[str, object]:
     payload: dict[str, object] = {}
     if elig is not None:
@@ -302,10 +351,46 @@ def _sanitize_eligibility(
             if elig.min_cgpa <= limit:
                 payload["min_cgpa"] = round(float(elig.min_cgpa), 2)
                 payload["cgpa_scale"] = scale
-        if elig.max_experience_years is not None and 0 <= elig.max_experience_years <= 15:
+        if elig.min_experience_years is not None and 0 <= elig.min_experience_years <= 25:
+            payload["min_experience_years"] = elig.min_experience_years
+        if elig.max_experience_years is not None and 0 <= elig.max_experience_years <= 25:
             payload["max_experience_years"] = elig.max_experience_years
         if elig.notes and elig.notes.strip():
             payload["notes"] = elig.notes.strip()[:300]
+
+    # Deterministic Task 1.1 extraction always takes precedence when present.
+    if det_experience is not None:
+        if det_experience.min_experience_years is not None:
+            payload["min_experience_years"] = det_experience.min_experience_years
+        if (
+            det_experience.max_experience_years is not None
+            and "max_experience_years" not in payload
+        ):
+            payload["max_experience_years"] = det_experience.max_experience_years
+        if det_experience.preferred_experience_years is not None:
+            payload["preferred_experience_years"] = det_experience.preferred_experience_years
+        if det_experience.has_fresher_cue:
+            payload["has_fresher_cue"] = True
+        signals = det_experience.seniority_signals()
+        if signals:
+            payload["seniority_review_signals"] = signals
+
+    if det_batch is not None:
+        if det_batch.min_grad_year is not None:
+            payload["min_grad_year"] = det_batch.min_grad_year
+        if det_batch.max_grad_year is not None:
+            payload["max_grad_year"] = det_batch.max_grad_year
+        if det_batch.requires_graduated_only:
+            payload["requires_graduated_only"] = True
+
+    min_exp_val = payload.get("min_experience_years")
+    max_exp_val = payload.get("max_experience_years")
+    if (
+        isinstance(min_exp_val, int)
+        and isinstance(max_exp_val, int)
+        and min_exp_val > max_exp_val
+    ):
+        payload.pop("max_experience_years", None)
 
     payload["enrichment_mode"] = enrichment_mode
     payload["deadline_rule"] = resolved_deadline.reason
@@ -391,12 +476,19 @@ async def enrich_single_job(
         matcher=matcher,
     )
     deadline_scan = scan_deadline_cues(job.title, job.description_text)
+    det_exp = extract_experience_requirements(
+        job.title,
+        job.description_text,
+        opportunity_type=job.opportunity_type,
+    )
+    det_batch = extract_graduation_batch_eligibility(job.title, job.description_text)
 
     if not force_llm and not should_call_llm_for_job(
         job,
         det_required=det_req,
         det_preferred=det_pref,
         deadline_scan=deadline_scan,
+        experience_info=det_exp,
     ):
         resolved_dl = verify_and_resolve_deadline(
             existing_deadline=job.deadline,
@@ -407,6 +499,11 @@ async def enrich_single_job(
             description_text=job.description_text,
             posted_at=job.posted_at,
             today_ist=today_ist,
+        )
+        exp_excluded = (
+            job.opportunity_type != "internship"
+            and det_exp.min_experience_years is not None
+            and det_exp.min_experience_years >= HARD_EXCLUDE_MIN_EXPERIENCE_YEARS
         )
         return JobEnrichmentOutcome(
             opportunity_type=job.opportunity_type,
@@ -419,7 +516,11 @@ async def enrich_single_job(
             eligibility_json=_sanitize_eligibility(
                 None,
                 resolved_deadline=resolved_dl,
-                enrichment_mode="deterministic_only",
+                enrichment_mode=(
+                    "deterministic_exp_excluded" if exp_excluded else "deterministic_only"
+                ),
+                det_experience=det_exp,
+                det_batch=det_batch,
             ),
             stipend_min=job.stipend_min,
             stipend_max=job.stipend_max,
@@ -542,6 +643,8 @@ async def enrich_single_job(
         data.eligibility,
         resolved_deadline=resolved_dl,
         enrichment_mode="llm_verified",
+        det_experience=det_exp,
+        det_batch=det_batch,
     )
 
     return JobEnrichmentOutcome(

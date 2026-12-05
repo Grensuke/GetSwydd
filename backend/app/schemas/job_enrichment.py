@@ -38,6 +38,7 @@ class JobEligibility(BaseModel):
     allowed_branches: list[str] | None = None
     min_cgpa: float | None = None
     cgpa_scale: Literal["10", "4", "percent"] | None = None
+    min_experience_years: int | None = None
     max_experience_years: int | None = None
     notes: str | None = None
 

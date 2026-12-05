@@ -28,7 +28,7 @@ Build these **three automated sources** in M5, plus **`ManualCsvSource`**:
 - **Terms of Use Summary:** Free for evaluation, personal projects, and academic research; commercial use is restricted to a 14-day evaluation trial without a paid license agreement. Upon termination of agreement, cached API data must be purged (run `python -m app.cli purge-source --source adzuna_in`).
 - **Fields Available:** `id`, `title`, `company.display_name`, `location.display_name`, `description` (often snippeted compared to full ATS postings), `salary_min`, `salary_max` (annual INR on `in`), **`salary_is_predicted`** (`"0"`/`"1"` or `0`/`1` indicating Jobsworth ML estimate), **`created`** (ISO-8601 UTC posting timestamp -> `posted_at`), `category`, `contract_type`/`contract_time`, **`redirect_url`** (apply/land URL). **Deadline field:** None (`deadline_source = none` until M6 LLM extraction if stated in text).
 - **Attribution Requirements:** **Mandatory.** Every displayed Adzuna listing must display **"Jobs by Adzuna"** / Adzuna logo (`>= 116x23 px` if logo used) hyperlinked to `https://www.adzuna.in`, and outbound clicks must go through `redirect_url`.
-- **India / Student Relevance:** **High.** Dedicated `in` endpoint covering Bengaluru, Hyderabad, Pune, Delhi NCR, Mumbai, Chennai, and remote India roles, including internships and entry-level engineering roles.
+- **India / Student Relevance:** **High.** Dedicated `in` endpoint covering Bengaluru, Hyderabad, Pune, Delhi NCR, Mumbai, Chennai, and remote India roles, including internships and entry-level engineering roles. Queries (`software intern`, `sde intern`, `software engineer fresher`, `graduate engineer trainee`, `data science intern`, `backend developer`, `frontend developer`) stay within `ADZUNA_MAX_CALLS_PER_RUN=15` (`<= 14` calls at `max_pages=2`).
 - **Verdict:** **ALLOWED — RECOMMENDED (#1)**
 
 ---
@@ -41,6 +41,7 @@ Build these **three automated sources** in M5, plus **`ManualCsvSource`**:
 - **Terms of Use Summary:** Explicitly designed as a public JSON API for querying published company career boards. Honest `User-Agent` and polite request pacing required.
 - **Fields Available:** `id`, `requisition_id`, `title`, `company_name`, `content` (HTML job description with HTML entities), `location.name`, `departments`, `offices`, **`first_published`** (ISO-8601 original publish timestamp -> `posted_at`), `updated_at` (last recruiter edit — not used as `posted_at`), `application_deadline` (ISO timestamp/date when configured -> `deadline_source = source_field`), `metadata`, **`absolute_url`** (direct company application page). **Deadline field:** Structured `application_deadline` when populated (`null` on most boards -> `none` / M6 text extraction).
 - **Attribution Requirements:** Link directly to `absolute_url`; display company name cleanly.
+- **Verified Public India-Hiring Slugs (`backend/config/job_boards.json`, re-verified `2026-12-05` HTTP 200):** Original 30 boards plus 9 verified India-hiring boards (`purestorage`, `highradius`, `smartsheet`, `gleanwork`, `twilio`, `contentstack`, `commerceiq`, `starburst`, `jfrog`). Note: all use standard public `boards-api.greenhouse.io/v1/boards/{slug}/jobs` with India postings present.
 - **India / Student Relevance:** **Very High.** Many high-signal startups and tech firms hiring Indian interns & SDE-1s host public boards on Greenhouse.
 - **Verdict:** **ALLOWED — RECOMMENDED (#2)**
 
@@ -54,6 +55,7 @@ Build these **three automated sources** in M5, plus **`ManualCsvSource`**:
 - **Terms of Use Summary:** Publicly documented feed specifically for syndicating a company's open postings.
 - **Fields Available:** `id`, `text` (title), `description` / `descriptionPlain` / `lists` (requirements, responsibilities), `categories` (`commitment` e.g. Intern/Full-time, `location`, `team`, `department`, `allLocations`), **`country`** (ISO 3166-1 alpha-2 or `null`), **`workplaceType`** (`remote` / `hybrid` / `onsite` / `on-site` / `unspecified`), **`createdAt`** (epoch ms -> `posted_at`), **`salaryRange`** (optional `{currency, interval, min, max}`), `hostedUrl`, **`applyUrl`** (direct apply URL). **Deadline field:** None natively (`none` / M6 text extraction when stated).
 - **Attribution Requirements:** Link to `applyUrl` or `hostedUrl`; attribute company/Lever cleanly.
+- **Verified Public India-Hiring Slugs (`backend/config/job_boards.json`, re-verified `2026-12-05` HTTP 200):** Original 8 sites plus `mindtickle` (`api.lever.co/v0/postings/mindtickle?mode=json`, 16 India postings / 8 non-senior).
 - **India / Student Relevance:** **Very High.** Strong signal for tech internships and fresher roles in India & remote.
 - **Verdict:** **ALLOWED — RECOMMENDED (#3)**
 

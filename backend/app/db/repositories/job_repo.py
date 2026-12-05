@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
-from sqlalchemy import CursorResult, case, delete, func, select, update
+from sqlalchemy import CursorResult, Integer, case, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 if TYPE_CHECKING:
@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
 from app.db.models.job import Job, JobSource, PipelineRun
 from app.db.models.profile import LLMCall
+from app.jobs.experience import HARD_EXCLUDE_MIN_EXPERIENCE_YEARS
 from app.jobs.models import NormalizedJob, get_source_priority
 
 UpsertOutcome = Literal["inserted", "updated", "unchanged", "deduped_cross_source"]
@@ -511,7 +512,7 @@ class JobRepository:
         *,
         prompt_version: str,
         max_attempts: int,
-        limit: int,
+        limit: int | None = None,
         job_id: UUID | None = None,
     ) -> list[Job]:
         """Select active jobs needing enrichment (hash/prompt stale or unenriched) cleanly."""
@@ -527,14 +528,16 @@ class JobRepository:
                     | Job.enrichment_prompt_version.is_distinct_from(prompt_version)
                 ),
             )
-        source_priority = case((JobSource.kind == "adzuna", 1), else_=0)
         opp_priority = case((Job.opportunity_type == "internship", 0), else_=1)
+        source_priority = case((JobSource.kind == "adzuna", 0), else_=1)
         stmt = stmt.order_by(
-            source_priority.asc(),
             opp_priority.asc(),
+            source_priority.asc(),
             Job.posted_at.desc().nulls_last(),
             Job.first_seen_at.desc(),
-        ).limit(max(1, limit))
+        )
+        if limit is not None:
+            stmt = stmt.limit(max(1, limit))
         return list((await self.session.execute(stmt)).scalars().all())
 
     async def save_job_enrichment_result(
@@ -604,11 +607,12 @@ class JobRepository:
         limit: int,
         job_id: UUID | None = None,
     ) -> list[Job]:
-        """Select active jobs missing embeddings or needing re-embedding cleanly."""
+        """Select active surviving jobs missing embeddings cleanly."""
         stmt = select(Job)
         if job_id is not None:
             stmt = stmt.where(Job.id == job_id)
         else:
+            min_exp_text = Job.eligibility_json.op("->>")("min_experience_years")
             stmt = stmt.where(
                 Job.is_active.is_(True),
                 (
@@ -617,9 +621,16 @@ class JobRepository:
                     | Job.embedding_model.is_distinct_from(embedding_model)
                     | Job.embedding_dim.is_distinct_from(embedding_dim)
                 ),
+                or_(
+                    Job.opportunity_type == "internship",
+                    min_exp_text.is_(None),
+                    cast(min_exp_text, Integer) < HARD_EXCLUDE_MIN_EXPERIENCE_YEARS,
+                ),
             )
+        opp_priority = case((Job.opportunity_type == "internship", 0), else_=1)
         enriched_first = case((Job.enrichment_content_hash.is_not(None), 0), else_=1)
         stmt = stmt.order_by(
+            opp_priority.asc(),
             enriched_first.asc(),
             Job.posted_at.desc().nulls_last(),
             Job.first_seen_at.desc(),
