@@ -42,9 +42,7 @@ class MatchRun(UUIDMixin, TimestampMixin, Base):
         CheckConstraint(MATCH_RUN_STATUS_CHECK, name="ck_match_runs_status"),
         CheckConstraint("total_candidates >= 0", name="ck_match_runs_total_nonneg"),
         CheckConstraint("passed_filter >= 0", name="ck_match_runs_passed_nonneg"),
-        CheckConstraint(
-            "unembedded_isolated_count >= 0", name="ck_match_runs_unembedded_nonneg"
-        ),
+        CheckConstraint("unembedded_isolated_count >= 0", name="ck_match_runs_unembedded_nonneg"),
         CheckConstraint("reranked_count >= 0", name="ck_match_runs_reranked_nonneg"),
         CheckConstraint("llm_tokens_used >= 0", name="ck_match_runs_tokens_nonneg"),
         Index("ix_match_runs_user_started", "user_id", "started_at"),

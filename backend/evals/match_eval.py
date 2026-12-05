@@ -441,9 +441,7 @@ async def run_leave_one_profile_out_eval(
                 f"| {v_name} | {res.concordant}/{res.total} | "
                 f"**{res.agreement_pct}%** | {res.mean_margin} | {res.hallucinations} |"
             )
-        lines.extend(
-            ["", "## Per-Fold Held-Out Details (`RETRIEVAL_QUERY + LOPO Calibrated`)"]
-        )
+        lines.extend(["", "## Per-Fold Held-Out Details (`RETRIEVAL_QUERY + LOPO Calibrated`)"])
         prim = variant_results["RETRIEVAL_QUERY + LOPO Calibrated"]
         lines.extend(
             [

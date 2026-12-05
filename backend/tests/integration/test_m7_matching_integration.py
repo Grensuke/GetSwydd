@@ -158,8 +158,10 @@ async def test_alembic_0011_upgrade_downgrade_cycle_and_startup_recovery(
     assert recovered == 2
 
     rows = (
-        await db_session.execute(select(MatchRun).where(MatchRun.user_id == user.id))
-    ).scalars().all()
+        (await db_session.execute(select(MatchRun).where(MatchRun.user_id == user.id)))
+        .scalars()
+        .all()
+    )
     assert all(r.status == "failed" and r.error_code == "MATCH_RUN_INTERRUPTED" for r in rows)
 
     test_db_url = get_settings().test_database_url

@@ -10,7 +10,10 @@ from app.core.config import Settings
 from app.db.models.job import Job
 from app.db.models.preference import Preference
 from app.db.models.profile import ProfileSkill
-from app.jobs.experience import ExperienceExtraction
+from app.jobs.experience import (
+    ExperienceExtraction,
+    extract_graduation_batch_eligibility,
+)
 from app.schemas.match import ApplyPriority
 
 
@@ -269,6 +272,7 @@ def score_candidate_job(
     settings: Settings,
     today_ist: date,
     hybrid_mode: bool,
+    graduation_year: int | None = None,
     semantic_floor_override: float | None = None,
     semantic_ceil_override: float | None = None,
 ) -> CandidateScoreBreakdown:
@@ -338,6 +342,23 @@ def score_candidate_job(
     elif experience.has_seniority_associate:
         penalty_pts += settings.match_seniority_associate_penalty
         msg = "Non-intern associate title — verify entry-level scope."
+        penalties.append(msg)
+        red_flags.append(msg)
+
+    eff_grad_year = graduation_year or (
+        preference.graduation_year if preference is not None else None
+    )
+    batch = extract_graduation_batch_eligibility(job.title or "", job.description_text or "")
+    if (
+        batch.target_cohort_year is not None
+        and eff_grad_year is not None
+        and eff_grad_year >= batch.target_cohort_year + 2
+    ):
+        penalty_pts += settings.match_cohort_year_mismatch_penalty
+        msg = (
+            f"Targets {batch.target_cohort_year} internship cohort "
+            f"(your graduation year is {eff_grad_year})."
+        )
         penalties.append(msg)
         red_flags.append(msg)
 

@@ -379,6 +379,12 @@ class MatchService:
                     for ps in profile_skills
                     if (ps.normalized_name or ps.raw_name)
                 ]
+                graduation_year = (pref.graduation_year if pref is not None else None) or (
+                    profile.profile_json or {}
+                ).get("graduation_year")
+                if not isinstance(graduation_year, int):
+                    graduation_year = None
+
                 scored_triples: list[tuple[Job, FilterDecision, CandidateScoreBreakdown]] = []
                 for job, dec in eligible_for_scoring:
                     bd = score_candidate_job(
@@ -391,6 +397,7 @@ class MatchService:
                         settings=self.settings,
                         today_ist=today_ist,
                         hybrid_mode=hybrid_mode,
+                        graduation_year=graduation_year,
                     )
                     if bd.candidate_score >= self.settings.match_min_candidate_score:
                         scored_triples.append((job, dec, bd))
@@ -422,12 +429,9 @@ class MatchService:
                     - self.settings.match_tpd_shared_reserve_tokens
                     - rolling_groq_tokens,
                 )
-                gemini_fallback_allowed = (
-                    self.settings.llm_fallback_provider == "gemini"
-                    and (
-                        self.settings.gemini_tier == "paid"
-                        or user.email.lower() in self.settings.owner_user_emails
-                    )
+                gemini_fallback_allowed = self.settings.llm_fallback_provider == "gemini" and (
+                    self.settings.gemini_tier == "paid"
+                    or user.email.lower() in self.settings.owner_user_emails
                 )
                 if (
                     skip_llm
@@ -452,14 +456,7 @@ class MatchService:
                             profile_repo=ProfileRepository(p_sess),
                         )
 
-                privacy_ctx = resolve_privacy_context(
-                    user_email=user.email, settings=self.settings
-                )
-                graduation_year = (
-                    pref.graduation_year if pref is not None else None
-                ) or (profile.profile_json or {}).get("graduation_year")
-                if not isinstance(graduation_year, int):
-                    graduation_year = None
+                privacy_ctx = resolve_privacy_context(user_email=user.email, settings=self.settings)
 
                 write_records: list[MatchWriteRecord] = []
                 reranked_count = 0
@@ -783,9 +780,7 @@ class MatchService:
                     message="Job posting not found.",
                     status_code=404,
                 )
-            row = await repo.upsert_user_job_status(
-                user_id=user_id, job_id=job_id, status=status
-            )
+            row = await repo.upsert_user_job_status(user_id=user_id, job_id=job_id, status=status)
             return JobStatusUpdateResponse(
                 job_id=row.job_id,
                 status=row.status,

@@ -370,8 +370,7 @@ def test_batch_eligibility_rubrik_get_role_family_and_dedupe() -> None:
         opportunity_type="internship",
         location_raw="Bangalore",
         description=(
-            "2027 graduates of Circuital branches only. "
-            "Available from January 2027 to May 2027."
+            "2027 graduates of Circuital branches only. Available from January 2027 to May 2027."
         ),
     )
     batch_res = extract_graduation_batch_eligibility(rubrik_ui.title, rubrik_ui.description_text)
@@ -442,6 +441,48 @@ def test_batch_eligibility_rubrik_get_role_family_and_dedupe() -> None:
         ).passed
         is True
     )
+
+    # Cohort-year title like Zebra "2027 (6 Month) Internship" is penalized with red_flag
+    # and pushed below the default 30-pt feed floor for graduation_year=2029.
+    zebra_2027 = _make_job(
+        company="Zebra Technologies",
+        title="2027 (6 Month) Internship - (Bengaluru) Software Engineering",
+        description="Overview: Join Zebra innovators.",
+        required_skills=[],
+        preferred_skills=[],
+    )
+    dec_zebra = evaluate_job_filters(
+        zebra_2027,
+        profile_json={"inferred_seniority": "student"},
+        preference=pref_2029,
+        today_ist=today,
+    )
+    assert dec_zebra.passed is True
+    bd_zebra_2029 = score_candidate_job(
+        job=zebra_2027,
+        profile_skills=[_make_skill("Python")],
+        profile_embedding=None,
+        preference=pref_2029,
+        experience=dec_zebra.experience,
+        settings=get_settings(),
+        today_ist=today,
+        hybrid_mode=False,
+    )
+    assert any("2027" in flag and "2029" in flag for flag in bd_zebra_2029.red_flags)
+    assert bd_zebra_2029.candidate_score < get_settings().match_min_candidate_score
+
+    bd_zebra_2027 = score_candidate_job(
+        job=zebra_2027,
+        profile_skills=[_make_skill("Python")],
+        profile_embedding=None,
+        preference=pref_2027,
+        experience=dec_zebra.experience,
+        settings=get_settings(),
+        today_ist=today,
+        hybrid_mode=False,
+    )
+    assert not bd_zebra_2027.red_flags
+    assert bd_zebra_2027.candidate_score >= get_settings().match_min_candidate_score
 
     # Non-tech role families rejected for tech profiles
     for bad_title in (

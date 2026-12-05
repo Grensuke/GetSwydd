@@ -166,9 +166,10 @@ class Settings(BaseSettings):
     match_exp_preferred_penalty: float = 8.0
     match_seniority_manager_penalty: float = 15.0
     match_seniority_associate_penalty: float = 8.0
+    match_cohort_year_mismatch_penalty: float = 20.0
     match_apply_soon_threshold: int = 78
     match_apply_soon_deadline_days: int = 7
-    match_min_candidate_score: float = 20.0
+    match_min_candidate_score: float = 30.0
     match_min_tier1_candidate_score: float = 35.0
     match_max_rerank_calls_per_user_per_day: int = 10
     match_max_llm_tokens_per_user_per_day: int = 15_000

@@ -13,9 +13,7 @@ from app.resume.normalizer import NormalizedSkillRecord
 from app.resume.sanitizer import scrub_narrative_text
 from app.resume.taxonomy_seed import DEFAULT_TAXONOMY_PATH
 
-_CP_PLATFORM_RE = re.compile(
-    r"(?i)\b(?:leetcode|codeforces|codechef|atcoder|hackerrank)\b"
-)
+_CP_PLATFORM_RE = re.compile(r"(?i)\b(?:leetcode|codeforces|codechef|atcoder|hackerrank)\b")
 _SKILLS_HEADER_RE = re.compile(
     r"^\s*(?:technical\s+skills|core\s+skills|skills(?:\s+&\s+tools)?|technologies|tech\s+stack)\s*:?\s*$",
     re.IGNORECASE,
@@ -44,9 +42,7 @@ def load_skill_implication_map(
     for entry in raw:
         canon = str(entry.get("canonical_name", "")).strip()
         implies = tuple(
-            str(target).strip()
-            for target in (entry.get("implies") or [])
-            if str(target).strip()
+            str(target).strip() for target in (entry.get("implies") or []) if str(target).strip()
         )
         if canon and implies:
             out[canon.lower()] = implies
@@ -130,9 +126,9 @@ def augment_profile_skills_with_taxonomy_and_implications(
             if t_key in present_keys:
                 continue
             tax_sk = by_canon_lower.get(t_key)
-            inferred_ev = scrub_narrative_text(
-                f"Implied by {src_canon}: {rec.evidence}"
-            )[:MAX_EVIDENCE_CHARS]
+            inferred_ev = scrub_narrative_text(f"Implied by {src_canon}: {rec.evidence}")[
+                :MAX_EVIDENCE_CHARS
+            ]
             out.append(
                 NormalizedSkillRecord(
                     skill_id=tax_sk.id if tax_sk is not None else None,

@@ -385,11 +385,7 @@ def _sanitize_eligibility(
 
     min_exp_val = payload.get("min_experience_years")
     max_exp_val = payload.get("max_experience_years")
-    if (
-        isinstance(min_exp_val, int)
-        and isinstance(max_exp_val, int)
-        and min_exp_val > max_exp_val
-    ):
+    if isinstance(min_exp_val, int) and isinstance(max_exp_val, int) and min_exp_val > max_exp_val:
         payload.pop("max_experience_years", None)
 
     payload["enrichment_mode"] = enrichment_mode

@@ -257,6 +257,11 @@ _CURRENT_STUDENT_CUE_RE = re.compile(
     r"bachelor|master)|pre-final\s+year|ongoing\s+degree)\b"
 )
 _YEAR_TOKEN_RE = re.compile(r"\b(20[23]\d)\b")
+_COHORT_TITLE_YEAR_RE = re.compile(
+    r"(?i)\b(?:(20[23]\d)\s*(?:\([^)]*\)\s*)?"
+    r"(?:(?:6[\s-]*month|summer|winter|spring|fall)\s+)?(?:intern(?:ship)?s?|co-?op)"
+    r"|(?:summer|winter|spring|fall|cohort)\s+(20[23]\d))\b"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,6 +272,7 @@ class BatchEligibilityExtraction:
     max_grad_year: int | None
     allowed_grad_years: tuple[int, ...]
     requires_graduated_only: bool
+    target_cohort_year: int | None = None
     evidence: str | None = None
 
 
@@ -298,6 +304,17 @@ def extract_graduation_batch_eligibility(
                 if snippet and snippet not in evidence_parts:
                     evidence_parts.append(snippet)
 
+    cohort_year: int | None = None
+    cohort_m = _COHORT_TITLE_YEAR_RE.search(clean_title)
+    if cohort_m:
+        y_str = cohort_m.group(1) or cohort_m.group(2)
+        if y_str:
+            cand_y = int(y_str)
+            if _GRAD_YEAR_MIN <= cand_y <= _GRAD_YEAR_MAX:
+                cohort_year = cand_y
+                if not evidence_parts:
+                    evidence_parts.append(cohort_m.group(0).strip()[:160])
+
     has_get_title = bool(_GRAD_ENGINEER_TRAINEE_RE.search(clean_title))
     has_recent_only = bool(_RECENT_GRAD_ONLY_RE.search(combined))
     allows_current_student = bool(_CURRENT_STUDENT_CUE_RE.search(combined))
@@ -311,5 +328,6 @@ def extract_graduation_batch_eligibility(
         max_grad_year=sorted_years[-1] if sorted_years else None,
         allowed_grad_years=sorted_years,
         requires_graduated_only=requires_grad_only,
+        target_cohort_year=cohort_year,
         evidence=evidence_parts[0] if evidence_parts else None,
     )

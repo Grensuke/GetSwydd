@@ -528,9 +528,7 @@ class FakeLLMClient:
         dl_m = re.search(r"Verified deadline:\s*(.+)", user_content)
         has_dl = bool(dl_m and dl_m.group(1).strip().lower() not in {"none", ""})
         priority: ApplyPriority = (
-            "apply_soon"
-            if (score >= 78 and has_dl)
-            else ("good_fit" if score >= 55 else "ok")
+            "apply_soon" if (score >= 78 and has_dl) else ("good_fit" if score >= 55 else "ok")
         )
         reasons = [
             (

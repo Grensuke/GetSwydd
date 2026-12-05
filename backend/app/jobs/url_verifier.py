@@ -244,8 +244,10 @@ async def verify_active_apply_urls(
     if dead_ids and not dry_run:
         async with session_factory() as db, db.begin():
             rows = (
-                await db.execute(select(Job).where(Job.id.in_(dead_ids), Job.is_active.is_(True)))
-            ).scalars().all()
+                (await db.execute(select(Job).where(Job.id.in_(dead_ids), Job.is_active.is_(True))))
+                .scalars()
+                .all()
+            )
             for row in rows:
                 row.is_active = False
                 row.deactivation_reason = "expired"

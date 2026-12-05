@@ -189,6 +189,7 @@ def resolve_job_batch_eligibility(job: Job) -> BatchEligibilityExtraction:
         max_grad_year=eff_max,
         allowed_grad_years=allowed_years,
         requires_graduated_only=det.requires_graduated_only or stored_req_grad,
+        target_cohort_year=det.target_cohort_year,
         evidence=det.evidence,
     )
 
