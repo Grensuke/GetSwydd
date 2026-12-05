@@ -1,0 +1,68 @@
+"use client";
+
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { OpportunityDetailPanel } from "@/components/opportunity-detail-panel";
+import { Button } from "@/components/ui/button";
+import {
+  apiClient,
+  extractApiError,
+  type MatchDetailPublic,
+  type UserJobStatus,
+} from "@/lib/api-client";
+
+export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPublic }) {
+  const [detail, setDetail] = useState<MatchDetailPublic>(initialDetail);
+  const [busyStatus, setBusyStatus] = useState(false);
+
+  async function handleStatusChange(jobId: string, nextStatus: UserJobStatus) {
+    setBusyStatus(true);
+    const { data, error, response } = await apiClient.PUT("/api/v1/jobs/{job_id}/status", {
+      params: { path: { job_id: jobId } },
+      body: { status: nextStatus },
+    });
+    setBusyStatus(false);
+
+    if (error || !response.ok || !data) {
+      toast.error(extractApiError(error, response.status).message);
+      return;
+    }
+
+    setDetail((prev) => ({
+      ...prev,
+      user_status: data.status,
+      match: prev.match ? { ...prev.match, user_status: data.status } : null,
+    }));
+
+    if (nextStatus === "saved") toast.success("Saved to your tracker.");
+    else if (nextStatus === "applied") toast.success("Marked as applied.");
+    else if (nextStatus === "dismissed") toast.success("Opening dismissed.");
+    else toast.success("Updated status.");
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button asChild variant="ghost" size="sm" className="min-h-[44px]">
+          <Link href="/dashboard">
+            <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            <span>Back to matches</span>
+          </Link>
+        </Button>
+
+        <Button asChild variant="ghost" size="sm" className="min-h-[44px]">
+          <Link href="/saved">View saved &amp; applied</Link>
+        </Button>
+      </div>
+
+      <OpportunityDetailPanel
+        detail={detail}
+        busyStatus={busyStatus}
+        onStatusChange={handleStatusChange}
+      />
+    </div>
+  );
+}

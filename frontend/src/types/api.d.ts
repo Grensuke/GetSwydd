@@ -431,10 +431,10 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Discard Draft Profile
-         * @description Discard an unconfirmed draft profile; refuses to delete confirmed or active versions.
+         * Delete Profile Version
+         * @description Delete a non-active profile version (draft or archived); refuses to delete active profile.
          */
-        delete: operations["discard_draft_profile_api_v1_profile__profile_id__delete"];
+        delete: operations["delete_profile_version_api_v1_profile__profile_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -477,6 +477,146 @@ export interface paths {
          * @description Validate, canonicalize city names, and upsert user preferences.
          */
         put: operations["update_preferences_api_v1_preferences_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Matches
+         * @description List paginated matches ordered strictly Tier 1 (LLM-reranked) before Tier 2.
+         */
+        get: operations["list_matches_api_v1_matches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matches/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Matches
+         * @description Queue a background match refresh for the authenticated student and return 202.
+         */
+        post: operations["refresh_matches_api_v1_matches_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matches/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Match Status
+         * @description Return latest match_runs status for the authenticated user.
+         */
+        get: operations["get_latest_match_status_api_v1_matches_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/matches/refresh/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Match Refresh Status
+         * @description Poll status of a specific match_runs execution owned by the authenticated user.
+         */
+        get: operations["get_match_refresh_status_api_v1_matches_refresh__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/saved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Saved Jobs
+         * @description List saved/applied jobs backed by user_job_status JOIN jobs independent of matches.
+         */
+        get: operations["list_saved_jobs_api_v1_jobs_saved_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job Detail
+         * @description Fetch full job details alongside the user's current status and active match analysis.
+         */
+        get: operations["get_job_detail_api_v1_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Job Status
+         * @description Update saved/dismissed/applied/new state for the authenticated user cleanly.
+         */
+        put: operations["update_job_status_api_v1_jobs__job_id__status_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -618,6 +758,38 @@ export interface components {
             status: string;
         };
         /**
+         * JobStatusUpdateRequest
+         * @description Request body for PUT /api/v1/jobs/{job_id}/status.
+         */
+        JobStatusUpdateRequest: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "saved" | "dismissed" | "applied";
+        };
+        /**
+         * JobStatusUpdateResponse
+         * @description Updated job status payload.
+         */
+        JobStatusUpdateResponse: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "saved" | "dismissed" | "applied";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
          * LoginRequest
          * @description Email + password login request.
          */
@@ -629,6 +801,245 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /**
+         * MatchDetailPublic
+         * @description Single job + optional match breakdown for /jobs/[id].
+         */
+        MatchDetailPublic: {
+            job: components["schemas"]["MatchJobSummaryPublic"];
+            /** Description Text */
+            description_text: string;
+            /** Eligibility Json */
+            eligibility_json: {
+                [key: string]: unknown;
+            };
+            /**
+             * User Status
+             * @default new
+             * @enum {string}
+             */
+            user_status: "new" | "saved" | "dismissed" | "applied";
+            match?: components["schemas"]["MatchItemPublic"] | null;
+        };
+        /**
+         * MatchItemPublic
+         * @description Ranked match row returned to the student dashboard and job detail views.
+         */
+        MatchItemPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Profile Id
+             * Format: uuid
+             */
+            profile_id: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Skill Overlap Score */
+            skill_overlap_score: number;
+            /** Semantic Score */
+            semantic_score?: number | null;
+            /** Candidate Score */
+            candidate_score: number;
+            /** Llm Fit Score */
+            llm_fit_score?: number | null;
+            /** Final Score */
+            final_score: number;
+            /** Llm Reranked */
+            llm_reranked: boolean;
+            /** Llm Unavailable Reason */
+            llm_unavailable_reason?: string | null;
+            /** Matched Skills */
+            matched_skills?: string[];
+            /** Missing Skills */
+            missing_skills?: string[];
+            /** Reasons */
+            reasons?: string[];
+            /** Red Flags */
+            red_flags?: string[];
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "apply_soon" | "good_fit" | "ok";
+            /**
+             * User Status
+             * @default new
+             * @enum {string}
+             */
+            user_status: "new" | "saved" | "dismissed" | "applied";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            job: components["schemas"]["MatchJobSummaryPublic"];
+        };
+        /**
+         * MatchJobSummaryPublic
+         * @description Compact public job metadata embedded inside match and saved-job responses.
+         */
+        MatchJobSummaryPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Company */
+            company: string;
+            /** Location */
+            location?: string | null;
+            /** Location Raw */
+            location_raw?: string | null;
+            /** Country */
+            country?: string | null;
+            /** Is Remote */
+            is_remote: boolean;
+            /**
+             * Opportunity Type
+             * @enum {string}
+             */
+            opportunity_type: "internship" | "job";
+            /** Apply Url */
+            apply_url: string;
+            /** Source Attribution */
+            source_attribution?: string | null;
+            /** Posted At */
+            posted_at?: string | null;
+            /** Deadline */
+            deadline?: string | null;
+            /** Deadline Source */
+            deadline_source: string;
+            /** Stipend Min */
+            stipend_min?: number | null;
+            /** Stipend Max */
+            stipend_max?: number | null;
+            /** Salary Min */
+            salary_min?: number | null;
+            /** Salary Max */
+            salary_max?: number | null;
+            /** Currency */
+            currency?: string | null;
+            /** Compensation Period */
+            compensation_period: string;
+            /** Is Estimated */
+            is_estimated: boolean;
+            /** Required Skills */
+            required_skills?: string[];
+            /** Preferred Skills */
+            preferred_skills?: string[];
+            /** Is Active */
+            is_active: boolean;
+        };
+        /**
+         * MatchListResponse
+         * @description Paginated match feed response including active run metadata.
+         */
+        MatchListResponse: {
+            /** Items */
+            items: components["schemas"]["MatchItemPublic"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /**
+             * Scoring Mode
+             * @enum {string}
+             */
+            scoring_mode: "hybrid" | "skill_only";
+            /**
+             * Unembedded Isolated Count
+             * @default 0
+             */
+            unembedded_isolated_count: number;
+            /** Llm Unavailable Reason */
+            llm_unavailable_reason?: string | null;
+            latest_run?: components["schemas"]["MatchRunPublic"] | null;
+        };
+        /**
+         * MatchRefreshAcceptedResponse
+         * @description Immediate 202 Accepted response returned by POST /api/v1/matches/refresh.
+         */
+        MatchRefreshAcceptedResponse: {
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "success" | "partial_success" | "failed" | "skipped_locked";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "manual_refresh" | "profile_confirm" | "daily_cron" | "cli" | "eval";
+        };
+        /**
+         * MatchRunPublic
+         * @description Asynchronous match refresh status payload polled by the UI.
+         */
+        MatchRunPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Profile Id */
+            profile_id?: string | null;
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "manual_refresh" | "profile_confirm" | "daily_cron" | "cli" | "eval";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "success" | "partial_success" | "failed" | "skipped_locked";
+            /** Total Candidates */
+            total_candidates: number;
+            /** Passed Filter */
+            passed_filter: number;
+            /** Unembedded Isolated Count */
+            unembedded_isolated_count: number;
+            /** Reranked Count */
+            reranked_count: number;
+            /** Llm Tokens Used */
+            llm_tokens_used: number;
+            /** Llm Unavailable Reason */
+            llm_unavailable_reason?: string | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Error Message */
+            error_message?: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at?: string | null;
         };
         /**
          * MessageResponse
@@ -871,6 +1282,74 @@ export interface components {
             user_confirmed: boolean;
         };
         /**
+         * ProfileUpdateContactInfo
+         * @description Bounded contact payload submitted on PUT /api/v1/profile.
+         */
+        ProfileUpdateContactInfo: {
+            /** Full Name */
+            full_name?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Location */
+            location?: string | null;
+            /** Links */
+            links?: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * ProfileUpdateEducation
+         * @description Bounded education entry submitted on PUT /api/v1/profile.
+         */
+        ProfileUpdateEducation: {
+            /** Institution */
+            institution: string;
+            /** Degree */
+            degree?: string | null;
+            /** Field Of Study */
+            field_of_study?: string | null;
+            /** Start Year */
+            start_year?: number | null;
+            /** End Year */
+            end_year?: number | null;
+            /** Grade */
+            grade?: string | null;
+        };
+        /**
+         * ProfileUpdateExperience
+         * @description Bounded experience entry submitted on PUT /api/v1/profile.
+         */
+        ProfileUpdateExperience: {
+            /** Company */
+            company: string;
+            /** Role */
+            role: string;
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+            /** Summary */
+            summary?: string[];
+            /** Skills Used */
+            skills_used?: string[];
+        };
+        /**
+         * ProfileUpdateProject
+         * @description Bounded project entry submitted on PUT /api/v1/profile.
+         */
+        ProfileUpdateProject: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Tech */
+            tech?: string[];
+            /** Links */
+            links?: string[];
+        };
+        /**
          * ProfileUpdateRequest
          * @description Editable structured profile payload submitted during student review.
          */
@@ -882,15 +1361,15 @@ export interface components {
              * Format: date-time
              */
             expected_updated_at: string;
-            contact: components["schemas"]["ContactInfo"];
+            contact: components["schemas"]["ProfileUpdateContactInfo"];
             /** Summary */
             summary?: string | null;
             /** Education */
-            education?: components["schemas"]["Education"][];
+            education?: components["schemas"]["ProfileUpdateEducation"][];
             /** Experience */
-            experience?: components["schemas"]["Experience"][];
+            experience?: components["schemas"]["ProfileUpdateExperience"][];
             /** Projects */
-            projects?: components["schemas"]["Project"][];
+            projects?: components["schemas"]["ProfileUpdateProject"][];
             /** Skills */
             skills?: components["schemas"]["ProfileSkillUpdateInput"][];
             /** Certifications */
@@ -1116,6 +1595,45 @@ export interface components {
             updated_at: string;
             /** Extracted Char Count */
             extracted_char_count?: number | null;
+        };
+        /**
+         * SavedJobItemPublic
+         * @description Saved or Applied job row backed directly by user_job_status JOIN jobs.
+         */
+        SavedJobItemPublic: {
+            job: components["schemas"]["MatchJobSummaryPublic"];
+            /**
+             * User Status
+             * @enum {string}
+             */
+            user_status: "new" | "saved" | "dismissed" | "applied";
+            /**
+             * Status Updated At
+             * Format: date-time
+             */
+            status_updated_at: string;
+            /** Match Score */
+            match_score?: number | null;
+            /** Match Priority */
+            match_priority?: ("apply_soon" | "good_fit" | "ok") | null;
+            /** Matched Skills */
+            matched_skills?: string[];
+            /** Missing Skills */
+            missing_skills?: string[];
+            /** Reasons */
+            reasons?: string[];
+            /** Red Flags */
+            red_flags?: string[];
+        };
+        /**
+         * SavedJobsListResponse
+         * @description List response for GET /api/v1/jobs/saved.
+         */
+        SavedJobsListResponse: {
+            /** Items */
+            items: components["schemas"]["SavedJobItemPublic"][];
+            /** Total */
+            total: number;
         };
         /**
          * SignupRequest
@@ -1887,7 +2405,7 @@ export interface operations {
             };
         };
     };
-    discard_draft_profile_api_v1_profile__profile_id__delete: {
+    delete_profile_version_api_v1_profile__profile_id__delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -1978,6 +2496,209 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreferencesPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_matches_api_v1_matches_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                priority?: ("apply_soon" | "good_fit" | "ok") | null;
+                opportunity_type?: string | null;
+                min_score?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_matches_api_v1_matches_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchRefreshAcceptedResponse"];
+                };
+            };
+        };
+    };
+    get_latest_match_status_api_v1_matches_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchRunPublic"] | null;
+                };
+            };
+        };
+    };
+    get_match_refresh_status_api_v1_matches_refresh__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchRunPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_saved_jobs_api_v1_jobs_saved_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedJobsListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_detail_api_v1_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchDetailPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_job_status_api_v1_jobs__job_id__status_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobStatusUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatusUpdateResponse"];
                 };
             };
             /** @description Validation Error */

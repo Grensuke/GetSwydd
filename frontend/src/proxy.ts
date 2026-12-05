@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isJwtUnexpired } from "@/lib/jwt";
 import { sanitizeNextPath } from "@/lib/redirect";
 
-const APP_PREFIXES = ["/dashboard", "/saved", "/notifications", "/profile", "/settings", "/onboarding"];
+const APP_PREFIXES = ["/dashboard", "/saved", "/jobs", "/notifications", "/profile", "/settings", "/onboarding"];
 const AUTH_PATHS = new Set(["/login", "/signup"]);
 
 export function proxy(request: NextRequest): NextResponse {
@@ -60,6 +60,7 @@ export const config = {
     "/api/v1/:path*",
     "/dashboard/:path*",
     "/saved/:path*",
+    "/jobs/:path*",
     "/notifications/:path*",
     "/profile/:path*",
     "/settings/:path*",
