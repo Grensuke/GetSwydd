@@ -311,6 +311,12 @@ def _sanitize_eligibility(
     payload["deadline_rule"] = resolved_deadline.reason
     if resolved_deadline.evidence:
         payload["deadline_evidence"] = resolved_deadline.evidence
+    if resolved_deadline.review_required:
+        payload["deadline_review_required"] = True
+    if resolved_deadline.unverified_candidate:
+        payload["unverified_deadline_candidate"] = resolved_deadline.unverified_candidate
+    if resolved_deadline.chronology_anomaly:
+        payload["chronology_anomaly"] = True
     return payload
 
 

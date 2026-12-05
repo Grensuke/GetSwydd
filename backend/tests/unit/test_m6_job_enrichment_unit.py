@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -22,7 +23,14 @@ from app.jobs.enrich import (
     extract_deterministic_job_skills,
     should_call_llm_for_job,
 )
-from app.llm.base import EmbeddingResult, LLMCallContext, LLMUsage
+from app.llm.base import (
+    EmbeddingResult,
+    LLMCallContext,
+    LLMRateLimitError,
+    LLMResult,
+    LLMUsage,
+    TModel,
+)
 from app.llm.fake_client import FakeLLMClient
 from app.llm.gemini_client import l2_normalize_vector
 from app.llm.privacy import assert_gemini_privacy_allowed
@@ -34,11 +42,22 @@ from app.llm.rate_limit import (
 )
 from app.llm.router import LLMRouter
 from app.llm.strict_schema import to_strict_json_schema
-from app.resume.embedder import generate_profile_embedding
+from app.resume.embedder import PROFILE_EMBEDDING_TASK_TYPE, generate_profile_embedding
 from app.resume.normalizer import SkillNormalizer
 from app.resume.taxonomy_seed import load_taxonomy_entries
 from app.schemas.job_enrichment import JobDeadlineExtracted, JobEnrichment
-from evals.deadline_eval import evaluate_deadlines
+from app.services.job_enrichment_service import (
+    RunTokenBudget,
+    RunTokenBudgetExceededError,
+    _BudgetedLLMClient,
+)
+from evals.deadline_eval import (
+    build_labeling_row,
+    evaluate_deadlines,
+    evaluate_set1_false_deadlines,
+    load_private_deadline_dataset,
+)
+from evals.deadline_eval import main as deadline_eval_main
 from evals.gold_set.synthetic_jobs import SYNTHETIC_JOB_CASES
 
 
@@ -151,7 +170,7 @@ def test_deadline_rules_preserve_source_reject_traps_and_flag_numeric_dates() ->
     assert src_kept.deadline == date(2027, 1, 10)
     assert src_kept.deadline_source == "source_field"
 
-    # 2. Ambiguous numeric date 05/12/2026 must be < 0.80 confidence
+    # 2. Ambiguous numeric date 05/12/2026 without format label stays null & flagged for review
     ambig = verify_and_resolve_deadline(
         existing_deadline=None,
         existing_source="none",
@@ -168,9 +187,11 @@ def test_deadline_rules_preserve_source_reject_traps_and_flag_numeric_dates() ->
         posted_at=posted,
         today_ist=today,
     )
-    assert ambig.deadline == date(2026, 12, 5)
-    assert ambig.deadline_confidence is not None
-    assert ambig.deadline_confidence < 0.80
+    assert ambig.deadline is None
+    assert ambig.deadline_source == "none"
+    assert ambig.review_required is True
+    assert ambig.unverified_candidate == "05/12/2026"
+    assert ambig.reason == "rejected_ambiguous_numeric_date"
 
     # 3. Unambiguous month-name + year + anchor >= 0.85
     clear = verify_and_resolve_deadline(
@@ -559,7 +580,8 @@ async def test_literal_deadline_uncertain_eligibility_privacy_and_matching_embed
     )
     assert_gemini_privacy_allowed(JOB_PUBLIC_PRIVACY_CTX, prod_free)
 
-    # (c) Profile and job embeddings use matching RETRIEVAL_DOCUMENT task_type & unit normalization
+    # (c) Asymmetric Gemini embedding task types:
+    # RETRIEVAL_QUERY (profile) vs RETRIEVAL_DOCUMENT (job)
     recorded_task_types: list[str] = []
 
     class _SpyEmbedClient(FakeLLMClient):
@@ -586,8 +608,680 @@ async def test_literal_deadline_uncertain_eligibility_privacy_and_matching_embed
         router=router,
         settings=prod_free,
     )
-    assert recorded_task_types == [EMBEDDING_TASK_TYPE, EMBEDDING_TASK_TYPE]
+    assert PROFILE_EMBEDDING_TASK_TYPE == "RETRIEVAL_QUERY"
+    assert EMBEDDING_TASK_TYPE == "RETRIEVAL_DOCUMENT"
+    assert recorded_task_types == ["RETRIEVAL_QUERY", "RETRIEVAL_DOCUMENT"]
     assert prof_out.dim == job_out.dimension == 1536
     assert prof_out.vector is not None
     assert abs(sum(x * x for x in prof_out.vector) - 1.0) < 1e-6
     assert abs(sum(x * x for x in job_out.vectors[0]) - 1.0) < 1e-6
+
+
+def test_deadline_evidence_traps_colocation_and_no_confidence_floor() -> None:
+    """Reject invoice/non-app/uncolocated dates and preserve weak LLM confidence < 0.80."""
+    today = date(2026, 12, 4)
+    posted = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+
+    # 1. Invoice 'due date' without application context is NOT flagged by scanner or accepted
+    invoice_scan = scan_deadline_cues(
+        "Accounts Payable Analyst",
+        "Validate invoice coding and prioritize invoices by due date and urgency.",
+    )
+    assert invoice_scan.has_cues is False
+    assert invoice_scan.has_strong_anchor is False
+
+    app_due_scan = scan_deadline_cues(
+        "Backend Intern",
+        "Application due date: 20 December 2026.",
+    )
+    assert app_due_scan.has_cues is True and app_due_scan.has_strong_anchor is True
+
+    for bad_desc, raw_date, iso_date in [
+        ("Invoice due date: 20 December 2026.", "20 December 2026", "2026-12-20"),
+        ("Payment due date is January 15, 2027.", "January 15, 2027", "2027-01-15"),
+        ("Tight project deadline on December 22, 2026.", "December 22, 2026", "2026-12-22"),
+        ("Interview date: December 18, 2026.", "December 18, 2026", "2026-12-18"),
+        ("Online test date scheduled for 28 Dec 2026.", "28 Dec 2026", "2026-12-28"),
+        ("Expected joining date: 10 January 2027.", "10 January 2027", "2027-01-10"),
+        ("Internship period from January 2027 to May 2027.", "January 2027", "2027-01-01"),
+        ("Fortune 500 rankings published in June 2026.", "June 2026", "2026-06-01"),
+    ]:
+        rejected = verify_and_resolve_deadline(
+            existing_deadline=None,
+            existing_source="none",
+            existing_confidence=None,
+            extracted=JobDeadlineExtracted(
+                deadline_kind="explicit_date",
+                explicit_date_iso=iso_date,
+                deadline_raw_text=raw_date,
+                evidence=bad_desc,
+                confidence=0.95,
+            ),
+            title="Intern",
+            description_text=bad_desc,
+            posted_at=posted,
+            today_ist=today,
+        )
+        assert rejected.deadline is None, f"Trap should be rejected: {bad_desc}"
+
+    # 2. Evidence and extracted date from different sentences/paragraphs MUST be rejected
+    uncolocated = verify_and_resolve_deadline(
+        existing_deadline=None,
+        existing_source="none",
+        existing_confidence=None,
+        extracted=JobDeadlineExtracted(
+            deadline_kind="explicit_date",
+            explicit_date_iso="2026-12-20",
+            deadline_raw_text="December 20, 2026",
+            evidence="Application deadline will be shared soon.",
+            confidence=0.92,
+        ),
+        title="Backend Intern",
+        description_text=(
+            "Application deadline will be shared soon.\n\n"
+            "Selected candidates begin onboarding on December 20, 2026."
+        ),
+        posted_at=posted,
+        today_ist=today,
+    )
+    assert (
+        uncolocated.deadline is None
+        and uncolocated.reason == "rejected_date_evidence_not_colocated"
+    )
+
+    # 3. Multi-clause line: interview date clause rejected even alongside real deadline clause
+    multi = "Application deadline: 15 December 2026; Interview date: 22 December 2026."
+    bad_clause = verify_and_resolve_deadline(
+        existing_deadline=None,
+        existing_source="none",
+        existing_confidence=None,
+        extracted=JobDeadlineExtracted(
+            deadline_kind="explicit_date",
+            explicit_date_iso="2026-12-22",
+            deadline_raw_text="22 December 2026",
+            evidence=multi,
+            confidence=0.95,
+        ),
+        title="Intern",
+        description_text=multi,
+        posted_at=posted,
+        today_ist=today,
+    )
+    assert bad_clause.deadline is None
+
+    # 4. Generic 'due date' without application context is never elevated to auto-expiry (>=0.80)
+    generic_due = verify_and_resolve_deadline(
+        existing_deadline=None,
+        existing_source="none",
+        existing_confidence=None,
+        extracted=JobDeadlineExtracted(
+            deadline_kind="explicit_date",
+            explicit_date_iso="2026-12-20",
+            deadline_raw_text="20 December 2026",
+            evidence="Due date: 20 December 2026.",
+            confidence=0.95,
+        ),
+        title="Intern",
+        description_text="Due date: 20 December 2026.",
+        posted_at=posted,
+        today_ist=today,
+    )
+    assert generic_due.deadline_confidence is not None
+    assert generic_due.deadline_confidence < 0.80
+
+    # 5. Weak LLM confidence (0.45) is NOT floored upward to 0.85!
+    weak = verify_and_resolve_deadline(
+        existing_deadline=None,
+        existing_source="none",
+        existing_confidence=None,
+        extracted=JobDeadlineExtracted(
+            deadline_kind="explicit_date",
+            explicit_date_iso="2026-12-20",
+            deadline_raw_text="20 December 2026",
+            evidence="Application deadline: 20 December 2026.",
+            confidence=0.45,
+        ),
+        title="Intern",
+        description_text="Application deadline: 20 December 2026.",
+        posted_at=posted,
+        today_ist=today,
+    )
+    assert weak.deadline == date(2026, 12, 20)
+    assert weak.deadline_confidence is not None
+    assert weak.deadline_confidence == pytest.approx(0.45)
+    assert weak.deadline_confidence < 0.80
+
+
+async def test_private_label_validation_negative_only_set1_and_url_exports(
+    tmp_path: object,
+) -> None:
+    """Verify unavailable exclusion, human_verified gate, Set 1 N/A metrics, and URL exports."""
+    import json
+    from pathlib import Path
+
+    assert isinstance(tmp_path, Path)
+
+    # URL export preserves distinct Lever hostedUrl vs Greenhouse single absolute_url
+    lever_job = _make_job(title="Lever Intern")
+    lever_job.apply_url = "https://jobs.lever.co/paytm/123/apply"
+    lever_job.raw_json = {
+        "applyUrl": "https://jobs.lever.co/paytm/123/apply",
+        "hostedUrl": "https://jobs.lever.co/paytm/123",
+    }
+    lever_job.is_active = True
+    lever_row = build_labeling_row(lever_job, "lever:paytm")
+    assert lever_row["apply_url"] == "https://jobs.lever.co/paytm/123/apply"
+    assert lever_row["original_listing_url"] == "https://jobs.lever.co/paytm/123"
+    assert lever_row["url_status"] == "distinct_listing_url_available"
+    assert lever_row["job_status"] == "active"
+    assert lever_row["page_status"] == "not_checked"
+    assert lever_row["human_verified"] is False
+    assert "note" not in lever_row and lever_row["notes"] == ""
+
+    # Inactive DB job must NOT infer page_status="page_unavailable"; unchecked stays "not_checked"
+    gh_job = _make_job(title="Greenhouse Intern")
+    gh_job.apply_url = "https://job-boards.greenhouse.io/zscaler/jobs/999"
+    gh_job.raw_json = {"absolute_url": "https://job-boards.greenhouse.io/zscaler/jobs/999"}
+    gh_job.is_active = False
+    gh_row = build_labeling_row(gh_job, "greenhouse:zscaler")
+    assert gh_row["apply_url"] == "https://job-boards.greenhouse.io/zscaler/jobs/999"
+    assert gh_row["original_listing_url"] is None
+    assert gh_row["url_status"] == "unavailable_no_distinct_listing_url"
+    assert gh_row["job_status"] == "inactive"
+    assert gh_row["page_status"] == "not_checked"
+
+    # Manually recorded page_status is preserved regardless of job.is_active
+    preserved_inactive = build_labeling_row(
+        gh_job,
+        "greenhouse:zscaler",
+        existing_page_status="available",
+    )
+    assert preserved_inactive["job_status"] == "inactive"
+    assert preserved_inactive["page_status"] == "available"
+
+    preserved_active_unavail = build_labeling_row(
+        lever_job,
+        "lever:paytm",
+        existing_page_status="page_unavailable",
+    )
+    assert preserved_active_unavail["job_status"] == "active"
+    assert preserved_active_unavail["page_status"] == "page_unavailable"
+
+    # Unverified label refusal, unchecked status non-exclusion, and active/inactive combinations
+    labels_file = tmp_path / "deadline_labels.json"
+    sample_payload = [
+        {
+            "case_id": "inactive-but-accessible-1",
+            "source_name": "greenhouse:stripe",
+            "title": "Engineer",
+            "company": "Stripe",
+            "location_raw": "Bengaluru",
+            "description_text": "Python and SQL.",
+            "expected_deadline": None,
+            "must_be_low_confidence": False,
+            "job_status": "inactive",
+            "page_status": "available",
+            "human_verified": False,
+            "notes": "",
+        },
+        {
+            "case_id": "unchecked-status-2",
+            "source_name": "lever:paytm",
+            "title": "Analyst",
+            "company": "Paytm",
+            "location_raw": "Noida",
+            "description_text": "SQL and Excel.",
+            "expected_deadline": None,
+            "must_be_low_confidence": False,
+            "job_status": "inactive",
+            "page_status": "not_checked",
+            "human_verified": True,
+            "notes": "",
+        },
+        {
+            "case_id": "unknown-status-3",
+            "source_name": "lever:meesho",
+            "title": "Developer",
+            "company": "Meesho",
+            "location_raw": "Bengaluru",
+            "description_text": "Java and Spring Boot.",
+            "expected_deadline": None,
+            "must_be_low_confidence": False,
+            "job_status": "active",
+            "page_status": "unknown",
+            "human_verified": True,
+            "notes": "",
+        },
+        {
+            "case_id": "active-but-unavailable-4",
+            "source_name": "greenhouse:coinbase",
+            "title": "Support",
+            "company": "Coinbase",
+            "location_raw": "Remote",
+            "description_text": "Support role.",
+            "expected_deadline": None,
+            "must_be_low_confidence": False,
+            "job_status": "active",
+            "page_status": "page_unavailable",
+            "human_verified": False,
+            "notes": "Sorry not found",
+        },
+    ]
+    labels_file.write_text(json.dumps(sample_payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="unverified private label"):
+        load_private_deadline_dataset(tmp_path, require_verified=True)
+
+    # Verify inactive+available, not_checked, and unknown stay included; active+unavailable excluded
+    sample_payload[0]["human_verified"] = True
+    labels_file.write_text(json.dumps(sample_payload), encoding="utf-8")
+    ds = load_private_deadline_dataset(tmp_path, require_verified=True)
+    assert [c.case_id for c in ds.cases] == [
+        "inactive-but-accessible-1",
+        "unchecked-status-2",
+        "unknown-status-3",
+    ]
+    assert ds.excluded_unavailable == 1
+
+    # Negative-only Set 1 report uses N/A Precision/Recall & omits 85% target
+    settings = get_settings()
+    set1_report = await evaluate_set1_false_deadlines(
+        ds.cases,
+        excluded_unavailable=ds.excluded_unavailable,
+        settings=settings,
+        live=False,
+        max_cost_usd=Decimal("0.25"),
+    )
+    assert "Evaluated Cases: **3** | Excluded (`page_unavailable`): **1**" in set1_report
+    assert "**Deadline Precision:** **N/A**" in set1_report
+    assert "**Deadline Recall:** **N/A**" in set1_report
+    assert "False Deadlines:** `0`" in set1_report
+    assert "target >= 85%" not in set1_report
+
+    # Prevent implicit private/synthetic combination
+    with pytest.raises(ValueError, match="Do not combine private Set 1 labels"):
+        deadline_eval_main(["--mode", "fake", "--include-private"])
+
+    # Set 2 dataset loading requires human_verified=True & computes real precision/recall metrics
+    set2_file = tmp_path / "deadline_set2_labels.json"
+    set2_payload: list[dict[str, Any]] = [
+        {
+            "case_id": "set2-pos-1",
+            "source_name": "adzuna_in",
+            "title": "Software Engineer",
+            "company": "Telstra",
+            "location_raw": "Bengaluru",
+            "description_text": "Python and SQL.\nClosing Date: 30 Dec 2026 11:59pm.",
+            "expected_deadline": "2026-12-30",
+            "must_be_low_confidence": False,
+            "job_status": "active",
+            "page_status": "ok",
+            "human_verified": False,
+            "notes": "",
+        },
+        {
+            "case_id": "set2-trap-2",
+            "source_name": "adzuna_in",
+            "title": "Developer",
+            "company": "Husqvarna",
+            "location_raw": "Bengaluru",
+            "description_text": "Last date to apply: We are continuously accepting applications.",
+            "expected_deadline": None,
+            "must_be_low_confidence": True,
+            "job_status": "active",
+            "page_status": "ok",
+            "human_verified": True,
+            "notes": "",
+        },
+    ]
+    set2_file.write_text(json.dumps(set2_payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="unverified private label"):
+        load_private_deadline_dataset(
+            tmp_path,
+            labels_filename="deadline_set2_labels.json",
+            require_verified=True,
+        )
+
+    set2_payload[0]["human_verified"] = True
+    set2_file.write_text(json.dumps(set2_payload), encoding="utf-8")
+    ds2 = load_private_deadline_dataset(
+        tmp_path,
+        labels_filename="deadline_set2_labels.json",
+        require_verified=True,
+    )
+    assert [c.case_id for c in ds2.cases] == ["set2-pos-1", "set2-trap-2"]
+    set2_report = await evaluate_deadlines(
+        ds2.cases,
+        settings=settings,
+        live=False,
+        max_cost_usd=Decimal("0.25"),
+    )
+    assert "Deadline Recall:** **100.0%** (1/1)" in set2_report
+    assert "Deadline Precision:** **100.0%** (1/1)" in set2_report
+    assert "False-Deadline Rate (non-null on null/trap):** **0.0%** (0/1)" in set2_report
+
+
+async def test_run_token_budget_reservations_concurrency_and_fallback() -> None:
+    """Verify upfront reservation, reconciliation, failure release, concurrency & fallback caps."""
+    import asyncio
+
+    settings = get_settings().model_copy(update={"llm_primary_provider": "fake"})
+
+    # 1. Pre-call reservation blocks start when est > remaining & reconciles on completion
+    budget = RunTokenBudget(max_tokens=3_000)
+    r1 = await budget.reserve(2_000)
+    with pytest.raises(RunTokenBudgetExceededError):
+        await budget.reserve(1_500)  # 2000 reserved + 1500 needed > 3000 (cannot start!)
+    await budget.settle(r1, actual_tokens=900)
+    used, reserved, remaining = await budget.snapshot()
+    assert (used, reserved, remaining) == (900, 0, 2_100)
+
+    # Failed call releases reservation cleanly
+    r2 = await budget.reserve(2_000)
+    await budget.release(r2)
+    assert await budget.snapshot() == (900, 0, 2_100)
+
+    # 2. Concurrent workers respect reservations atomically without overshooting
+    concurrent_budget = RunTokenBudget(max_tokens=4_000)
+    started_calls = 0
+
+    class _SlowFake(FakeLLMClient):
+        async def extract_structured(
+            self,
+            *,
+            system_prompt: str,
+            user_content: str,
+            schema: type[TModel],
+            ctx: LLMCallContext,
+            model_override: str | None = None,
+        ) -> LLMResult[TModel]:
+            nonlocal started_calls
+            started_calls += 1
+            await asyncio.sleep(0.02)
+            return await super().extract_structured(
+                system_prompt=system_prompt,
+                user_content=user_content,
+                schema=schema,
+                ctx=ctx,
+                model_override=model_override,
+            )
+
+    wrapped = _BudgetedLLMClient(_SlowFake(settings), budget=concurrent_budget, chars_per_token=3.5)
+    ctx = LLMCallContext(
+        purpose="job_enrich",
+        prompt_version="job_enrich_v1",
+        privacy_ctx=JOB_PUBLIC_PRIVACY_CTX,
+        max_output_tokens=1_800,
+        estimated_reasoning_tokens=500,
+    )
+    outcomes = await asyncio.gather(
+        wrapped.extract_structured(
+            system_prompt="sys", user_content="user1", schema=JobEnrichment, ctx=ctx
+        ),
+        wrapped.extract_structured(
+            system_prompt="sys", user_content="user2", schema=JobEnrichment, ctx=ctx
+        ),
+        return_exceptions=True,
+    )
+    assert started_calls == 1
+    assert sum(1 for o in outcomes if isinstance(o, RunTokenBudgetExceededError)) == 1
+
+    # 3. Primary failure -> fallback reserves & is prevented when fallback est > remaining
+    class _FailingPrimary(FakeLLMClient):
+        provider_name = "groq"
+
+        async def extract_structured(
+            self,
+            *,
+            system_prompt: str,
+            user_content: str,
+            schema: type[TModel],
+            ctx: LLMCallContext,
+            model_override: str | None = None,
+        ) -> LLMResult[TModel]:
+            raise LLMRateLimitError("429 groq")
+
+    fallback_budget = RunTokenBudget(max_tokens=1_500)
+    bp = _BudgetedLLMClient(_FailingPrimary(settings), budget=fallback_budget, chars_per_token=3.5)
+    bf = _BudgetedLLMClient(FakeLLMClient(settings), budget=fallback_budget, chars_per_token=3.5)
+    router = LLMRouter(settings, primary=bp, fallback=bf)
+    # Needed ~2,300 > 1,500 -> refused BEFORE primary even executes
+    with pytest.raises(RunTokenBudgetExceededError):
+        await router.extract_structured(
+            system_prompt="sys", user_content="user", schema=JobEnrichment, ctx=ctx
+        )
+
+    # With headroom=2,600 (primary est ~2,310): primary releases on failure, fallback runs
+    ok_budget = RunTokenBudget(max_tokens=2_600)
+    bp2 = _BudgetedLLMClient(_FailingPrimary(settings), budget=ok_budget, chars_per_token=3.5)
+    bf2 = _BudgetedLLMClient(FakeLLMClient(settings), budget=ok_budget, chars_per_token=3.5)
+    router2 = LLMRouter(settings, primary=bp2, fallback=bf2)
+    fb_res = await router2.extract_structured(
+        system_prompt="sys", user_content="user", schema=JobEnrichment, ctx=ctx
+    )
+    assert fb_res.usage.input_tokens + fb_res.usage.output_tokens > 0
+    assert ok_budget.reserved_tokens == 0 and ok_budget.used_tokens > 0
+
+
+def test_git_privacy_ignores_private_eval_labels() -> None:
+    """Ensure .gitignore excludes data/private/ and private labels are untracked."""
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[3]
+    gitignore = (repo_root / ".gitignore").read_text(encoding="utf-8")
+    assert "data/private/" in gitignore
+
+
+def test_set2_deadline_regression_fixes_and_set1_safeguards() -> None:
+    """Verify HSBC traps, chronology preservation, UTC->IST rollover, ambiguous numeric & Set 1."""
+    from app.jobs.enrich import _sanitize_eligibility
+
+    today = date(2026, 12, 5)
+    posted_dec = datetime(2026, 12, 4, 12, 44, tzinfo=UTC)
+
+    # 1. Empty Closing Date: headers must not capture subsequent Date: fields (HSBC traps)
+    hsbc_texts = (
+        "Location: Bangalore, KA, IN, 560103 Brand: HSBC Area of Interest: "
+        "Closing Date: Hybrid Worker Date: 18 Nov 2026 Job description Some careers...",
+        "Fullstack developer- Python Location: Bangalore, KA, IN, 560103 Brand: HSBC "
+        "Area of Interest: Closing Date: Hybrid Worker Date: 27 Nov 2026 Job description...",
+        "Closing Date: N/A Posted Date: 18 Nov 2026. Apply online.",
+        "Application Deadline: Hybrid Worker 18 Nov 2026",
+    )
+    for raw_text, dt_str, dt_iso in zip(
+        hsbc_texts,
+        ("18 Nov 2026", "27 Nov 2026", "18 Nov 2026", "18 Nov 2026"),
+        ("2026-11-18", "2026-11-27", "2026-11-18", "2026-11-18"),
+        strict=True,
+    ):
+        rejected = verify_and_resolve_deadline(
+            existing_deadline=None,
+            existing_source="none",
+            existing_confidence=None,
+            extracted=JobDeadlineExtracted(
+                deadline_kind="explicit_date",
+                explicit_date_iso=dt_iso,
+                deadline_raw_text=dt_str,
+                evidence=raw_text[:200],
+                confidence=0.95,
+            ),
+            title="Role",
+            description_text=raw_text,
+            posted_at=posted_dec,
+            today_ist=today,
+        )
+        assert rejected.deadline is None
+        assert rejected.deadline_source == "none"
+        assert rejected.deadline_confidence is None
+
+    # 2. posted_at chronology: preserve explicit deadlines older than aggregator posted_at
+    marsh_desc = (
+        "Designation : Manager - Global Sourcing (D2) Location : Pune "
+        "Last date to apply : 27th Oct 2026 We will count on you."
+    )
+    marsh_res = verify_and_resolve_deadline(
+        existing_deadline=None,
+        existing_source="none",
+        existing_confidence=None,
+        extracted=JobDeadlineExtracted(
+            deadline_kind="explicit_date",
+            explicit_date_iso="2026-10-27",
+            deadline_raw_text="27th Oct 2026",
+            evidence="Last date to apply : 27th Oct 2026",
+            confidence=0.95,
+        ),
+        title="Manager - Global Sourcing",
+        description_text=marsh_desc,
+        posted_at=datetime(2026, 12, 3, 22, 28, tzinfo=UTC),
+        today_ist=today,
+    )
+    assert marsh_res.deadline == date(2026, 10, 27)
+    assert marsh_res.deadline_source == "llm_extracted"
+    assert marsh_res.chronology_anomaly is True
+    assert marsh_res.review_required is True
+    assert marsh_res.evidence == "Last date to apply : 27th Oct 2026"
+    marsh_elig = _sanitize_eligibility(
+        None, resolved_deadline=marsh_res, enrichment_mode="llm_verified"
+    )
+    assert marsh_elig["chronology_anomaly"] is True
+    assert marsh_elig["deadline_review_required"] is True
+
+    nexus_desc = (
+        "Job Title: Frontend Developer Application Deadline: 2 March 2026 "
+        "About the Opportunity Job Nexus India is hiring."
+    )
+    nexus_res = verify_and_resolve_deadline(
+        existing_deadline=None,
+        existing_source="none",
+        existing_confidence=None,
+        extracted=JobDeadlineExtracted(
+            deadline_kind="explicit_date",
+            explicit_date_iso="2026-03-02",
+            deadline_raw_text="2 March 2026",
+            evidence="Application Deadline: 2 March 2026",
+            confidence=0.95,
+        ),
+        title="Frontend Developer",
+        description_text=nexus_desc,
+        posted_at=datetime(2026, 11, 12, 9, 29, tzinfo=UTC),
+        today_ist=today,
+    )
+    assert nexus_res.deadline == date(2026, 3, 2)
+    assert nexus_res.chronology_anomaly is True
+    assert nexus_res.review_required is True
+
+    # Never infer deadline from posted_at alone
+    no_dl = verify_and_resolve_deadline(
+        existing_deadline=None,
+        existing_source="none",
+        existing_confidence=None,
+        extracted=JobDeadlineExtracted(deadline_kind="none", confidence=0.0),
+        title="Frontend Developer",
+        description_text="Great engineering team working with React.",
+        posted_at=datetime(2026, 12, 3, 22, 28, tzinfo=UTC),
+        today_ist=today,
+    )
+    assert no_dl.deadline is None
+
+    # 3. UTC-to-IST rollover and explicit (MM/DD/YYYY) recognition (World Bank + boundaries)
+    wb_desc = (
+        "Investment Officer Location: Mumbai,India "
+        "Closing Date: 12/17/2026 (MM/DD/YYYY) at 11:59pm UTC "
+        "Description At the International Finance Corporation..."
+    )
+    for model_iso in ("2026-12-17", "2026-12-18"):
+        wb_res = verify_and_resolve_deadline(
+            existing_deadline=None,
+            existing_source="none",
+            existing_confidence=None,
+            extracted=JobDeadlineExtracted(
+                deadline_kind="explicit_date",
+                explicit_date_iso=model_iso,
+                deadline_raw_text="12/17/2026",
+                evidence="Closing Date: 12/17/2026 (MM/DD/YYYY) at 11:59pm UTC",
+                confidence=0.92,
+            ),
+            title="Investment Officer",
+            description_text=wb_desc,
+            posted_at=posted_dec,
+            today_ist=today,
+        )
+        assert wb_res.deadline == date(2026, 12, 18)
+        assert wb_res.deadline_confidence is not None and wb_res.deadline_confidence >= 0.85
+        assert wb_res.reason == "explicit_verified_high_conf"
+
+    year_end_desc = "Application deadline: December 31, 2026 at 11:59pm UTC."
+    year_end_res = verify_and_resolve_deadline(
+        existing_deadline=None,
+        existing_source="none",
+        existing_confidence=None,
+        extracted=JobDeadlineExtracted(
+            deadline_kind="explicit_date",
+            explicit_date_iso="2026-12-31",
+            deadline_raw_text="December 31, 2026",
+            evidence=year_end_desc,
+            confidence=0.90,
+        ),
+        title="Analyst",
+        description_text=year_end_desc,
+        posted_at=posted_dec,
+        today_ist=today,
+    )
+    assert year_end_res.deadline == date(2027, 1, 1)
+
+    same_day_desc = "Closing Date: 17 Dec 2026 at 18:00 UTC."
+    same_day_res = verify_and_resolve_deadline(
+        existing_deadline=None,
+        existing_source="none",
+        existing_confidence=None,
+        extracted=JobDeadlineExtracted(
+            deadline_kind="explicit_date",
+            explicit_date_iso="2026-12-17",
+            deadline_raw_text="17 Dec 2026",
+            evidence=same_day_desc,
+            confidence=0.90,
+        ),
+        title="Analyst",
+        description_text=same_day_desc,
+        posted_at=posted_dec,
+        today_ist=today,
+    )
+    assert same_day_res.deadline == date(2026, 12, 17)
+
+    # 4. Ambiguous numeric date without format label (Cisco 12/08/2026): stay null & review-flagged
+    cisco_desc = (
+        "The application window is expected to close on: 12/08/2026\n"
+        "Job posting may be removed earlier if filled."
+    )
+    cisco_res = verify_and_resolve_deadline(
+        existing_deadline=None,
+        existing_source="none",
+        existing_confidence=None,
+        extracted=JobDeadlineExtracted(
+            deadline_kind="explicit_date",
+            explicit_date_iso="2026-12-08",
+            deadline_raw_text="12/08/2026",
+            evidence="The application window is expected to close on: 12/08/2026",
+            confidence=0.65,
+        ),
+        title="Software Engineer",
+        description_text=cisco_desc,
+        posted_at=posted_dec,
+        today_ist=today,
+    )
+    assert cisco_res.deadline is None
+    assert cisco_res.deadline_source == "none"
+    assert cisco_res.review_required is True
+    assert cisco_res.unverified_candidate == "12/08/2026"
+    cisco_elig = _sanitize_eligibility(
+        None, resolved_deadline=cisco_res, enrichment_mode="llm_verified"
+    )
+    assert cisco_elig["deadline_review_required"] is True
+    assert cisco_elig["unverified_deadline_candidate"] == "12/08/2026"
+
+    # 5. Existing Set 1 false-deadline safeguards remain intact
+    for set1_trap in (
+        "Process invoices due by 20 December 2026 accurately.",
+        "Available from 15 Jan 2027 in our Bengaluru office.",
+        "Featured in Fortune 500 report published in Dec 2026.",
+    ):
+        assert scan_deadline_cues("Finance Analyst", set1_trap).has_cues is False

@@ -304,6 +304,16 @@ class FakeLLMClient:
                         "copyright",
                         "starts on",
                         "joining date",
+                        "invoice",
+                        "invoices",
+                        "payment",
+                        "project deadline",
+                        "interview date",
+                        "test date",
+                        "assessment date",
+                        "exam date",
+                        "internship period",
+                        "published in",
                     )
                 ):
                     continue
@@ -371,18 +381,26 @@ class FakeLLMClient:
                     )
                     break
                 if slash_m:
-                    d_i, m_i, y_i = (
+                    a_i, b_i, y_i = (
                         int(slash_m.group(1)),
                         int(slash_m.group(2)),
                         int(slash_m.group(3)),
                     )
-                    iso_guess = f"{y_i:04d}-{m_i:02d}-{d_i:02d}" if 1 <= m_i <= 12 else None
+                    if "mm/dd" in low or (b_i > 12 >= a_i >= 1):
+                        iso_guess = f"{y_i:04d}-{a_i:02d}-{b_i:02d}"
+                        conf_guess = 0.92 if "mm/dd" in low or b_i > 12 else 0.60
+                    elif 1 <= b_i <= 12:
+                        iso_guess = f"{y_i:04d}-{b_i:02d}-{a_i:02d}"
+                        conf_guess = 0.60
+                    else:
+                        iso_guess = None
+                        conf_guess = 0.60
                     deadline_obj = JobDeadlineExtracted(
                         deadline_kind="explicit_date",
                         explicit_date_iso=iso_guess,
                         deadline_raw_text=slash_m.group(0),
                         evidence=ln[:200],
-                        confidence=0.60,
+                        confidence=conf_guess,
                     )
                     break
                 if rel_w or rel_d:

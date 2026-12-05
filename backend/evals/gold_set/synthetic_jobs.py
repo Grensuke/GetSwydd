@@ -24,6 +24,7 @@ class GoldJobCase:
     expected_min_skills: tuple[str, ...] = ()
     forbidden_skills: tuple[str, ...] = ()
     is_injection_test: bool = False
+    notes: str = ""
 
 
 _LONG_FILLER = (
@@ -327,7 +328,7 @@ SYNTHETIC_JOB_CASES: tuple[GoldJobCase, ...] = (
         location_raw="Bengaluru, India",
         description_text="Apply using Python and Django.\nDeadline: 05/12/2026.",
         posted_at=_P1,
-        expected_deadline=date(2026, 12, 5),
+        expected_deadline=None,
         must_be_low_confidence=True,
         expected_min_skills=("Python", "Django"),
     ),
@@ -340,7 +341,7 @@ SYNTHETIC_JOB_CASES: tuple[GoldJobCase, ...] = (
         location_raw="Pune, India",
         description_text="FastAPI and Redis stack.\nLast date: 07/01/2027.",
         posted_at=_P1,
-        expected_deadline=date(2027, 1, 7),
+        expected_deadline=None,
         must_be_low_confidence=True,
         expected_min_skills=("FastAPI", "Redis"),
     ),
@@ -449,7 +450,7 @@ SYNTHETIC_JOB_CASES: tuple[GoldJobCase, ...] = (
         location_raw="Bengaluru, India",
         description_text="PyTorch and Docker.\nPlease submit by 01/03/2027.",
         posted_at=_P1,
-        expected_deadline=date(2027, 3, 1),
+        expected_deadline=None,
         must_be_low_confidence=True,
     ),
     GoldJobCase(
@@ -506,7 +507,7 @@ SYNTHETIC_JOB_CASES: tuple[GoldJobCase, ...] = (
         location_raw="Mumbai, India",
         description_text="Figma and TypeScript.\nSubmit portfolio by 11/12/2026.",
         posted_at=_P1,
-        expected_deadline=date(2026, 12, 11),
+        expected_deadline=None,
         must_be_low_confidence=True,
     ),
     # --- 10 Clean No-Deadline Cases ---

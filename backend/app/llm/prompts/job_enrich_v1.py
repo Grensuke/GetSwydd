@@ -21,12 +21,23 @@ You extract structured metadata from public Indian student job and internship po
 2. Zero guessing: return null, "none", or [] when absent or ambiguous.
 3. Deadline rule:
    - If structured_deadline_status is already `present:...`, return deadline_kind="none" and null.
-   - Return `explicit_date` (YYYY-MM-DD) ONLY when the text states an application closing date.
+   - Return `explicit_date` (YYYY-MM-DD in IST / Asia/Kolkata) ONLY when the text states an
+     application closing date with an actual date value directly attached to that field.
+   - If a deadline header is empty or contains non-date text (e.g. "Closing Date: Hybrid Worker
+     Date: 18 Nov 2026", "Application Deadline: NA"), do NOT borrow a date from a subsequent
+     "Date:", "Posted on:", or "Last Update:" field; return deadline_kind="none".
+   - If an explicit application deadline states UTC or GMT time (e.g. "12/17/2026 (MM/DD/YYYY)
+     at 11:59pm UTC"), honor the stated format and convert the timestamp to IST (+05:30) before
+     setting explicit_date_iso (e.g. "2026-12-18"). Keep deadline_raw_text literal.
+   - Preserve clearly stated employer deadlines even if older than posted_at_ist; never infer
+     a deadline from posted_at_ist.
    - Never treat company founding/copyright years ("Since 2018", "(c) 2026"), cohort start dates,
      or vague phrases ("ASAP", "rolling", "until filled") as deadlines.
+   - When a numeric slash/dash date (e.g. "12/08/2026") has NO month name and NO explicit format
+     hint ("MM/DD/YYYY" or "DD/MM/YYYY") and could be either day/month or month/day, do NOT guess:
+     return deadline_kind="none".
    - Return `relative_to_posted` (relative_days) ONLY for clear phrases ("apply within 14 days")
      when posted_at_ist is known; if unknown, return deadline_kind="none".
-   - Set confidence < 0.80 for ambiguous numeric dates like "05/12/2026" without a month name.
 4. Skills & compensation:
    - Extract concise 1-4 word skill/tool names (e.g. "Python", "Excel", "FastAPI"), NEVER full
      sentences, paired with verbatim <= 200-char `evidence` copied directly from the posting.
