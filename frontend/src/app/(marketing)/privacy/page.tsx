@@ -56,12 +56,13 @@ export default function PrivacyPage() {
               </p>
             </section>
             <section>
-              <h2 className="text-[18px] font-semibold text-text">4. Retention &amp; deletion</h2>
+              <h2 className="text-[18px] font-semibold text-text">4. Retention, export &amp; deletion</h2>
               <p className="mt-1.5">
-                Unconfirmed resumes are planned to be purged after 30 days, and inactive matches or
-                notifications after 90 days. Confirmed profiles stay until deleted. Self-serve JSON
-                export and account deletion controls are coming soon (this preview build is for
-                owner/development testing only).
+                Unconfirmed inactive resumes expire after 30 days, and unsaved matches or read
+                notifications expire after 90 days. Confirmed profiles remain until you delete your
+                account. You can download a full JSON export or permanently delete your account
+                (with password re-authentication) anytime from Settings, or turn off emails via the
+                one-click unsubscribe link in any notification email.
               </p>
             </section>
           </CardContent>

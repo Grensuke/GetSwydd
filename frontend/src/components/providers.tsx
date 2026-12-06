@@ -1,7 +1,6 @@
 "use client";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MotionConfig } from "motion/react";
 import {
   createContext,
   useCallback,
@@ -89,17 +88,15 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>
       <QueryClientProvider client={queryClient}>
-        <MotionConfig reducedMotion="user">
-          {children}
-          <Toaster
-            position="bottom-right"
-            expand
-            toastOptions={{
-              className:
-                "bg-surface text-text border border-border rounded-xl shadow-[var(--shadow-float)]",
-            }}
-          />
-        </MotionConfig>
+        {children}
+        <Toaster
+          position="bottom-right"
+          expand
+          toastOptions={{
+            className:
+              "bg-surface text-text border border-border rounded-xl shadow-[var(--shadow-float)]",
+          }}
+        />
       </QueryClientProvider>
     </ThemeContext.Provider>
   );

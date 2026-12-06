@@ -2,7 +2,7 @@
 
 > **Design Basis:** Engineered with India's Digital Personal Data Protection (DPDP) Act 2023 principles in mind (explicit consent, purpose limitation, data minimization, right to export & erasure). This document records technical controls and open legal questions; **it is not legal advice and does not claim formal legal compliance.**
 
-Last Updated: **2026-12-03**
+Last Updated: **2026-12-06**
 
 ---
 
@@ -11,11 +11,11 @@ Last Updated: **2026-12-03**
 | Data Category | Examples | Purpose | Storage Location | Retention |
 |---|---|---|---|---|
 | Account & Auth | Email, Argon2id password hash, full name, timezone, `consent_version`, `consent_at` | Authentication, verification emails, timezone-aware digests, consent audit | PostgreSQL `users`, `auth_tokens` | Until account deletion (`DELETE /api/v1/me`) |
-| Resume Files | Uploaded PDF / DOCX (max 5 MB), SHA-256, random UUID `storage_key` (unmodified binary) | Text extraction & re-parsing | Private `StorageBackend` volume (never web root) | Automated purge for unconfirmed/unparsed resumes after `UNCONFIRMED_RESUME_RETENTION_DAYS=30` is **planned for M9, not yet implemented**; active/confirmed kept until deleted by user or account deletion |
-| Extracted Resume Text | Raw text extracted from PDF/DOCX (`resumes.extracted_text`) with Verhoeff-validated Aadhaar, 16-digit Aadhaar VID, PAN, and keyword-anchored passport numbers masked | Structured parsing & re-parsing without re-reading binaries | PostgreSQL `resumes` | Other raw extracted text is stored in `resumes.extracted_text` until deleted by user or account deletion (automated 30-day unconfirmed retention purge is **planned for M9, not yet implemented**) |
+| Resume Files | Uploaded PDF / DOCX (max 5 MB), SHA-256, random UUID `storage_key` (unmodified binary) | Text extraction & re-parsing | Private `StorageBackend` volume (never web root) | Automated purge for unconfirmed inactive resumes & draft profiles older than `UNCONFIRMED_RESUME_RETENTION_DAYS=30` (`cleanup-retention`, daily hook gated behind `ENABLE_DAILY_RETENTION_CLEANUP`); active/confirmed kept until replaced or account deletion |
+| Extracted Resume Text | Raw text extracted from PDF/DOCX (`resumes.extracted_text`) with Verhoeff-validated Aadhaar, 16-digit Aadhaar VID, PAN, and keyword-anchored passport numbers masked | Structured parsing & re-parsing without re-reading binaries | PostgreSQL `resumes` | Unconfirmed resumes purge after 30 days via `cleanup-retention`; confirmed resumes stay until deleted by user or account deletion |
 | Extracted Hyperlinks | Embedded `http`/`https` URLs (`resumes.extracted_links`), capped at 30 links (`<= 300` chars each), with `label` and `is_contact` flag (`linkedin`, personal websites, social URLs). `mailto:` / `javascript:` / `file:` schemes are dropped | Preserving project/repo/demo links (`GitHub`, `Live Demo`) during initial parsing; excluding `is_contact` links from matching/ranking | PostgreSQL `resumes` (`extracted_links` JSONB) | Stored until the resume is deleted or account deletion; **URLs are never logged** (redacted by `scrub_pii`) |
-| Extracted Profile & Skills | Structured education/experience/projects (`profile_json`), normalized skills + evidence snippets (`profile_skills`), identity-stripped `profile_text`, and optional 1536-dim embedding | Matching & ranking against jobs without exposing identity or contact fields | PostgreSQL `profiles`, `profile_skills` | Until replaced/deleted by user or account deletion |
-| Preferences & Actions | Desired roles, locations, remote flag, min stipend/salary, grad year, notification settings, saved/applied/dismissed status | Filtering, ranking, reminder rules | PostgreSQL `preferences`, `user_job_status`, `notifications` | Until account deletion (automated `OLD_MATCH_RETENTION_DAYS=90` cleanup for stale matches/notifications is **planned for M9, not yet implemented**) |
+| Extracted Profile & Skills | Structured education/experience/projects (`profile_json`), normalized skills + evidence snippets (`profile_skills`), identity-stripped `profile_text`, and optional 1536-dim embedding | Matching & ranking against jobs without exposing identity or contact fields | PostgreSQL `profiles`, `profile_skills` | Until replaced/deleted by user or account deletion (`DELETE /api/v1/me`) |
+| Preferences & Actions | Desired roles, locations, remote flag, min stipend/salary, grad year, notification settings, saved/applied/dismissed status | Filtering, ranking, reminder rules | PostgreSQL `preferences`, `user_job_status`, `notifications` | Stale unsaved/unapplied `matches` and read/terminal `notifications` older than `OLD_MATCH_RETENTION_DAYS=90` purge via `cleanup-retention` (`user_job_status` saved/applied rows & associated matches preserved until account deletion) |
 | Operational Telemetry | `llm_calls` (provider, model, tokens, latency, success), `llm_daily_budgets`, `llm_budget_reservations`, `pipeline_runs`, `audit_events` (IDs/event names only) | Cross-worker budget reservation, cost/quota monitoring, debugging | PostgreSQL, structured JSON logs | **Zero PII:** never logs resume text, filenames, email, phone, URLs, or names |
 
 ### Explicitly Forbidden Fields & Sanitization Boundary
@@ -56,13 +56,21 @@ GetSwydd sends resume and profile data to external LLM APIs strictly for parsing
 
 > **Plain-language checkbox copy shown at `/signup`:**
 >
-> *"I agree to GetSwydd extracting my skills, education, projects, and work experience from my uploaded resume to match me with internships and jobs. I understand that my resume text is processed via third-party AI APIs (**Groq** for parsing/matching, and **Google Gemini** for embeddings, scanned PDFs, and fallback processing), while my contact details are excluded from job-matching prompts. GetSwydd never stores government IDs, date of birth, gender, religion, or photos. Unconfirmed resumes are kept for up to 30 days, inactive matches and notifications for up to 90 days, and confirmed profiles until deleted. Note: this pre-M9 build is for owner/development testing only (no external users); self-serve JSON export and account deletion will be added in M9 (until then, contact the operator for deletion)."*
+> *"I agree to GetSwydd extracting my skills, education, projects, and work experience from my uploaded resume to match me with internships and jobs. I understand that my resume text is processed via third-party AI APIs (**Groq** for parsing/matching, and **Google Gemini** for embeddings, scanned PDFs, and fallback processing), while my contact details are excluded from job-matching prompts. GetSwydd never stores government IDs, date of birth, gender, religion, or photos. Unconfirmed resumes expire after 30 days, inactive matches and notifications expire after 90 days, and confirmed profiles stay until deleted. You can export your data as JSON or delete your account anytime from Settings."*
 
 ---
 
-## 4. Open Legal & Operational Items (Before Public Launch)
+## 4. User Rights & Self-Serve Controls (Implemented in M9)
+
+- **Portability Export (`GET /api/v1/me/export` & Settings button):** Returns a downloadable JSON bundle (`getswydd-export-<date>.json`) of `user`, `preferences`, `resumes` (`extracted_text`/`links`, omitting `storage_key`), `profiles`/`profile_skills` (omitting vectors), `job_statuses`, `matches`, and `notifications` — strictly excluding `password_hash`, lockout counters, and tokens (`Cache-Control: no-store`).
+- **Right to Erasure (`DELETE /api/v1/me` & Settings Danger Zone):** Requires **both** current password re-authentication (Argon2id check) and explicit `"DELETE"` confirmation (rate-limited at `5/15m`), deletes user and all dependent DB records in FK-safe order, unlinks stored binaries from `StorageBackend`, clears auth cookies, and logs only a non-PII `account_deleted` event.
+- **Scanner-Safe Email Unsubscribe (RFC 8058):** `POST /api/v1/notifications/unsubscribe` verifies a signed stateless HS256 JWT (`90d` TTL) and disables the `"email"` channel while leaving `"inapp"` notifications enabled. `GET /api/v1/notifications/unsubscribe` and `/unsubscribe` render a confirmation button without mutating state so automated link scanners cannot accidentally unsubscribe users.
+
+---
+
+## 5. Open Legal & Operational Items (Before Public Launch)
 
 1. Enable **Zero Data Retention (ZDR)** in GroqCloud Console -> Data Controls (self-serve for all customers) before any external student data reaches Groq.
-2. Upgrade Google AI Studio project to a billing-linked Paid Tier (`GEMINI_TIER=paid`) — or switch embeddings to an approved local open-source model evaluated in M3 — before any real external user data (including friends' resumes if embedded) goes to Gemini.
-3. Implement `GET /api/v1/me/export` and `DELETE /api/v1/me` in M9 before opening beyond owner/development testing.
+2. Upgrade Google AI Studio project to a billing-linked Paid Tier (`GEMINI_TIER=paid`) — or switch embeddings to an approved local open-source model evaluated in M3 — before any real external user data goes to Gemini (while `GEMINI_TIER=free`, profile embeddings and scanned-PDF fallback are blocked for non-owner accounts).
+3. Enable `ENABLE_DAILY_RETENTION_CLEANUP=true` after operator dry-run review of `python -m app.cli cleanup-retention --dry-run`.
 4. Review DPDP Act 2023 applicability (Grievance Officer contact email, age verification/18+ attestation for Indian college students, and formal Terms of Service / Privacy Policy review) prior to any public deployment beyond personal/portfolio testing.

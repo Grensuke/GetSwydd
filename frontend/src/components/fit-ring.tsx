@@ -1,7 +1,3 @@
-"use client";
-
-import { motion } from "motion/react";
-
 import { cn } from "@/lib/utils";
 
 export interface FitRingProps {
@@ -51,18 +47,19 @@ export function FitRing({ score, size = "md", showLabel = false, className }: Fi
             className="stroke-border"
             strokeWidth={strokeWidth}
           />
-          <motion.circle
+          <circle
             cx={dim / 2}
             cy={dim / 2}
             r={radius}
             fill="none"
-            className={tone.strokeClass}
+            className={cn(
+              tone.strokeClass,
+              "transition-[stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none",
+            )}
             strokeWidth={strokeWidth}
             strokeLinecap="round"
             strokeDasharray={circumference}
-            initial={{ strokeDashoffset: circumference }}
-            animate={{ strokeDashoffset: targetOffset }}
-            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            strokeDashoffset={targetOffset}
           />
         </svg>
         <span
