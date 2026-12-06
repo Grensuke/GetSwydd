@@ -353,15 +353,16 @@ class DailyPipelineRunner:
                     safe = redact_sensitive_text(str(exc), self._secrets())
                     summary.errors.append(f"notify:{type(exc).__name__}:{safe[:180]}")
 
-            # Stage 6: Automated data-retention sweep (30d unconfirmed resumes, 90d old matches)
-            try:
-                await RetentionService(
-                    session_factory=self.session_factory,
-                    settings=self.settings,
-                ).cleanup_retention(dry_run=dry_run)
-            except Exception as exc:
-                safe = redact_sensitive_text(str(exc), self._secrets())
-                summary.warnings.append(f"retention:{type(exc).__name__}:{safe[:120]}")
+            # Stage 6: Automated data-retention sweep (disabled until operator enables flag)
+            if self.settings.enable_daily_retention_cleanup:
+                try:
+                    await RetentionService(
+                        session_factory=self.session_factory,
+                        settings=self.settings,
+                    ).cleanup_retention(dry_run=dry_run)
+                except Exception as exc:
+                    safe = redact_sensitive_text(str(exc), self._secrets())
+                    summary.warnings.append(f"retention:{type(exc).__name__}:{safe[:120]}")
 
             if summary.errors or summary.match_users_failed > 0 or summary.dispatch_failed > 0:
                 summary.status = (

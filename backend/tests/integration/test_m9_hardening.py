@@ -1,5 +1,7 @@
 """PostgreSQL integration tests for M9 privacy, deletion, RFC 8058, retention, and security."""
 
+import io
+import zipfile
 from datetime import UTC, date, datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
@@ -246,39 +248,156 @@ async def test_delete_me_rate_limit_enforced(pg_client: AsyncClient) -> None:
     assert statuses[5] == 429
 
 
-async def test_cross_user_idor_matrix_and_upload_abuse(pg_client: AsyncClient) -> None:
-    """Prove User B cannot access User A's resources and unsafe uploads are rejected."""
-    email_a = f"m9-a-{uuid4().hex[:6]}@gmail.com"
-    await _signup_user(pg_client, email=email_a)
+async def test_cross_user_idor_matrix(
+    pg_client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Prove User B cannot access User A's resume, profile, prefs, matches, saved, or notifs."""
+    _, db_factory = _factory_for(db_session)
+    email_a = f"m9-idor-a-{uuid4().hex[:6]}@gmail.com"
+    u_a = await _signup_user(pg_client, email=email_a)
+    uid_a = UUID(u_a["id"])
     pdf_bytes = build_single_column_pdf()
     up_a = await pg_client.post(
         "/api/v1/resumes",
-        files={"file": ("../../traversal.pdf", pdf_bytes, "application/pdf")},
+        files={"file": ("hero_cv.pdf", pdf_bytes, "application/pdf")},
         headers={CSRF_HEADER_NAME: "GetSwydd"},
     )
     assert up_a.status_code == 201
     resume_a_id = up_a.json()["id"]
-    # Sanitized filename strips traversal segments cleanly
-    assert "/" not in up_a.json()["original_filename"]
-    assert "\\" not in up_a.json()["original_filename"]
+
+    await pg_client.put(
+        "/api/v1/preferences",
+        json={"desired_roles": ["SecretRoleA"], "locations": ["Pune"]},
+        headers={CSRF_HEADER_NAME: "GetSwydd"},
+    )
+
+    async with db_factory() as db, db.begin():
+        prof_a = (await db.execute(select(Profile).where(Profile.user_id == uid_a))).scalar_one()
+        prof_a.confirmed_by_user = True
+        prof_a.confirmed_at = datetime.now(UTC)
+        prof_a.is_active = True
+        src = JobSource(
+            name=f"idor-src-{uuid4().hex[:6]}",
+            kind="greenhouse",
+            base_url="https://boards.example.com",
+            enabled=True,
+        )
+        db.add(src)
+        await db.flush()
+        job = Job(
+            source_id=src.id,
+            external_id="idor-j-1",
+            canonical_key=f"idor-ck-{uuid4()}",
+            title="IDOR Test Role",
+            company="PrivateCorp",
+            opportunity_type="internship",
+            description_text="Detailed role description " * 30,
+            apply_url="https://boards.example.com/jobs/1",
+            content_hash="h-idor-1",
+        )
+        db.add(job)
+        await db.flush()
+        db.add(
+            Match(
+                user_id=uid_a,
+                profile_id=prof_a.id,
+                job_id=job.id,
+                skill_overlap_score=78.0,
+                candidate_score=78.0,
+                final_score=78.0,
+                priority="good_fit",
+            )
+        )
+        db.add(UserJobStatus(user_id=uid_a, job_id=job.id, status="saved"))
+        notif_a = Notification(
+            user_id=uid_a,
+            job_id=job.id,
+            kind="new_strong_match",
+            channel="inapp",
+            dedupe_key=f"idor-notif-{uuid4()}",
+            status="sent",
+            sent_at=datetime.now(UTC),
+        )
+        db.add(notif_a)
+        await db.flush()
+        notif_a_id = notif_a.id
+
+    run_a = await pg_client.post(
+        "/api/v1/matches/refresh",
+        headers={CSRF_HEADER_NAME: "GetSwydd"},
+    )
+    assert run_a.status_code == 202
+    run_a_id = run_a.json()["run_id"]
 
     # Sign up & switch session to User B
-    email_b = f"m9-b-{uuid4().hex[:6]}@gmail.com"
+    email_b = f"m9-idor-b-{uuid4().hex[:6]}@gmail.com"
     await _signup_user(pg_client, email=email_b)
 
+    # 1. Resumes IDOR
     for method, url in (
         ("GET", f"/api/v1/resumes/{resume_a_id}"),
+        ("POST", f"/api/v1/resumes/{resume_a_id}/activate"),
         ("DELETE", f"/api/v1/resumes/{resume_a_id}"),
     ):
         resp = await pg_client.request(method, url, headers={CSRF_HEADER_NAME: "GetSwydd"})
         assert resp.status_code == 404
 
+    # 2. Profile isolation
+    assert (await pg_client.get("/api/v1/profile")).status_code == 404
+    assert (await pg_client.get("/api/v1/profile/versions")).json() == []
+
+    # 3. Preferences isolation
+    pref_b = await pg_client.get("/api/v1/preferences")
+    assert pref_b.status_code == 200
+    assert "SecretRoleA" not in pref_b.json()["desired_roles"]
+
+    # 4. Match run & match feed isolation
+    assert (await pg_client.get(f"/api/v1/matches/refresh/{run_a_id}")).status_code == 404
+    assert (await pg_client.get("/api/v1/matches")).json()["items"] == []
+
+    # 5. Saved job & job detail status isolation
+    assert (await pg_client.get("/api/v1/jobs/saved")).json()["items"] == []
+    detail_b = await pg_client.get(f"/api/v1/jobs/{job.id}")
+    assert detail_b.status_code == 200
+    assert detail_b.json()["user_status"] == "new"
+    assert detail_b.json()["match"] is None
+
+    # 6. Notifications IDOR
+    assert (await pg_client.get("/api/v1/notifications")).json()["items"] == []
+    assert (
+        await pg_client.post(
+            f"/api/v1/notifications/{notif_a_id}/read",
+            headers={CSRF_HEADER_NAME: "GetSwydd"},
+        )
+    ).status_code == 404
+
+    # 7. Export isolation
     exp_b = await pg_client.get("/api/v1/me/export")
     assert exp_b.status_code == 200
     assert exp_b.json()["user"]["email"] == email_b
     assert exp_b.json()["resumes"] == []
+    assert exp_b.json()["matches"] == []
+    assert exp_b.json()["notifications"] == []
 
-    # Upload abuse: fake PDF magic bytes, disallowed .exe/.txt, fake DOCX zip bomb/corrupt
+
+async def test_upload_abuse_suite(pg_client: AsyncClient) -> None:
+    """Reject spoofed magic bytes, polyglot, traversal, zip-bomb DOCX, empty & oversized files."""
+    email = f"m9-up-{uuid4().hex[:6]}@gmail.com"
+    await _signup_user(pg_client, email=email)
+    pdf_bytes = build_single_column_pdf()
+
+    # 1. Path traversal filename sanitized cleanly on valid upload
+    trav = await pg_client.post(
+        "/api/v1/resumes",
+        files={"file": ("../../etc/passwd/../../hero.pdf", pdf_bytes, "application/pdf")},
+        headers={CSRF_HEADER_NAME: "GetSwydd"},
+    )
+    assert trav.status_code == 201
+    assert "/" not in trav.json()["original_filename"]
+    assert "\\" not in trav.json()["original_filename"]
+
+    # 2. Fake PDF magic bytes (PE/MZ executable header)
     fake_pdf = await pg_client.post(
         "/api/v1/resumes",
         files={"file": ("evil.pdf", b"MZ\x90\x00not-a-pdf", "application/pdf")},
@@ -286,6 +405,15 @@ async def test_cross_user_idor_matrix_and_upload_abuse(pg_client: AsyncClient) -
     )
     assert fake_pdf.status_code == 422
 
+    # 3. Polyglot HTML/JS disguised as PDF + mismatched image/png MIME
+    polyglot = await pg_client.post(
+        "/api/v1/resumes",
+        files={"file": ("poly.pdf", b"<html><script>alert(1)</script></html>", "image/png")},
+        headers={CSRF_HEADER_NAME: "GetSwydd"},
+    )
+    assert polyglot.status_code == 422
+
+    # 4. Disallowed extension (.sh)
     bad_ext = await pg_client.post(
         "/api/v1/resumes",
         files={"file": ("script.sh", b"#!/bin/sh\nrm -rf /", "text/plain")},
@@ -293,6 +421,7 @@ async def test_cross_user_idor_matrix_and_upload_abuse(pg_client: AsyncClient) -
     )
     assert bad_ext.status_code == 422
 
+    # 5. Corrupt ZIP disguised as .docx
     bad_docx = await pg_client.post(
         "/api/v1/resumes",
         files={
@@ -305,6 +434,42 @@ async def test_cross_user_idor_matrix_and_upload_abuse(pg_client: AsyncClient) -
         headers={CSRF_HEADER_NAME: "GetSwydd"},
     )
     assert bad_docx.status_code == 422
+
+    # 6. ZIP-bomb .docx (small compressed payload expanding >25 MB uncompressed limit)
+    bomb_buf = io.BytesIO()
+    with zipfile.ZipFile(bomb_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types></Types>")
+        zf.writestr("word/document.xml", "<w:document/>")
+        zf.writestr("word/padding.txt", "A" * (26 * 1024 * 1024))
+    zip_bomb = await pg_client.post(
+        "/api/v1/resumes",
+        files={
+            "file": (
+                "bomb.docx",
+                bomb_buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+        headers={CSRF_HEADER_NAME: "GetSwydd"},
+    )
+    assert zip_bomb.status_code == 422
+    assert zip_bomb.json()["error"]["code"] == "RESUME_CORRUPT"
+
+    # 7. Empty 0-byte upload
+    empty_up = await pg_client.post(
+        "/api/v1/resumes",
+        files={"file": ("empty.pdf", b"", "application/pdf")},
+        headers={CSRF_HEADER_NAME: "GetSwydd"},
+    )
+    assert empty_up.status_code == 422
+
+    # 8. Oversized upload exceeding max_upload_mb (5 MB) rejected with 413
+    oversized = await pg_client.post(
+        "/api/v1/resumes",
+        files={"file": ("huge.pdf", b"%PDF-1.4\n" + (b"X" * (6 * 1024 * 1024)), "application/pdf")},
+        headers={CSRF_HEADER_NAME: "GetSwydd"},
+    )
+    assert oversized.status_code == 413
 
 
 async def test_rfc8058_get_safe_and_post_unsubscribes(

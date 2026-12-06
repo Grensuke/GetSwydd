@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     # Data Retention
     unconfirmed_resume_retention_days: int = 30
     old_match_retention_days: int = 90
+    enable_daily_retention_cleanup: bool = False
 
     # LLM Providers (Groq primary, Gemini fallback & embeddings)
     groq_api_key: SecretStr = SecretStr("")
