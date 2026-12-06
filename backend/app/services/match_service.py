@@ -1,6 +1,7 @@
 """M7 matching orchestration, async refresh queue, rolling TPD guard, and startup recovery."""
 
 import asyncio
+from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -445,17 +446,6 @@ class MatchService:
                 ):
                     unavailable_reason = CAP_REACHED_REASON
 
-                router = self._router_override
-                if router is None and unavailable_reason is None and top_n > 0:
-                    primary, fallback = build_default_clients(self.settings)
-                    async with self.session_factory() as p_sess:
-                        router = LLMRouter(
-                            self.settings,
-                            primary=primary,
-                            fallback=fallback,
-                            profile_repo=ProfileRepository(p_sess),
-                        )
-
                 privacy_ctx = resolve_privacy_context(user_email=user.email, settings=self.settings)
 
                 write_records: list[MatchWriteRecord] = []
@@ -463,197 +453,215 @@ class MatchService:
                 llm_tokens_used = 0
                 budget_stop = unavailable_reason is not None
 
-                async with llm_run_scope(
-                    groq_limit=self.settings.groq_max_calls_per_run,
-                    gemini_limit=self.settings.gemini_max_calls_per_run,
-                ):
-                    for idx, (job, bd) in enumerate(scored):
-                        if (
-                            idx < top_n
-                            and not skip_llm
-                            and bd.candidate_score >= self.settings.match_min_tier1_candidate_score
-                        ):
-                            cache_key = build_rerank_cache_key(
-                                profile_id=profile.id,
-                                job_id=job.id,
-                                job_content_hash=job.content_hash,
-                                provider=effective_prov,
-                                model=effective_model,
-                            )
-                            cached = cached_map.get(cache_key)
-                            if cached is not None:
-                                w_sum = max(
-                                    1e-6,
-                                    self.settings.match_candidate_weight
-                                    + self.settings.match_llm_weight,
-                                )
-                                blended = round(
-                                    max(
-                                        0.0,
-                                        min(
-                                            100.0,
-                                            (
-                                                self.settings.match_candidate_weight
-                                                * bd.candidate_score
-                                                + self.settings.match_llm_weight
-                                                * float(cached.llm_fit_score or bd.candidate_score)
-                                            )
-                                            / w_sum,
-                                        ),
-                                    ),
-                                    2,
-                                )
-                                write_records.append(
-                                    MatchWriteRecord(
-                                        job_id=job.id,
-                                        skill_overlap_score=bd.skill_overlap_score,
-                                        semantic_score=bd.semantic_score,
-                                        candidate_score=bd.candidate_score,
-                                        llm_fit_score=cached.llm_fit_score,
-                                        final_score=blended,
-                                        llm_reranked=True,
-                                        llm_unavailable_reason=None,
-                                        matched_skills=list(cached.matched_skills),
-                                        missing_skills=list(cached.missing_skills),
-                                        reasons=list(cached.reasons),
-                                        red_flags=list(cached.red_flags),
-                                        priority=cached.priority,
-                                        rerank_cache_key=cached.rerank_cache_key,
-                                        rerank_provider=cached.rerank_provider,
-                                        rerank_model=cached.rerank_model,
-                                    )
-                                )
-                                reranked_count += 1
-                                continue
+                async with AsyncExitStack() as stack:
+                    router = self._router_override
+                    p_sess: AsyncSession | None = None
+                    if router is None and unavailable_reason is None and top_n > 0:
+                        primary, fallback = build_default_clients(self.settings)
+                        p_sess = await stack.enter_async_context(self.session_factory())
+                        router = LLMRouter(
+                            self.settings,
+                            primary=primary,
+                            fallback=fallback,
+                            profile_repo=ProfileRepository(p_sess),
+                        )
 
-                            raw_desc_slice = (job.description_text or "")[
-                                : self.settings.match_rerank_max_input_chars
-                            ]
-                            est_needed = (
-                                estimate_tokens(
-                                    raw_desc_slice,
-                                    chars_per_token=self.settings.llm_chars_per_token_estimate,
-                                )
-                                + self.settings.match_rerank_max_output_tokens
-                                + self.settings.match_rerank_max_reasoning_tokens
-                            )
+                    async with llm_run_scope(
+                        groq_limit=self.settings.groq_max_calls_per_run,
+                        gemini_limit=self.settings.gemini_max_calls_per_run,
+                    ):
+                        for idx, (job, bd) in enumerate(scored):
                             if (
-                                budget_stop
-                                or remaining_user_calls <= 0
-                                or (llm_tokens_used + est_needed) > remaining_user_tokens
-                                or (
-                                    effective_prov == "groq"
-                                    and (llm_tokens_used + est_needed) > groq_headroom
-                                    and not gemini_fallback_allowed
-                                )
+                                idx < top_n
+                                and not skip_llm
+                                and bd.candidate_score
+                                >= self.settings.match_min_tier1_candidate_score
                             ):
-                                if unavailable_reason is None:
-                                    unavailable_reason = CAP_REACHED_REASON
-                                fb = build_deterministic_tier2_outcome(
-                                    breakdown=bd,
-                                    unavailable_reason=unavailable_reason,
-                                )
-                                write_records.append(
-                                    MatchWriteRecord(
-                                        job_id=job.id,
-                                        skill_overlap_score=bd.skill_overlap_score,
-                                        semantic_score=bd.semantic_score,
-                                        candidate_score=bd.candidate_score,
-                                        llm_fit_score=None,
-                                        final_score=fb.final_score,
-                                        llm_reranked=False,
-                                        llm_unavailable_reason=fb.llm_unavailable_reason,
-                                        matched_skills=fb.matched_skills,
-                                        missing_skills=fb.missing_skills,
-                                        reasons=fb.reasons,
-                                        red_flags=fb.red_flags,
-                                        priority=fb.priority,
-                                        rerank_cache_key=None,
-                                        rerank_provider=None,
-                                        rerank_model=None,
-                                    )
-                                )
-                                continue
-
-                            assert router is not None
-                            try:
-                                out = await rerank_candidate_job(
+                                cache_key = build_rerank_cache_key(
                                     profile_id=profile.id,
-                                    profile_text=profile.profile_text,
-                                    profile_skills=profile_skill_names,
-                                    preference=pref,
-                                    graduation_year=graduation_year,
-                                    job=job,
-                                    breakdown=bd,
-                                    router=router,
-                                    privacy_ctx=privacy_ctx,
-                                    settings=self.settings,
-                                    today_ist=today_ist,
+                                    job_id=job.id,
+                                    job_content_hash=job.content_hash,
+                                    provider=effective_prov,
+                                    model=effective_model,
                                 )
-                                remaining_user_calls -= 1
-                                llm_tokens_used += out.tokens_used
-                                reranked_count += 1
-                                write_records.append(
-                                    MatchWriteRecord(
-                                        job_id=job.id,
-                                        skill_overlap_score=bd.skill_overlap_score,
-                                        semantic_score=bd.semantic_score,
-                                        candidate_score=bd.candidate_score,
-                                        llm_fit_score=out.llm_fit_score,
-                                        final_score=out.final_score,
-                                        llm_reranked=True,
-                                        llm_unavailable_reason=None,
-                                        matched_skills=out.matched_skills,
-                                        missing_skills=out.missing_skills,
-                                        reasons=out.reasons,
-                                        red_flags=out.red_flags,
-                                        priority=out.priority,
-                                        rerank_cache_key=out.cache_key,
-                                        rerank_provider=out.provider,
-                                        rerank_model=out.model,
+                                cached = cached_map.get(cache_key)
+                                if cached is not None:
+                                    w_sum = max(
+                                        1e-6,
+                                        self.settings.match_candidate_weight
+                                        + self.settings.match_llm_weight,
                                     )
-                                )
-                                continue
-                            except (LLMBudgetExceededError, LLMRateLimitError):
-                                budget_stop = True
-                                if unavailable_reason is None:
-                                    unavailable_reason = CAP_REACHED_REASON
-                            except LLMError:
-                                if unavailable_reason is None:
-                                    unavailable_reason = CAP_REACHED_REASON
+                                    blended = round(
+                                        max(
+                                            0.0,
+                                            min(
+                                                100.0,
+                                                (
+                                                    self.settings.match_candidate_weight
+                                                    * bd.candidate_score
+                                                    + self.settings.match_llm_weight
+                                                    * float(
+                                                        cached.llm_fit_score or bd.candidate_score
+                                                    )
+                                                )
+                                                / w_sum,
+                                            ),
+                                        ),
+                                        2,
+                                    )
+                                    write_records.append(
+                                        MatchWriteRecord(
+                                            job_id=job.id,
+                                            skill_overlap_score=bd.skill_overlap_score,
+                                            semantic_score=bd.semantic_score,
+                                            candidate_score=bd.candidate_score,
+                                            llm_fit_score=cached.llm_fit_score,
+                                            final_score=blended,
+                                            llm_reranked=True,
+                                            llm_unavailable_reason=None,
+                                            matched_skills=list(cached.matched_skills),
+                                            missing_skills=list(cached.missing_skills),
+                                            reasons=list(cached.reasons),
+                                            red_flags=list(cached.red_flags),
+                                            priority=cached.priority,
+                                            rerank_cache_key=cached.rerank_cache_key,
+                                            rerank_provider=cached.rerank_provider,
+                                            rerank_model=cached.rerank_model,
+                                        )
+                                    )
+                                    reranked_count += 1
+                                    continue
 
-                        fb = build_deterministic_tier2_outcome(
-                            breakdown=bd,
-                            unavailable_reason=(
-                                unavailable_reason
-                                if (
-                                    idx < top_n
-                                    and bd.candidate_score
-                                    >= self.settings.match_min_tier1_candidate_score
+                                raw_desc_slice = (job.description_text or "")[
+                                    : self.settings.match_rerank_max_input_chars
+                                ]
+                                est_needed = (
+                                    estimate_tokens(
+                                        raw_desc_slice,
+                                        chars_per_token=self.settings.llm_chars_per_token_estimate,
+                                    )
+                                    + self.settings.match_rerank_max_output_tokens
+                                    + self.settings.match_rerank_max_reasoning_tokens
                                 )
-                                else None
-                            ),
-                        )
-                        write_records.append(
-                            MatchWriteRecord(
-                                job_id=job.id,
-                                skill_overlap_score=bd.skill_overlap_score,
-                                semantic_score=bd.semantic_score,
-                                candidate_score=bd.candidate_score,
-                                llm_fit_score=None,
-                                final_score=fb.final_score,
-                                llm_reranked=False,
-                                llm_unavailable_reason=fb.llm_unavailable_reason,
-                                matched_skills=fb.matched_skills,
-                                missing_skills=fb.missing_skills,
-                                reasons=fb.reasons,
-                                red_flags=fb.red_flags,
-                                priority=fb.priority,
-                                rerank_cache_key=None,
-                                rerank_provider=None,
-                                rerank_model=None,
+                                if (
+                                    budget_stop
+                                    or remaining_user_calls <= 0
+                                    or (llm_tokens_used + est_needed) > remaining_user_tokens
+                                    or (
+                                        effective_prov == "groq"
+                                        and (llm_tokens_used + est_needed) > groq_headroom
+                                        and not gemini_fallback_allowed
+                                    )
+                                ):
+                                    if unavailable_reason is None:
+                                        unavailable_reason = CAP_REACHED_REASON
+                                    fb = build_deterministic_tier2_outcome(
+                                        breakdown=bd,
+                                        unavailable_reason=unavailable_reason,
+                                    )
+                                    write_records.append(
+                                        MatchWriteRecord(
+                                            job_id=job.id,
+                                            skill_overlap_score=bd.skill_overlap_score,
+                                            semantic_score=bd.semantic_score,
+                                            candidate_score=bd.candidate_score,
+                                            llm_fit_score=None,
+                                            final_score=fb.final_score,
+                                            llm_reranked=False,
+                                            llm_unavailable_reason=fb.llm_unavailable_reason,
+                                            matched_skills=fb.matched_skills,
+                                            missing_skills=fb.missing_skills,
+                                            reasons=fb.reasons,
+                                            red_flags=fb.red_flags,
+                                            priority=fb.priority,
+                                            rerank_cache_key=None,
+                                            rerank_provider=None,
+                                            rerank_model=None,
+                                        )
+                                    )
+                                    continue
+
+                                assert router is not None
+                                try:
+                                    out = await rerank_candidate_job(
+                                        profile_id=profile.id,
+                                        profile_text=profile.profile_text,
+                                        profile_skills=profile_skill_names,
+                                        preference=pref,
+                                        graduation_year=graduation_year,
+                                        job=job,
+                                        breakdown=bd,
+                                        router=router,
+                                        privacy_ctx=privacy_ctx,
+                                        settings=self.settings,
+                                        today_ist=today_ist,
+                                    )
+                                    remaining_user_calls -= 1
+                                    llm_tokens_used += out.tokens_used
+                                    reranked_count += 1
+                                    write_records.append(
+                                        MatchWriteRecord(
+                                            job_id=job.id,
+                                            skill_overlap_score=bd.skill_overlap_score,
+                                            semantic_score=bd.semantic_score,
+                                            candidate_score=bd.candidate_score,
+                                            llm_fit_score=out.llm_fit_score,
+                                            final_score=out.final_score,
+                                            llm_reranked=True,
+                                            llm_unavailable_reason=None,
+                                            matched_skills=out.matched_skills,
+                                            missing_skills=out.missing_skills,
+                                            reasons=out.reasons,
+                                            red_flags=out.red_flags,
+                                            priority=out.priority,
+                                            rerank_cache_key=out.cache_key,
+                                            rerank_provider=out.provider,
+                                            rerank_model=out.model,
+                                        )
+                                    )
+                                    continue
+                                except (LLMBudgetExceededError, LLMRateLimitError):
+                                    budget_stop = True
+                                    if unavailable_reason is None:
+                                        unavailable_reason = CAP_REACHED_REASON
+                                except LLMError:
+                                    if unavailable_reason is None:
+                                        unavailable_reason = CAP_REACHED_REASON
+
+                            fb = build_deterministic_tier2_outcome(
+                                breakdown=bd,
+                                unavailable_reason=(
+                                    unavailable_reason
+                                    if (
+                                        idx < top_n
+                                        and bd.candidate_score
+                                        >= self.settings.match_min_tier1_candidate_score
+                                    )
+                                    else None
+                                ),
                             )
-                        )
+                            write_records.append(
+                                MatchWriteRecord(
+                                    job_id=job.id,
+                                    skill_overlap_score=bd.skill_overlap_score,
+                                    semantic_score=bd.semantic_score,
+                                    candidate_score=bd.candidate_score,
+                                    llm_fit_score=None,
+                                    final_score=fb.final_score,
+                                    llm_reranked=False,
+                                    llm_unavailable_reason=fb.llm_unavailable_reason,
+                                    matched_skills=fb.matched_skills,
+                                    missing_skills=fb.missing_skills,
+                                    reasons=fb.reasons,
+                                    red_flags=fb.red_flags,
+                                    priority=fb.priority,
+                                    rerank_cache_key=None,
+                                    rerank_provider=None,
+                                    rerank_model=None,
+                                )
+                            )
+                    if p_sess is not None:
+                        await p_sess.commit()
 
                 async with self.session_factory() as db, db.begin():
                     repo = MatchRepository(db)

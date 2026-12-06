@@ -154,7 +154,7 @@ class Settings(BaseSettings):
     job_embed_text_max_chars: int = 2_500
     job_embed_rate_limit_wait_seconds: float = 180.0
     daily_run_cron: str = "0 6 * * *"
-    strong_match_threshold: int = 75
+    strong_match_threshold: int = 55
     match_rerank_top_n: int = 10
     match_skill_weight: float = 0.65
     match_semantic_weight: float = 0.35
@@ -180,6 +180,22 @@ class Settings(BaseSettings):
     match_rerank_timeout_seconds: float = 25.0
     match_rerank_rate_limit_wait_seconds: float = 90.0
     deadline_reminder_days: str = "3,1"
+
+    # Notifications & Worker Scheduler (M8)
+    notification_max_attempts: int = 3
+    notification_retry_base_seconds: int = 60
+    notification_dispatch_batch_size: int = 50
+    notification_max_strong_match_emails_per_day: int = 3
+    notification_max_strong_match_inapp_per_day: int = 10
+    notification_max_emails_per_day: int = 4
+    notification_post_verify_lookback_hours: int = 24
+    notification_digest_max_matches: int = 5
+    notification_digest_max_deadlines: int = 5
+    notification_enable_saved_nudge: bool = False
+    notification_saved_nudge_days: int = 7
+    scheduler_daily_misfire_grace_seconds: int = 3600
+    scheduler_hourly_misfire_grace_seconds: int = 300
+    pipeline_stale_running_minutes: int = 120
 
     # Frontend Internal
     next_public_app_url: str = "http://localhost:3000"

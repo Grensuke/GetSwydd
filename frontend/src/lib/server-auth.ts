@@ -4,6 +4,7 @@ import { cache } from "react";
 import type {
   MatchDetailPublic,
   MatchListResponse,
+  NotificationListResponse,
   PreferencesPublic,
   ProfileVersionItem,
   ProfileWorkspaceStatePublic,
@@ -282,5 +283,33 @@ export async function getServerJobDetail(jobId: string): Promise<{
     return { data: (await res.json()) as MatchDetailPublic, notFound: false, errorStatus: null };
   } catch {
     return { data: null, notFound: false, errorStatus: 503 };
+  }
+}
+
+export async function getServerNotifications(params?: {
+  limit?: number;
+  offset?: number;
+  unreadOnly?: boolean;
+}): Promise<{ data: NotificationListResponse | null; errorStatus: number | null }> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return { data: null, errorStatus: 401 };
+  }
+  const qs = new URLSearchParams();
+  if (params?.limit !== undefined) qs.set("limit", String(params.limit));
+  if (params?.offset !== undefined) qs.set("offset", String(params.offset));
+  if (params?.unreadOnly) qs.set("unread_only", "true");
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  try {
+    const res = await fetch(`${BACKEND_INTERNAL_URL}/api/v1/notifications${suffix}`, {
+      headers: { Cookie: cookieHeader },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { data: null, errorStatus: res.status };
+    }
+    return { data: (await res.json()) as NotificationListResponse, errorStatus: null };
+  } catch {
+    return { data: null, errorStatus: 503 };
   }
 }

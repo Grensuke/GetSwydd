@@ -43,4 +43,4 @@ seed:
 	@echo "Demo seed command added in M5/M7"
 
 run-daily:
-	@echo "Daily pipeline CLI added in M8"
+	cd backend && uv run python -m app.cli run-daily

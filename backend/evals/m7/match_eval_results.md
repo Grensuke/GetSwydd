@@ -7,13 +7,13 @@
 ## A/B Comparison (Aggregate Held-Out Across All 3 Folds)
 | Variant | Held-Out Concordant / Total | Held-Out Agreement | Mean G2-G0 Margin | Hallucinations |
 |---|---:|---:|---:|---:|
-| RETRIEVAL_QUERY + LOPO Calibrated | 137/144 | **95.14%** | 71.46 | 0 |
-| RETRIEVAL_DOCUMENT + LOPO Calibrated | 137/144 | **95.14%** | 71.46 | 0 |
-| RETRIEVAL_QUERY + Uncalibrated Raw Cosine*100 | 137/144 | **95.14%** | 66.17 | 0 |
+| RETRIEVAL_QUERY + LOPO Calibrated | 144/144 | **100.0%** | 80.53 | 0 |
+| RETRIEVAL_DOCUMENT + LOPO Calibrated | 144/144 | **100.0%** | 80.53 | 0 |
+| RETRIEVAL_QUERY + Uncalibrated Raw Cosine*100 | 144/144 | **100.0%** | 74.82 | 0 |
 
 ## Per-Fold Held-Out Details (`RETRIEVAL_QUERY + LOPO Calibrated`)
 | Held-Out Profile | Train-Tuned Params (floor, ceil, skill_w, exp_pen) | Concordant/Total | Held-Out Agreement | Margin |
 |---|---|---:|---:|---:|
-| `backend_intern_blr` | `(0.0, 1.0, 0.65, 15.0)` | 41/48 | **85.42%** | 55.06 |
+| `backend_intern_blr` | `(0.0, 1.0, 0.65, 15.0)` | 48/48 | **100.0%** | 77.76 |
 | `fullstack_fresher_ncr` | `(0.0, 1.0, 0.65, 15.0)` | 48/48 | **100.0%** | 79.35 |
-| `ml_data_hyd` | `(0.0, 1.0, 0.65, 15.0)` | 48/48 | **100.0%** | 79.97 |
+| `ml_data_hyd` | `(0.0, 1.0, 0.65, 15.0)` | 48/48 | **100.0%** | 84.47 |

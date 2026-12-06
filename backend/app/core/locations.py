@@ -342,22 +342,24 @@ def parse_job_location(
     indian_city: str | None = None
     fallback_city: str | None = None
     country: str | None = None
-    has_india_marker = False
+    has_india_from_hint = False
+    has_india_from_text = False
     has_apac_marker = False
-    has_non_india_marker = False
+    has_non_india_country = False
+    has_non_india_region = False
 
     hint_clean = (country_hint or "").strip()
     if hint_clean:
         hint_upper = hint_clean.upper()
         if hint_upper == "IN" or hint_clean.lower() == "india":
             country = "India"
-            has_india_marker = True
+            has_india_from_hint = True
         elif hint_clean.lower() in _COUNTRY_ALIASES:
             country = _COUNTRY_ALIASES[hint_clean.lower()]
-            has_non_india_marker = country != "India"
+            has_non_india_country = country != "India"
         elif len(hint_clean) == 2 and hint_clean.isalpha():
             country = hint_upper
-            has_non_india_marker = hint_upper != "IN"
+            has_non_india_country = hint_upper != "IN"
 
     for token in tokens:
         lower = token.lower()
@@ -383,12 +385,14 @@ def parse_job_location(
             continue
 
         if lower in _NON_INDIA_REGION_MARKERS:
-            has_non_india_marker = True
+            has_non_india_region = True
             continue
 
-        if lower == "india" or (token == "IN" and (len(tokens) == 1 or has_india_marker)):
+        if lower == "india" or (
+            token == "IN" and (len(tokens) == 1 or has_india_from_hint or has_india_from_text)
+        ):
             country = "India"
-            has_india_marker = True
+            has_india_from_text = True
             continue
 
         resolved_india = _resolve_indian_city_token(token)
@@ -396,44 +400,51 @@ def parse_job_location(
             if indian_city is None:
                 indian_city = resolved_india
             country = "India"
-            has_india_marker = True
+            has_india_from_text = True
             continue
 
         if lower in INDIAN_STATES_AND_UTS:
             country = "India"
-            has_india_marker = True
+            has_india_from_text = True
             continue
 
         if lower in _COUNTRY_ALIASES:
             mapped_country = _COUNTRY_ALIASES[lower]
-            if country is None:
-                country = mapped_country
             if mapped_country == "India":
-                has_india_marker = True
+                has_india_from_text = True
+                country = "India"
             else:
-                has_non_india_marker = True
+                has_non_india_country = True
+                if not has_india_from_text and (country is None or has_india_from_hint):
+                    country = mapped_country
             continue
 
-        if token in _US_STATE_CODES and not has_india_marker:
+        if token in _US_STATE_CODES and not has_india_from_text:
             # Handle ambiguous 'IN' (Indiana US) only when paired with a city, never alone
-            if country is None and not (token == "IN" and len(tokens) == 1):
+            if (country is None or has_india_from_hint) and not (
+                token == "IN" and len(tokens) == 1
+            ):
                 country = "United States"
-            has_non_india_marker = True
+            has_non_india_country = True
             continue
 
         if fallback_city is None and len(token) >= 2:
             fallback_city = token[:120]
 
     city = indian_city if indian_city is not None else fallback_city
-    if has_india_marker:
+    if has_india_from_text:
         country = "India"
-
-    india_eligible = has_india_marker or (
-        is_remote and has_apac_marker and not has_non_india_marker
-    )
-    # Also allow "Remote (EMEA / APAC)" where APAC is listed alongside other regions
-    if is_remote and has_apac_marker:
         india_eligible = True
+    elif has_non_india_country:
+        # Specific foreign country (even paired with APAC, e.g. "Remote, Japan, APAC") is ineligible
+        india_eligible = False
+    elif is_remote and has_apac_marker:
+        # Pure region-wide APAC remote (e.g. "Remote - APAC" or "Remote (EMEA / APAC)") qualifies
+        india_eligible = True
+    elif has_non_india_region:
+        india_eligible = False
+    else:
+        india_eligible = has_india_from_hint
 
     return ParsedJobLocation(
         city=city,

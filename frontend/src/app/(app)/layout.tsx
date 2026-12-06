@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { SessionUnavailable } from "@/components/session-unavailable";
-import { getServerSession } from "@/lib/server-auth";
+import { getServerNotifications, getServerSession } from "@/lib/server-auth";
 
 export default async function AppGroupLayout({ children }: { children: ReactNode }) {
   const { user, needsRefresh, temporaryError } = await getServerSession();
@@ -19,5 +19,12 @@ export default async function AppGroupLayout({ children }: { children: ReactNode
     redirect("/login");
   }
 
-  return <AppShell initialUser={user}>{children}</AppShell>;
+  const notifState = await getServerNotifications({ limit: 1 });
+  const initialUnreadCount = notifState.data?.unread_count ?? 0;
+
+  return (
+    <AppShell initialUser={user} initialUnreadCount={initialUnreadCount}>
+      {children}
+    </AppShell>
+  );
 }

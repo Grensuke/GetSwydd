@@ -272,3 +272,16 @@ Total organization-wide ceiling on Groq free plan: **200,000 TPD** (`8,000 TPM` 
     - `GROQ_RPM_LIMIT=1000` (from `30`), `GROQ_TPM_LIMIT=250000` (from `8000`), `GROQ_TPD_LIMIT=10000000` (or Developer account ceiling)
     - `JOB_ENRICH_MAX_JOBS_PER_RUN=250`, `JOB_ENRICH_MAX_LLM_TOKENS_PER_RUN=500000`, `JOB_ENRICH_CONCURRENCY=4`
     - `MATCH_RERANK_TOP_N=20`–`30`, raising M7 daily LLM capacity far beyond the free-tier ~7–8 users/day ceiling.
+
+---
+
+## 9. M8 Scheduler & Async Email Transport Verification (`2026-12-06`)
+
+- **APScheduler (`apscheduler>=3.11,<4.0`, verified `3.11.3` on PyPI `2026-12-06`):**
+  - Docs / Changelog (`apscheduler.readthedocs.io/en/3.x/` & PyPI `3.11.3`, released 2026-06-28): `3.11.x` supports stdlib `zoneinfo.ZoneInfo` natively (`ZoneInfo("Asia/Kolkata")`, deprecating `pytz`) and fixes DST `CronTrigger` infinite-loop/folded-time edge cases in `3.11.1`–`3.11.3`. `4.0` remains alpha (`4.0.0a6`).
+  - Verified runtime API:
+    - `AsyncIOScheduler(timezone=ZoneInfo(settings.default_timezone), job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": ...})`
+    - `CronTrigger.from_crontab(settings.daily_run_cron, timezone=tz)` and `CronTrigger(minute=0, timezone=tz)`
+    - Requires running inside `asyncio.run(run_worker(), loop_factory=selector_loop_factory)` on Windows (`ADR-017` / `ADR-025`) so async `psycopg` connections run cleanly without `ProactorEventLoop` errors.
+- **Email Transport (`aiosmtplib==5.1.3` + Docker Mailpit):**
+  - Already installed and verified in M1 (`docs/decisions.md` `ADR-013`). Supports multipart plaintext + `html` alternative (`email.message.EmailMessage`), custom `List-Unsubscribe` headers, and explicit async `timeout=10.0`. Mailpit runs on `localhost:1025` (SMTP) and `http://127.0.0.1:8025/api/v1/messages` (local inspection API).

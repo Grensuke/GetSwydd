@@ -2,6 +2,7 @@
 
 from app.db.models.job import Job, JobSource, PipelineRun
 from app.db.models.match import Match, MatchRun, UserJobStatus
+from app.db.models.notification import Notification
 from app.db.models.preference import Preference
 from app.db.models.profile import (
     LLMBudgetReservation,
@@ -24,6 +25,7 @@ __all__ = [
     "LLMDailyBudget",
     "Match",
     "MatchRun",
+    "Notification",
     "PipelineRun",
     "Preference",
     "Profile",

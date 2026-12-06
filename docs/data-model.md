@@ -324,3 +324,33 @@
 - `created_at` / `updated_at` `TIMESTAMPTZ`
 - Primary Key: `(user_id, job_id)`
 - Index: `ix_user_job_status_user_state_updated (user_id, status, updated_at)`
+
+---
+
+## Milestone M8 Notifications & Baseline Schema (`0012_m8_notifications_table`)
+
+### `users` *(column extension in `0012`)*
+- `notification_baseline_at` `TIMESTAMPTZ NULL` *(set on a user's first notification evaluation run to suppress historical pre-M8 match email floods; matches created `<= notification_baseline_at` do not emit `new_strong_match` alerts)*
+
+### `notifications` (`0012_m8_notifications_table`)
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `user_id` `UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`
+- `job_id` `UUID NULL REFERENCES jobs(id) ON DELETE SET NULL` *(nullable for `daily_digest`, preserved across `purge-source` cleanup per `ADR-029`)*
+- `kind` `VARCHAR(32) NOT NULL CHECK (kind IN ('new_strong_match', 'deadline_reminder', 'daily_digest', 'saved_nudge'))`
+- `channel` `VARCHAR(16) NOT NULL CHECK (channel IN ('inapp', 'email'))`
+- `dedupe_key` `VARCHAR(255) NOT NULL`
+- `payload_json` `JSONB NOT NULL DEFAULT '{}'::jsonb` *(escaped non-PII summary fields: title, company, opportunity_type, location/remote, final_score, priority, matched_skills, concise reasons, verified deadline date, safe `apply_url`, or bounded digest items)*
+- `status` `VARCHAR(16) NOT NULL CHECK (status IN ('pending', 'sent', 'failed', 'skipped'))`
+- `attempts` `INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0)`
+- `scheduled_for` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- `next_retry_at` `TIMESTAMPTZ NULL`
+- `sent_at` `TIMESTAMPTZ NULL`
+- `error` `TEXT NULL` *(credential-redacted error type/message; zero PII)*
+- `read_at` `TIMESTAMPTZ NULL`
+- `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- `updated_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- Constraints & Indexes:
+  - `uq_notifications_dedupe_key` `UNIQUE (dedupe_key)`
+  - `ix_notifications_user_inapp` on `(user_id, channel, created_at DESC)`
+  - `ix_notifications_user_unread` partial index on `(user_id, read_at) WHERE channel = 'inapp' AND status = 'sent'`
+  - `ix_notifications_pending_due` partial index on `(status, scheduled_for, next_retry_at) WHERE status = 'pending'`
