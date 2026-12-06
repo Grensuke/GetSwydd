@@ -1,21 +1,33 @@
 """Operator CLI for GetSwydd pipelines and diagnostics."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import typer
 import uvicorn
-from sqlalchemy import text
+from sqlalchemy import delete, func, select, text
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
 from app.core.loop import selector_loop_factory
+from app.db.models.job import Job
+from app.db.models.notification import Notification
+from app.db.models.user import User
 from app.db.repositories.match_repo import MatchRepository
 from app.db.session import get_engine, get_session_factory
 from app.jobs.url_verifier import verify_active_apply_urls
+from app.notifications.channels.email import EmailChannel
+from app.notifications.dispatcher import NotificationDispatcher
+from app.notifications.rules import run_notification_rules
 from app.resume.taxonomy_seed import seed_taxonomy
+from app.scheduler.pipeline import (
+    DailyPipelineRunner,
+    build_operator_report,
+    parse_report_window,
+)
 from app.services.job_enrichment_service import JobEnrichmentService
 from app.services.job_ingestion_service import JobIngestionService
 from app.services.match_service import MatchService
@@ -429,6 +441,501 @@ def match_cmd(
                     f"match user={uid} status={res.status} passed={res.passed_filter} "
                     f"isolated={res.unembedded_isolated_count} reranked={res.reranked_count} "
                     f"tokens={res.llm_tokens_used} unavailable={res.llm_unavailable_reason}"
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
+@cli.command("notify")
+def notify_cmd(
+    user_id: Annotated[
+        UUID | None, typer.Option(help="Evaluate/dispatch notifications for one user UUID")
+    ] = None,
+    dispatch_only: Annotated[
+        bool, typer.Option("--dispatch-only", help="Skip rules evaluation and dispatch pending")
+    ] = False,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Preview notifications without DB/SMTP writes")
+    ] = False,
+    preview: Annotated[
+        bool,
+        typer.Option(
+            "--preview",
+            help="Send sample emails for all 3 notification kinds to Mailpit (no DB writes)",
+        ),
+    ] = False,
+    preview_to: Annotated[
+        str, typer.Option(help="Synthetic recipient address for --preview emails")
+    ] = "preview@getswydd.local",
+) -> None:
+    """Evaluate M8 notification rules and dispatch due in-app and email notifications."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+
+    async def _send_preview_emails() -> None:
+        now_utc = datetime.now(UTC)
+        sample_user = User(
+            id=uuid4(),
+            email=preview_to,
+            password_hash="preview",
+            full_name="Aarav Student",
+            timezone=settings.default_timezone,
+            email_verified=True,
+            consent_version="preview",
+            consent_at=now_utc,
+            is_active=True,
+        )
+        samples = [
+            Notification(
+                id=uuid4(),
+                user_id=sample_user.id,
+                job_id=uuid4(),
+                kind="new_strong_match",
+                channel="email",
+                dedupe_key=f"preview-strong-{uuid4()}",
+                payload_json={
+                    "title": "Software Engineer Intern (Backend)",
+                    "company": "Razorpay",
+                    "location": "Bengaluru",
+                    "is_remote": False,
+                    "final_score": 65.4,
+                    "priority": "good_fit",
+                    "reasons": [
+                        "Matches your Python, FastAPI, and PostgreSQL experience.",
+                        "Secondary fit: Bengaluru matches your preferred locations.",
+                    ],
+                    "apply_url": "https://razorpay.com/jobs/example",
+                },
+                status="pending",
+            ),
+            Notification(
+                id=uuid4(),
+                user_id=sample_user.id,
+                job_id=uuid4(),
+                kind="deadline_reminder",
+                channel="email",
+                dedupe_key=f"preview-dl-{uuid4()}",
+                payload_json={
+                    "title": "SDE Intern - Summer 2027",
+                    "company": "Atlassian",
+                    "location": "Bengaluru",
+                    "is_remote": True,
+                    "deadline": (now_utc + timedelta(days=3)).date().isoformat(),
+                    "days_left": 3,
+                    "apply_url": "https://www.atlassian.com/company/careers/example",
+                },
+                status="pending",
+            ),
+            Notification(
+                id=uuid4(),
+                user_id=sample_user.id,
+                job_id=None,
+                kind="daily_digest",
+                channel="email",
+                dedupe_key=f"preview-digest-{uuid4()}",
+                payload_json={
+                    "digest_date": now_utc.date().isoformat(),
+                    "new_matches_count": 2,
+                    "upcoming_deadlines_count": 1,
+                    "matches": [
+                        {
+                            "job_id": str(uuid4()),
+                            "title": "Full Stack Developer Intern",
+                            "company": "Zerodha",
+                            "final_score": 63.0,
+                        },
+                        {
+                            "job_id": str(uuid4()),
+                            "title": "Platform Engineering Intern",
+                            "company": "Groww",
+                            "final_score": 60.5,
+                        },
+                    ],
+                    "deadlines": [
+                        {
+                            "job_id": str(uuid4()),
+                            "title": "Cloud Engineering Trainee",
+                            "company": "BrowserStack",
+                            "deadline": (now_utc + timedelta(days=1)).date().isoformat(),
+                            "days_left": 1,
+                        }
+                    ],
+                },
+                status="pending",
+            ),
+        ]
+        email_channel = EmailChannel(settings)
+        for sample in samples:
+            res = await email_channel.send(sample, sample_user)
+            typer.echo(f"preview kind={sample.kind} status={res.status} err={res.error}")
+        typer.echo("Open Mailpit UI at http://localhost:8025 to inspect the 3 rendered emails.")
+
+    async def _run() -> None:
+        if preview:
+            await _send_preview_emails()
+            return
+        engine = get_engine()
+        factory = get_session_factory()
+        try:
+            if not dispatch_only:
+                rules_res = await run_notification_rules(
+                    factory,
+                    settings=settings,
+                    user_id=user_id,
+                    dry_run=dry_run,
+                )
+                typer.echo(
+                    f"notify-rules dry_run={dry_run} users={rules_res.users_evaluated} "
+                    f"baselines={rules_res.baselines_initialized} queued={rules_res.queued_total} "
+                    f"unverified={rules_res.skipped_unverified_users} "
+                    f"capped={rules_res.capped_strong_match_emails} "
+                    f"breakdown={rules_res.queued_by_kind_channel}"
+                )
+            dispatch_res = await NotificationDispatcher(
+                session_factory=factory, settings=settings
+            ).dispatch_due(user_id=user_id, dry_run=dry_run)
+            typer.echo(
+                f"notify-dispatch dry_run={dry_run} claimed={dispatch_res.claimed} "
+                f"sent={dispatch_res.sent} retried={dispatch_res.retried} "
+                f"failed={dispatch_res.failed} skipped={dispatch_res.skipped} "
+                f"channels={dispatch_res.sent_by_channel}"
+            )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
+@cli.command("run-daily")
+def run_daily_cmd(
+    skip_ingest: Annotated[
+        bool, typer.Option("--skip-ingest", help="Skip ingestion stage")
+    ] = False,
+    skip_enrich: Annotated[
+        bool, typer.Option("--skip-enrich", help="Skip enrichment/embedding stage")
+    ] = False,
+    skip_match: Annotated[bool, typer.Option("--skip-match", help="Skip matching stage")] = False,
+    skip_notify: Annotated[
+        bool, typer.Option("--skip-notify", help="Skip rules and dispatch stages")
+    ] = False,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Run non-destructively without DB/SMTP mutations")
+    ] = False,
+) -> None:
+    """Run the full daily pipeline (ingest -> enrich -> match -> notify -> dispatch)."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+
+    async def _run() -> None:
+        engine = get_engine()
+        factory = get_session_factory()
+        runner = DailyPipelineRunner(engine=engine, session_factory=factory, settings=settings)
+        try:
+            summary = await runner.run_daily(
+                skip_ingest=skip_ingest,
+                skip_enrich=skip_enrich,
+                skip_match=skip_match,
+                skip_notify=skip_notify,
+                dry_run=dry_run,
+            )
+        finally:
+            await engine.dispose()
+        typer.echo(
+            f"run-daily status={summary.status} dry_run={summary.dry_run} "
+            f"lock={summary.lock_acquired} ingest={summary.ingest_status} "
+            f"enrich={summary.enrich_status} matched_users={summary.match_users_total} "
+            f"notify_queued={summary.notify_queued} sent={summary.dispatch_sent} "
+            f"failed={summary.dispatch_failed} errors={len(summary.errors)}"
+        )
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
+@cli.command("report")
+def report_cmd(
+    last: Annotated[str, typer.Option(help="Lookback window e.g. 7d, 24h")] = "7d",
+) -> None:
+    """Print non-PII pipeline, source, LLM, and notification metrics for the recent window."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    try:
+        window = parse_report_window(last)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+    async def _run() -> None:
+        engine = get_engine()
+        factory = get_session_factory()
+        try:
+            report = await build_operator_report(factory, window=window)
+        finally:
+            await engine.dispose()
+
+        typer.echo(f"=== GetSwydd Operator Report (last {report.window_label}) ===")
+        typer.echo("Pipeline runs:")
+        if not report.pipeline_runs:
+            typer.echo("  (none)")
+        for kind, status, count in report.pipeline_runs:
+            typer.echo(f"  - {kind} [{status}]: {count}")
+
+        typer.echo("Enabled sources with errors:")
+        if not report.source_errors:
+            typer.echo("  (none)")
+        for name, err in report.source_errors:
+            typer.echo(f"  - {name}: {err[:120]}")
+
+        typer.echo("LLM calls:")
+        if not report.llm_calls:
+            typer.echo("  (none)")
+        for purpose, provider, calls, inp, out, cost in report.llm_calls:
+            typer.echo(f"  - {purpose} ({provider}): calls={calls} in={inp} out={out} cost=${cost}")
+
+        typer.echo("Notifications:")
+        if not report.notifications:
+            typer.echo("  (none)")
+        for kind, channel, status, count in report.notifications:
+            typer.echo(f"  - {kind} [{channel}/{status}]: {count}")
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
+@cli.command("seed-dev-notifications")
+def seed_dev_notifications_cmd(
+    email: Annotated[str, typer.Option(help="Verified/dev user email to populate inbox for")],
+    clear: Annotated[
+        bool, typer.Option("--clear", help="Remove previously seeded dev-seed notifications only")
+    ] = False,
+) -> None:
+    """Insert or clear labeled sample in-app notifications for local UI testing (non-prod only)."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    if settings.app_env == "production":
+        typer.echo("Refused: seed-dev-notifications cannot run in production.", err=True)
+        raise typer.Exit(code=1)
+
+    async def _run() -> None:
+        engine = get_engine()
+        factory = get_session_factory()
+        try:
+            async with factory() as db, db.begin():
+                user = (
+                    await db.execute(
+                        select(User).where(func.lower(User.email) == email.strip().lower())
+                    )
+                ).scalar_one_or_none()
+                if user is None:
+                    typer.echo("User not found.", err=True)
+                    raise typer.Exit(code=1)
+
+                deleted_res = await db.execute(
+                    delete(Notification)
+                    .where(
+                        Notification.user_id == user.id,
+                        Notification.dedupe_key.like("dev-seed:%"),
+                    )
+                    .returning(Notification.id)
+                )
+                cleared_count = len(deleted_res.all())
+                if clear:
+                    typer.echo(f"seed-dev-notifications cleared={cleared_count} user_id={user.id}")
+                    return
+
+                active_jobs = list(
+                    (await db.execute(select(Job).where(Job.is_active.is_(True)).limit(4)))
+                    .scalars()
+                    .all()
+                )
+                now = datetime.now(UTC)
+
+                def _job_id(idx: int) -> UUID | None:
+                    return active_jobs[idx].id if idx < len(active_jobs) else None
+
+                def _job_title(idx: int, fallback: str) -> str:
+                    return active_jobs[idx].title if idx < len(active_jobs) else fallback
+
+                def _job_company(idx: int, fallback: str) -> str:
+                    return active_jobs[idx].company if idx < len(active_jobs) else fallback
+
+                def _job_url(idx: int, fallback: str) -> str:
+                    return active_jobs[idx].apply_url if idx < len(active_jobs) else fallback
+
+                samples = [
+                    Notification(
+                        user_id=user.id,
+                        job_id=_job_id(0),
+                        kind="new_strong_match",
+                        channel="inapp",
+                        dedupe_key=f"dev-seed:{user.id}:strong-1",
+                        payload_json={
+                            "is_dev_seed": True,
+                            "job_id": str(_job_id(0)) if _job_id(0) else None,
+                            "title": _job_title(0, "Software Engineer Intern (Backend)"),
+                            "company": _job_company(0, "Razorpay"),
+                            "location": "Bengaluru",
+                            "is_remote": False,
+                            "final_score": 66.2,
+                            "priority": "good_fit",
+                            "reasons": [
+                                "Matches your Python, FastAPI, and PostgreSQL skill evidence.",
+                                "Secondary fit: Bengaluru aligns with your preferred cities.",
+                            ],
+                            "apply_url": _job_url(0, "https://razorpay.com/jobs/example"),
+                        },
+                        status="sent",
+                        scheduled_for=now - timedelta(minutes=25),
+                        sent_at=now - timedelta(minutes=25),
+                        read_at=None,
+                        created_at=now - timedelta(minutes=25),
+                    ),
+                    Notification(
+                        user_id=user.id,
+                        job_id=_job_id(1),
+                        kind="deadline_reminder",
+                        channel="inapp",
+                        dedupe_key=f"dev-seed:{user.id}:deadline-t3",
+                        payload_json={
+                            "is_dev_seed": True,
+                            "job_id": str(_job_id(1)) if _job_id(1) else None,
+                            "title": _job_title(1, "SDE Intern — Cloud Platform"),
+                            "company": _job_company(1, "Atlassian"),
+                            "location": "Bengaluru",
+                            "is_remote": True,
+                            "deadline": (now + timedelta(days=3)).date().isoformat(),
+                            "days_left": 3,
+                            "apply_url": _job_url(
+                                1, "https://www.atlassian.com/company/careers/example"
+                            ),
+                        },
+                        status="sent",
+                        scheduled_for=now - timedelta(hours=2),
+                        sent_at=now - timedelta(hours=2),
+                        read_at=None,
+                        created_at=now - timedelta(hours=2),
+                    ),
+                    Notification(
+                        user_id=user.id,
+                        job_id=_job_id(2),
+                        kind="new_strong_match",
+                        channel="inapp",
+                        dedupe_key=f"dev-seed:{user.id}:strong-2",
+                        payload_json={
+                            "is_dev_seed": True,
+                            "job_id": str(_job_id(2)) if _job_id(2) else None,
+                            "title": _job_title(2, "Full Stack Developer Intern"),
+                            "company": _job_company(2, "Zerodha"),
+                            "location": "Bengaluru",
+                            "is_remote": False,
+                            "final_score": 63.4,
+                            "priority": "good_fit",
+                            "reasons": [
+                                "Strong TypeScript, React, and REST API overlap.",
+                            ],
+                            "apply_url": _job_url(2, "https://zerodha.com/careers/example"),
+                        },
+                        status="sent",
+                        scheduled_for=now - timedelta(hours=4),
+                        sent_at=now - timedelta(hours=4),
+                        read_at=None,
+                        created_at=now - timedelta(hours=4),
+                    ),
+                    Notification(
+                        user_id=user.id,
+                        job_id=None,
+                        kind="daily_digest",
+                        channel="inapp",
+                        dedupe_key=f"dev-seed:{user.id}:digest-today",
+                        payload_json={
+                            "is_dev_seed": True,
+                            "digest_date": now.date().isoformat(),
+                            "new_matches_count": 2,
+                            "upcoming_deadlines_count": 1,
+                            "matches": [
+                                {
+                                    "job_id": str(_job_id(0)) if _job_id(0) else None,
+                                    "title": _job_title(0, "Backend Engineer Intern"),
+                                    "company": _job_company(0, "Razorpay"),
+                                    "final_score": 66.2,
+                                },
+                                {
+                                    "job_id": str(_job_id(3)) if _job_id(3) else None,
+                                    "title": _job_title(3, "Platform Engineering Intern"),
+                                    "company": _job_company(3, "Groww"),
+                                    "final_score": 61.0,
+                                },
+                            ],
+                            "deadlines": [
+                                {
+                                    "job_id": str(_job_id(1)) if _job_id(1) else None,
+                                    "title": _job_title(1, "SDE Intern — Cloud Platform"),
+                                    "company": _job_company(1, "Atlassian"),
+                                    "deadline": (now + timedelta(days=3)).date().isoformat(),
+                                    "days_left": 3,
+                                }
+                            ],
+                        },
+                        status="sent",
+                        scheduled_for=now - timedelta(hours=6),
+                        sent_at=now - timedelta(hours=6),
+                        read_at=now - timedelta(hours=3),
+                        created_at=now - timedelta(hours=6),
+                    ),
+                    Notification(
+                        user_id=user.id,
+                        job_id=_job_id(3),
+                        kind="deadline_reminder",
+                        channel="inapp",
+                        dedupe_key=f"dev-seed:{user.id}:deadline-t1",
+                        payload_json={
+                            "is_dev_seed": True,
+                            "job_id": str(_job_id(3)) if _job_id(3) else None,
+                            "title": _job_title(3, "Graduate Engineer Trainee — Platform"),
+                            "company": _job_company(3, "BrowserStack"),
+                            "location": "Mumbai",
+                            "is_remote": True,
+                            "deadline": (now + timedelta(days=1)).date().isoformat(),
+                            "days_left": 1,
+                            "apply_url": _job_url(3, "https://www.browserstack.com/careers"),
+                        },
+                        status="sent",
+                        scheduled_for=now - timedelta(days=1, hours=1),
+                        sent_at=now - timedelta(days=1, hours=1),
+                        read_at=now - timedelta(hours=20),
+                        created_at=now - timedelta(days=1, hours=1),
+                    ),
+                    Notification(
+                        user_id=user.id,
+                        job_id=None,
+                        kind="daily_digest",
+                        channel="inapp",
+                        dedupe_key=f"dev-seed:{user.id}:digest-yesterday",
+                        payload_json={
+                            "is_dev_seed": True,
+                            "digest_date": (now - timedelta(days=1)).date().isoformat(),
+                            "new_matches_count": 1,
+                            "upcoming_deadlines_count": 0,
+                            "matches": [
+                                {
+                                    "job_id": str(_job_id(2)) if _job_id(2) else None,
+                                    "title": _job_title(2, "Full Stack Developer Intern"),
+                                    "company": _job_company(2, "Zerodha"),
+                                    "final_score": 63.4,
+                                }
+                            ],
+                            "deadlines": [],
+                        },
+                        status="sent",
+                        scheduled_for=now - timedelta(days=1, hours=4),
+                        sent_at=now - timedelta(days=1, hours=4),
+                        read_at=now - timedelta(days=1, hours=2),
+                        created_at=now - timedelta(days=1, hours=4),
+                    ),
+                ]
+                db.add_all(samples)
+                typer.echo(
+                    f"seed-dev-notifications cleared={cleared_count} seeded={len(samples)} "
+                    f"user_id={user.id} (unread=3, read=3)"
                 )
         finally:
             await engine.dispose()

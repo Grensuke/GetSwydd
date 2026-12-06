@@ -132,6 +132,46 @@ class EmailService:
             html_body=html_body,
         )
 
+    async def send_notification_email(
+        self,
+        *,
+        user_id: UUID,
+        notification_id: UUID,
+        kind: str,
+        to_email: str,
+        subject: str,
+        text_body: str,
+        html_body: str,
+        settings_url: str,
+    ) -> None:
+        """Send a notification email and raise on SMTP error so dispatcher can retry."""
+        msg = EmailMessage()
+        msg["From"] = self.settings.email_from
+        msg["To"] = to_email
+        msg["Subject"] = subject
+        msg["List-Unsubscribe"] = f"<{settings_url}>"
+        msg.set_content(text_body)
+        msg.add_alternative(html_body, subtype="html")
+
+        await aiosmtplib.send(
+            msg,
+            hostname=self.settings.smtp_host,
+            port=self.settings.smtp_port,
+            username=self.settings.smtp_user or None,
+            password=self.settings.smtp_password.get_secret_value() or None,
+            timeout=10.0,
+        )
+        logger.info(
+            "Notification email sent",
+            extra={
+                "extra_fields": {
+                    "user_id": str(user_id),
+                    "notification_id": str(notification_id),
+                    "kind": kind,
+                }
+            },
+        )
+
     async def _send_safe(
         self,
         *,
