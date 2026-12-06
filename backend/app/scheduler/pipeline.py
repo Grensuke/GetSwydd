@@ -24,6 +24,7 @@ from app.notifications.rules import RulesEvaluationSummary, run_notification_rul
 from app.services.job_enrichment_service import JobEnrichmentService
 from app.services.job_ingestion_service import JobIngestionService
 from app.services.match_service import MatchService
+from app.services.retention_service import RetentionService
 
 logger = get_logger(__name__)
 
@@ -223,6 +224,7 @@ class DailyPipelineRunner:
         skip_enrich: bool = False,
         skip_match: bool = False,
         skip_notify: bool = False,
+        include_test_users: bool = False,
         dry_run: bool = False,
     ) -> DailyPipelineSummary:
         """Run ingest -> enrich -> match -> notify -> dispatch under session advisory lock."""
@@ -295,11 +297,18 @@ class DailyPipelineRunner:
                     summary.enrich_status = "failed"
                     summary.errors.append(f"enrich:{type(exc).__name__}:{safe[:180]}")
 
-            # Stage 3: Match all active confirmed users
+            # Stage 3: Match active confirmed users (skipping test domains in non-prod)
             if not skip_match:
                 try:
+                    skip_domains = (
+                        set()
+                        if (include_test_users or self.settings.app_env == "production")
+                        else self.settings.match_skip_test_email_domains
+                    )
                     async with self.session_factory() as db:
-                        target_user_ids = await MatchRepository(db).list_active_confirmed_user_ids()
+                        target_user_ids = await MatchRepository(db).list_active_confirmed_user_ids(
+                            skip_email_domains=skip_domains
+                        )
                     summary.match_users_total = len(target_user_ids)
                     if not dry_run:
                         match_svc = MatchService(
@@ -343,6 +352,16 @@ class DailyPipelineRunner:
                 except Exception as exc:
                     safe = redact_sensitive_text(str(exc), self._secrets())
                     summary.errors.append(f"notify:{type(exc).__name__}:{safe[:180]}")
+
+            # Stage 6: Automated data-retention sweep (30d unconfirmed resumes, 90d old matches)
+            try:
+                await RetentionService(
+                    session_factory=self.session_factory,
+                    settings=self.settings,
+                ).cleanup_retention(dry_run=dry_run)
+            except Exception as exc:
+                safe = redact_sensitive_text(str(exc), self._secrets())
+                summary.warnings.append(f"retention:{type(exc).__name__}:{safe[:120]}")
 
             if summary.errors or summary.match_users_failed > 0 or summary.dispatch_failed > 0:
                 summary.status = (
