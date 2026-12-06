@@ -1,7 +1,7 @@
 # Milestone M9 Checkpoint — Hardening, Privacy Controls, UI Polish & Release Readiness
 
 **Branch:** `feat/m9-hardening-release` (branched from `main` `3784aa7` after `m8-approved`)
-**Status:** **READY FOR HERO APPROVAL (`m9-approved` pending)**
+**Status:** **APPROVED (`m9-approved`)**
 
 ---
 
@@ -52,14 +52,15 @@
   - `evals.match_eval --mode fake`: **`144/144` (`100.0%`)**, calibrated LOPO margin **`80.53`**, `0` hallucinations
 - **Dev DB Checks (`cleanup-retention --dry-run` & Hero Real Match Re-Run):**
   - `cleanup-retention --dry-run`: `resumes=0 files=0 matches=0 notifications=0` (confirmed active resume/profile on `7416c6e7-9c94-4272-bc13-3c60b0120333` intact).
-  - Secret scan across `327` tracked files: **`0` hits** (`gitleaks` CLI not pre-installed locally; `.pre-commit-config.yaml` pins `gitleaks v8.21.2` for git hooks/CI).
+  - Full git history scan (`docker run --rm ... zricethezav/gitleaks:v8.21.2 detect --source="/repo" --log-opts="--all" --redact`): **`118` commits scanned, `0` leaks found**.
+  - Clean-checkout fresh clone verification (`git clone` -> `Copy-Item .env.example .env` -> `docker compose up -d` -> fresh `.venv` + `pip install -e . --group dev` -> `alembic upgrade head` -> `ruff`/`mypy`/`pytest` -> `npm ci`/`lint`/`typecheck`/`vitest`/`next build`): **passed** after fixing `setuptools` flat-layout package discovery in [pyproject.toml](file:///c:/Users/STARK/Documents/GetSwydd/backend/pyproject.toml) (`[tool.setuptools.packages.find] include = ["app*"]`) and adding Windows/direct-CLI fallback notes in [README.md](file:///c:/Users/STARK/Documents/GetSwydd/README.md).
   - Re-running `match` for `7416c6e7-9c94-4272-bc13-3c60b0120333` capped **`8/8`** Adzuna jobs in the feed (`GE HealthCare — Intern` dropped **`63.6 -> 39.0`**, ranked `#4` behind `Hevodata`, `Enterpret`, `CloudSEK`).
 - **Frontend CI, Playwright Polish Sweep & Lighthouse Mobile (`next start` prod build):**
   - `npm run lint`: **0 errors, 0 warnings**
   - `npm run typecheck`: **0 errors**
   - `npm test`: **`8 test files passed (8)`, `49 tests passed (49)`** ([m9-settings-unsubscribe.test.tsx](file:///c:/Users/STARK/Documents/GetSwydd/frontend/tests/unit/m9-settings-unsubscribe.test.tsx) + all M1–M8 suites)
-  - `npm run build`: Next.js `16.4.6` production build compiled **`19/19` routes** cleanly
-  - `tests/visual/m9-polish-e2e.spec.ts`: **`2 passed`** across public (`/`, `/login`, `/signup`, `/privacy`, `/unsubscribe`, `/styleguide`) and full authenticated E2E journey (`/onboarding`, `/profile`, `/dashboard`, `/saved`, `/notifications`, `/settings` export JSON + wrong/valid `DELETE /me`) at `375px`, `768px`, `1280px` light/dark, `320px` overflow `0`, `@axe-core/playwright` **`0` violations**, **`0` console errors**
+  - `npm run build`: Next.js `16.4.6` production build compiled all routes cleanly (`19/19` pages)
+  - `tests/visual/m9-polish-e2e.spec.ts`: **`2 passed`** across public (`/`, `/login`, `/signup`, `/privacy`, `/unsubscribe`, `/styleguide`) and full authenticated E2E journey (`signup -> upload -> confirm -> dashboard -> Save -> /saved -> /notifications -> /settings export JSON -> wrong/valid DELETE /me -> redirect -> HTTP 401 on cleared session and replayed pre-delete access_token cookie`) at `375px`, `768px`, `1280px` light/dark, `320px` overflow `0`, `@axe-core/playwright` **`0` violations**, **`0` console errors**
   - **Lighthouse Mobile Audit (`npm run audit:lighthouse`):**
     - `landing (/)`: **Perf=`90`, A11y=`100`, BestPractices=`96`, CLS=`0.0000`**, LCP=`1300ms`
     - `login (/login)`: **Perf=`95`, A11y=`100`, BestPractices=`96`, CLS=`0.0000`**, LCP=`1080ms`
@@ -80,8 +81,8 @@
 
 ---
 
-## 4. Known Items & Next Step
+## 4. Known Items & Approval Sign-Off
 
-- **Dev Seed Notifications:** Hero's `6` dev-seeded notifications (`dev-seed:%`) remain in the local dev DB until Hero confirms `/notifications` check is complete.
+- **Dev Seed Notifications:** Cleared (`seed-dev-notifications --clear`: `cleared=6 user_id=7416c6e7-9c94-4272-bc13-3c60b0120333`).
 - **Auto-Retention Flag:** `ENABLE_DAILY_RETENTION_CLEANUP` remains `false` by default until Hero approves enabling automated daily purges.
-- **Ready for Sign-Off:** Awaiting Hero's final approval to tag **`m9-approved`**, merge `feat/m9-hardening-release` into `main`, and push!
+- **Phase 1 Complete:** Approved and tagged **`m9-approved`**, merged into `main`.
