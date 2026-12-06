@@ -28,8 +28,8 @@ Set your API keys in `.env` (keep `GEMINI_TIER=free` for synthetic/owner-only de
 ### 2. Migrate & Run Native Dev Processes
 ```bash
 # Terminal 1 — Backend API (from backend/)
-uv sync --all-groups
-uv run alembic upgrade head
+uv sync --all-groups          # or: python -m venv .venv && .\.venv\Scripts\python.exe -m pip install -e . --group dev
+uv run alembic upgrade head   # or: .\.venv\Scripts\alembic.exe upgrade head
 uv run python -m app.cli serve
 
 # Terminal 2 — Worker (from backend/, optional in M0–M7)
