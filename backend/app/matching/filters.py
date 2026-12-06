@@ -267,7 +267,7 @@ def evaluate_job_filters(
     if user_status in {"dismissed", "applied"}:
         return FilterDecision(False, f"user_status_{user_status}", parsed_loc, exp)
 
-    if not parsed_loc.india_eligible and (job.country or "").strip().lower() != "india":
+    if not parsed_loc.india_eligible:
         return FilterDecision(False, "not_india_eligible", parsed_loc, exp)
 
     opp_types = (
