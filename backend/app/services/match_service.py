@@ -31,11 +31,14 @@ from app.matching.rerank import (
     CAP_REACHED_REASON,
     build_deterministic_tier2_outcome,
     build_rerank_cache_key,
+    effective_rerank_content_hash,
     rerank_candidate_job,
 )
 from app.matching.scoring import (
     CandidateScoreBreakdown,
+    compute_apply_priority,
     is_hybrid_scoring_active,
+    is_sparse_job_listing,
     score_candidate_job,
 )
 from app.schemas.match import (
@@ -480,7 +483,7 @@ class MatchService:
                                 cache_key = build_rerank_cache_key(
                                     profile_id=profile.id,
                                     job_id=job.id,
-                                    job_content_hash=job.content_hash,
+                                    job_content_hash=effective_rerank_content_hash(job),
                                     provider=effective_prov,
                                     model=effective_model,
                                 )
@@ -491,6 +494,11 @@ class MatchService:
                                         self.settings.match_candidate_weight
                                         + self.settings.match_llm_weight,
                                     )
+                                    cached_llm_fit = float(
+                                        cached.llm_fit_score
+                                        if cached.llm_fit_score is not None
+                                        else bd.candidate_score
+                                    )
                                     blended = round(
                                         max(
                                             0.0,
@@ -500,22 +508,37 @@ class MatchService:
                                                     self.settings.match_candidate_weight
                                                     * bd.candidate_score
                                                     + self.settings.match_llm_weight
-                                                    * float(
-                                                        cached.llm_fit_score or bd.candidate_score
-                                                    )
+                                                    * cached_llm_fit
                                                 )
                                                 / w_sum,
                                             ),
                                         ),
                                         2,
                                     )
+                                    eff_priority = cached.priority
+                                    if is_sparse_job_listing(job, self.settings):
+                                        cap = float(self.settings.match_sparse_job_max_score)
+                                        cached_llm_fit = min(cached_llm_fit, cap)
+                                        blended = min(blended, cap)
+                                        eff_priority = compute_apply_priority(
+                                            blended,
+                                            deadline=job.deadline,
+                                            deadline_source=job.deadline_source,
+                                            today_ist=today_ist,
+                                            apply_soon_threshold=(
+                                                self.settings.match_apply_soon_threshold
+                                            ),
+                                            deadline_days=(
+                                                self.settings.match_apply_soon_deadline_days
+                                            ),
+                                        )
                                     write_records.append(
                                         MatchWriteRecord(
                                             job_id=job.id,
                                             skill_overlap_score=bd.skill_overlap_score,
                                             semantic_score=bd.semantic_score,
                                             candidate_score=bd.candidate_score,
-                                            llm_fit_score=cached.llm_fit_score,
+                                            llm_fit_score=cached_llm_fit,
                                             final_score=blended,
                                             llm_reranked=True,
                                             llm_unavailable_reason=None,
@@ -523,7 +546,7 @@ class MatchService:
                                             missing_skills=list(cached.missing_skills),
                                             reasons=list(cached.reasons),
                                             red_flags=list(cached.red_flags),
-                                            priority=cached.priority,
+                                            priority=eff_priority,
                                             rerank_cache_key=cached.rerank_cache_key,
                                             rerank_provider=cached.rerank_provider,
                                             rerank_model=cached.rerank_model,

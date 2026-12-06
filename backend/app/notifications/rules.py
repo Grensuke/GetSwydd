@@ -18,6 +18,7 @@ from app.db.repositories.notification_repo import (
     NotificationDraft,
     NotificationRepository,
 )
+from app.matching.scoring import is_sparse_job_listing
 from app.schemas.preference import (
     DEFAULT_NOTIFICATION_CHANNELS,
     DEFAULT_REMINDER_DAYS,
@@ -302,11 +303,13 @@ async def evaluate_user_notifications(
             remaining_total_emails -= 1
             already_emailed_job_ids.add(job_id)
 
-    # 2. New strong matches (priority in apply_soon / good_fit, > baseline, unseen job)
+    # 2. New strong matches (priority in apply_soon / good_fit, > baseline, unseen, non-sparse)
     post_verify_cutoff = now_utc - timedelta(hours=settings.notification_post_verify_lookback_hours)
     strong_matches: list[tuple[Match, Job]] = []
     for match, job in matches:
         if _is_suppressed(job):
+            continue
+        if is_sparse_job_listing(job, settings):
             continue
         if match.priority not in STRONG_PRIORITIES:
             continue
@@ -424,6 +427,7 @@ async def evaluate_user_notifications(
                 (m, j)
                 for m, j in matches
                 if not _is_suppressed(j)
+                and not is_sparse_job_listing(j, settings)
                 and m.priority in STRONG_PRIORITIES
                 and m.created_at > email_since
                 and j.id not in prior_matched_job_ids
@@ -470,6 +474,7 @@ async def evaluate_user_notifications(
                 (m, j)
                 for m, j in matches
                 if not _is_suppressed(j)
+                and not is_sparse_job_listing(j, settings)
                 and m.priority in STRONG_PRIORITIES
                 and m.created_at > inapp_since
                 and j.id not in prior_matched_job_ids
