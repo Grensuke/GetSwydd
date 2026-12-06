@@ -330,3 +330,31 @@
   3. **Rolling 24h Groq TPD guard & per-user daily rerank cap:** Query `llm_calls` over a rolling 24-hour window (`created_at >= now() - 24h`) aligned with Groq's leaky-bucket 24h refill. When the user's daily cap or shared TPD headroom is reached, refresh matches deterministically (Tier 2), return `200`/`202` with `llm_unavailable_reason = "AI explanation available tomorrow"` and deterministic `reasons` (never errors or empty reasons).
   4. **`matches` vs `user_job_status` separation & startup recovery (`0011_m7_matching_tables`):** `/saved` and Applied tabs read `user_job_status JOIN jobs`, while `matches` refresh upserts `(profile_id, job_id)` rows and deletes stale/inactive/non-passing `matches` without disturbing `user_job_status`. Sweep stale `queued`/`running` `match_runs` to `'failed'` (`error_code='MATCH_RUN_INTERRUPTED'`) on FastAPI startup.
 - **Why:** Prevents multi-year and marketing-history false positives, prevents incomparable unembedded or unreranked scores from corrupting rankings, respects Groq's observed rolling 24h free-tier quota without breaking user refreshes, and keeps saved/applied history durable across re-matching and server restarts.
+
+---
+
+## ADR-036 — M8 Notification Rules, Daily Email Caps, First-Run Baseline, Unverified 24h Window & Quiet Hours (`2026-12-06`)
+
+- **Date:** 2026-12-06
+- **Decision:**
+  1. **Single explicit `new_strong_match` rule:** Trigger when `match.priority in ("apply_soon", "good_fit")` (aligned with `scoring.py`'s calibrated `final_score >= 55.0` threshold, suited to real hybrid scores in the `60–66` range). Keep `STRONG_MATCH_THRESHOLD=55` aligned in config rather than mixing redundant higher thresholds.
+  2. **First-run backlog baseline (`users.notification_baseline_at`):** On a user's first notification evaluation (`notification_baseline_at IS NULL`), set `notification_baseline_at = now_utc` before evaluating `new_strong_match` so historical matches created at/before baseline are treated as seen (`0` backlog emails).
+  3. **Email verification gate & 24h post-verification lookback:** Never create `email` notification rows for unverified users (`email_verified = False`). Once verified, `new_strong_match` emails require `match.created_at >= now_utc - 24h` (`NOTIFICATION_POST_VERIFY_LOOKBACK_HOURS=24`) so verifying an older account never unleashes stale bursts. `EmailChannel.send()` re-verifies `email_verified` & `is_active` right before SMTP dispatch.
+  4. **Per-user daily caps & digest deduplication:** Cap individual `new_strong_match` emails at `NOTIFICATION_MAX_STRONG_MATCH_EMAILS_PER_DAY = 3`, total daily emails per user at `NOTIFICATION_MAX_EMAILS_PER_DAY = 4`, and individual `new_strong_match` in-app notifications at `NOTIFICATION_MAX_STRONG_MATCH_INAPP_PER_DAY = 10`. Also suppress `new_strong_match` for any `job_id` already present in `matches` for the user at/before `notification_baseline_at` so profile edits/re-confirms (`new profile_id`) never unleash floods. Excess strong matches roll cleanly into `daily_digest`, while `daily_digest` excludes any `job_id` already alerted individually on that channel that local day.
+  5. **Channel preference, quiet hours, unsubscribe & saved nudge:** Respect saved `preferences.notification_channels` (`['inapp', 'email']` default), defer only `email` delivery outside wrap-around/same-day `[quiet_hours_start, quiet_hours_end)` in `user.timezone`, emit `List-Unsubscribe: <{app_url}/settings>` (deferring stateless RFC 8058 one-click unsubscribe endpoint to M9), keep `saved_nudge` (`>= 7d` saved, not applied) in-app only and **off by default** (`NOTIFICATION_ENABLE_SAVED_NUDGE=false`), and retain retry/backoff (`NOTIFICATION_MAX_ATTEMPTS=3`, `NOTIFICATION_RETRY_BASE_SECONDS=60`).
+- **Why:** Prevents notification fatigue and backlog floods, enforces DPDP/consent email hygiene, eliminates same-day duplicate job alerts between instant triggers and the daily digest, and aligns M8 trigger thresholds with calibrated M7 scores.
+- **Alternatives rejected:** Dual redundant score threshold `75` that silently suppresses `good_fit` (`60–66`) alerts; emitting `skipped` email rows for unverified users; emailing an un-capped backlog on initial enablement; including individually emailed jobs a second time in the same day's digest.
+
+---
+
+## ADR-037 — M8 Daily Pipeline Runner, Hourly Notification Tick & `SelectorEventLoop` Worker (`2026-12-06`)
+
+- **Date:** 2026-12-06
+- **Decision:**
+  1. Upgrade `app/scheduler/worker.py` to `apscheduler 3.11.x` `AsyncIOScheduler(timezone=ZoneInfo(settings.default_timezone))` running on Windows-compatible `asyncio.run(..., loop_factory=selector_loop_factory)` (`ADR-017` / `ADR-025`).
+  2. Register two cron jobs (`coalesce=True`, `max_instances=1`):
+     - `daily_pipeline` (`DAILY_RUN_CRON`, default `0 6 * * *` IST, `misfire_grace_time=3600`): executes `ingest -> enrich -> match -> notify -> dispatch` under PostgreSQL session advisory lock `getswydd:daily_pipeline`, logging one aggregate `pipeline_runs` (`kind="daily"`) row. Downstream stages proceed cleanly on upstream `partial_success` or Groq TPD limits (`ADR-035`).
+     - `hourly_notification_tick` (`CronTrigger(minute=0)`, `misfire_grace_time=300`): executes DB-only `notify -> dispatch` (`0` LLM calls, `0` HTTP scrapes) under advisory lock `getswydd:notify_tick` to deliver user-timezone `daily_digest` and post-quiet-hours deferred emails accurately.
+  3. Sweep interrupted `pipeline_runs` left in `'running'` (older than `PIPELINE_STALE_RUNNING_MINUTES=120`) alongside interrupted `match_runs` on worker startup.
+- **Why:** Keeps Redis unnecessary in Phase 1 (`ADR-001`), preserves Windows `psycopg` async compatibility, protects against concurrent worker/CLI overlap via session advisory locks, and decouples per-user digest delivery from early-morning scraping.
+- **Alternatives rejected:** Running matching/digests on the web API process; polling every minute; running `DefaultEventLoop` (`ProactorEventLoop`) on Windows.

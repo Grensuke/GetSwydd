@@ -25,6 +25,7 @@ dependencies = [
     "typer>=0.29,<1.0",
     "tzdata>=2024.1",
     "rapidfuzz>=3.10,<4.0",
+    "apscheduler>=3.11,<4.0",
 ]
 
 [dependency-groups]
@@ -56,7 +57,14 @@ plugins = ["pydantic.mypy"]
 exclude = ["alembic/"]
 
 [[tool.mypy.overrides]]
-module = ["docx.*", "pdfminer.*", "pdfplumber.*", "pgvector.*", "reportlab.*"]
+module = [
+    "apscheduler.*",
+    "docx.*",
+    "pdfminer.*",
+    "pdfplumber.*",
+    "pgvector.*",
+    "reportlab.*",
+]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
