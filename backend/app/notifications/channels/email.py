@@ -1,6 +1,7 @@
 """Email notification channel with verification defense-in-depth and safe escaping."""
 
 from app.core.config import Settings
+from app.core.security import create_unsubscribe_token
 from app.db.models.notification import Notification
 from app.db.models.user import User
 from app.notifications.channels.base import DeliveryResult
@@ -22,10 +23,19 @@ class EmailChannel:
         if not user.email_verified:
             return DeliveryResult(status="skipped", error="email_unverified")
 
+        unsub_token = create_unsubscribe_token(user.id, settings=self.settings)
+        unsub_web_url = (
+            f"{self.settings.next_public_app_url.rstrip('/')}/unsubscribe?token={unsub_token}"
+        )
+        unsub_api_url = (
+            f"{self.settings.api_public_url.rstrip('/')}"
+            f"/api/v1/notifications/unsubscribe?token={unsub_token}"
+        )
         subject, text_body, html_body = render_notification_email(
             notification,
             user,
             settings=self.settings,
+            unsubscribe_url=unsub_web_url,
         )
         settings_url = f"{self.settings.next_public_app_url.rstrip('/')}/settings"
         try:
@@ -38,6 +48,7 @@ class EmailChannel:
                 text_body=text_body,
                 html_body=html_body,
                 settings_url=settings_url,
+                unsubscribe_url=unsub_api_url,
             )
         except Exception as exc:
             return DeliveryResult(status="failed", error=type(exc).__name__)

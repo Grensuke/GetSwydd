@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import * as z from "zod";
 
@@ -27,10 +27,18 @@ const signupSchema = z.object({
 
 type SignupValues = z.infer<typeof signupSchema>;
 
-function SignupFormInner() {
-  const router = useRouter();
+function NextPathSync({ onChange }: { onChange: (nextPath: string) => void }) {
   const searchParams = useSearchParams();
-  const nextPath = sanitizeNextPath(searchParams.get("next"), "/dashboard");
+  const rawNext = searchParams.get("next");
+  useEffect(() => {
+    onChange(sanitizeNextPath(rawNext, "/dashboard"));
+  }, [rawNext, onChange]);
+  return null;
+}
+
+export default function SignupPage() {
+  const router = useRouter();
+  const [nextPath, setNextPath] = useState("/dashboard");
   const [serverError, setServerError] = useState<string | null>(null);
 
   const form = useForm<SignupValues>({
@@ -61,6 +69,9 @@ function SignupFormInner() {
 
   return (
     <Card>
+      <Suspense fallback={null}>
+        <NextPathSync onChange={setNextPath} />
+      </Suspense>
       <CardHeader>
         <CardTitle className="text-[24px]">Create your account</CardTitle>
         <CardDescription>
@@ -152,11 +163,10 @@ function SignupFormInner() {
                     <strong className="text-text">Google Gemini</strong> for embeddings, scanned
                     PDFs, and fallback processing), while my contact details are excluded from
                     job-matching prompts. GetSwydd never stores government IDs, date of birth,
-                    gender, religion, or photos. Unconfirmed resumes are kept for up to 30 days,
-                    inactive matches and notifications for up to 90 days, and confirmed profiles
-                    until deleted. Note: this preview build is for owner/development testing only
-                    (no external users); self-serve JSON export and account deletion controls are
-                    coming soon (until then, contact the operator for deletion).{" "}
+                    gender, religion, or photos. Unconfirmed resumes expire after 30 days, inactive
+                    matches and notifications expire after 90 days, and confirmed profiles stay
+                    until deleted. You can export your data as JSON or delete your account anytime
+                    from Settings.{" "}
                     <Link href="/privacy" className="font-medium text-accent hover:underline">
                       Read privacy notice
                     </Link>
@@ -183,13 +193,5 @@ function SignupFormInner() {
         </form>
       </CardContent>
     </Card>
-  );
-}
-
-export default function SignupPage() {
-  return (
-    <Suspense fallback={<div className="h-[460px] animate-pulse rounded-[12px] bg-surface-muted" />}>
-      <SignupFormInner />
-    </Suspense>
   );
 }

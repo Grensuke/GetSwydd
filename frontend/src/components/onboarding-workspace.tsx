@@ -499,7 +499,7 @@ export function OnboardingWorkspace({
                         Plain text extracted (Aadhaar, PAN, and Passport numbers masked)
                       </span>
                       <span>
-                        Review your extracted text carefully — structured profile editing is coming soon
+                        Review your extracted text carefully before confirming your profile
                       </span>
                     </div>
                     <pre

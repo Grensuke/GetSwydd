@@ -5,7 +5,10 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.errors import AppError
+from app.core.config import Settings
+from app.core.errors import AppError, UnauthorizedError
+from app.core.logging import get_logger
+from app.core.security import decode_unsubscribe_token
 from app.db.models.notification import Notification
 from app.db.repositories.notification_repo import NotificationRepository
 from app.schemas.notification import (
@@ -17,6 +20,8 @@ from app.schemas.notification import (
     NotificationReadResponse,
     NotificationStatusName,
 )
+
+logger = get_logger(__name__)
 
 
 def _to_public(row: Notification) -> NotificationPublic:
@@ -110,3 +115,43 @@ class NotificationService:
                 marked_count=marked_count,
                 unread_count=0,
             )
+
+    async def validate_unsubscribe_token(
+        self,
+        *,
+        token: str,
+        settings: Settings,
+    ) -> UUID:
+        """Read-only verification of an unsubscribe token without mutating any state."""
+        user_id = decode_unsubscribe_token(token, settings)
+        async with self.session_factory() as db:
+            repo = NotificationRepository(db)
+            if not await repo.is_active_user(user_id):
+                raise UnauthorizedError(
+                    "This unsubscribe link is invalid or expired.",
+                    code="INVALID_UNSUBSCRIBE_TOKEN",
+                )
+        return user_id
+
+    async def unsubscribe_email(
+        self,
+        *,
+        token: str,
+        settings: Settings,
+    ) -> UUID:
+        """Verify signed token and disable email notifications (in-app stays intact)."""
+        user_id = decode_unsubscribe_token(token, settings)
+        async with self.session_factory() as db:
+            repo = NotificationRepository(db)
+            ok = await repo.disable_email_channel(user_id)
+            if not ok:
+                raise UnauthorizedError(
+                    "This unsubscribe link is invalid or expired.",
+                    code="INVALID_UNSUBSCRIBE_TOKEN",
+                )
+            await db.commit()
+        logger.info(
+            "User unsubscribed from email notifications",
+            extra={"extra_fields": {"user_id": str(user_id)}},
+        )
+        return user_id

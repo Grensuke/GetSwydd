@@ -93,6 +93,17 @@ def create_app() -> FastAPI:
         try:
             response = await call_next(request)
             response.headers["X-Request-ID"] = req_id
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            response.headers.setdefault("X-Frame-Options", "DENY")
+            response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+            response.headers.setdefault(
+                "Permissions-Policy",
+                "camera=(), microphone=(), geolocation=()",
+            )
+            if request.url.path.startswith("/api/v1/auth") or request.url.path.startswith(
+                "/api/v1/me"
+            ):
+                response.headers.setdefault("Cache-Control", "no-store")
             return response
         finally:
             request_id_ctx.reset(token)

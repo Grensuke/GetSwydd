@@ -1,13 +1,20 @@
 """M7 LLM re-ranking, cache key builder, honesty verifier, and rolling-24h TPD budget."""
 
+import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 from app.core.config import Settings
 from app.db.models.job import Job
 from app.db.models.preference import Preference
+from app.jobs.experience import (
+    ExperienceExtraction,
+    extract_experience_requirements,
+    extract_graduation_batch_eligibility,
+)
 from app.llm.base import LLMCallContext
 from app.llm.privacy import LLMPrivacyContext
 from app.llm.prompts.job_enrich_v1 import build_job_excerpt_for_llm
@@ -21,7 +28,12 @@ from app.llm.prompts.match_rerank_v1 import (
     build_match_rerank_user_content,
 )
 from app.llm.router import LLMRouter
-from app.matching.scoring import CandidateScoreBreakdown, compute_apply_priority
+from app.matching.scoring import (
+    SPARSE_LISTING_NOTE,
+    CandidateScoreBreakdown,
+    compute_apply_priority,
+    is_sparse_job_listing,
+)
 from app.schemas.match import ApplyPriority, MatchJudgement
 
 _PROMPT_INJECTION_PHRASES_RE = re.compile(
@@ -29,6 +41,17 @@ _PROMPT_INJECTION_PHRASES_RE = re.compile(
 )
 _FAKE_DEADLINE_CLAIM_RE = re.compile(r"(?i)\b(?:deadline|closes\s+on|apply\s+by)\b")
 _FAKE_COMP_CLAIM_RE = re.compile(r"(?i)(?:₹|\binr\b|\blpa\b|\bstipend\b|\bctc\b)")
+_BATCH_YEAR_CLAIM_RE = re.compile(
+    r"(?i)\b(20[23]\d)\b(?=.*\b(?:batch|cohort|graduat|class|pass|eligible|intern)\b)"
+    r"|\b(?:batch|cohort|graduat(?:es?|ing)|class\s+of|eligible\s+for)\b.*\b(20[23]\d)\b"
+)
+_POSITIVE_ELIGIBILITY_CLAIM_RE = re.compile(
+    r"(?i)\b(?:eligible|open\s+to|fit(?:s)?\s+your|ideal\s+for|matches?\s+your\s+(?:graduation|batch|cohort))\b"
+)
+_NO_EXPERIENCE_CLAIM_RE = re.compile(
+    r"(?i)\b(?:no\s+(?:prior\s+)?experience\s+required|0\s*(?:[-–to]+\s*1)?\s*years?\s+experience|fresher\s+friendly)\b"
+)
+_CGPA_NUMBER_CLAIM_RE = re.compile(r"(?i)\b(\d(?:\.\d{1,2})?)\s*(?:cgpa|gpa|cpi)\b")
 
 CAP_REACHED_REASON = "AI explanation available tomorrow"
 
@@ -86,6 +109,20 @@ def _enforce_skill_project_first_reason(
     return [*skill_first, *loc_secondary]
 
 
+def effective_rerank_content_hash(job: Job) -> str:
+    """Return content + enrichment + skill fingerprint so new enrichment invalidates stale cache."""
+    enrich_state = "1" if job.enrichment_content_hash == job.content_hash else "0"
+    skills_blob = ",".join(
+        sorted(
+            s.strip().lower()
+            for s in [*(job.required_skills or []), *(job.preferred_skills or [])]
+            if s and s.strip()
+        )
+    )
+    skills_sig = hashlib.sha256(skills_blob.encode("utf-8")).hexdigest()[:12]
+    return f"{job.content_hash}:{enrich_state}:{skills_sig}"
+
+
 def build_rerank_cache_key(
     *,
     profile_id: object,
@@ -99,6 +136,27 @@ def build_rerank_cache_key(
     return f"{profile_id}:{job_id}:{job_content_hash}:{provider}:{model}:{prompt_version}"
 
 
+def _is_batch_excluded_for_student(
+    batch_min: int | None,
+    batch_max: int | None,
+    allowed_years: tuple[int, ...],
+    target_cohort: int | None,
+    requires_grad_only: bool,
+    graduation_year: int | None,
+) -> bool:
+    if graduation_year is None:
+        return requires_grad_only
+    if allowed_years and graduation_year not in allowed_years:
+        return True
+    if batch_min is not None and graduation_year < batch_min:
+        return True
+    if batch_max is not None and graduation_year > batch_max:
+        return True
+    if target_cohort is not None and graduation_year >= target_cohort + 2:
+        return True
+    return requires_grad_only
+
+
 def verify_match_judgement(
     judgement: MatchJudgement,
     *,
@@ -106,8 +164,13 @@ def verify_match_judgement(
     allowed_profile_skills: Sequence[str],
     allowed_job_skills: Sequence[str],
     fallback_breakdown: CandidateScoreBreakdown,
+    graduation_year: int | None = None,
+    profile_json: Mapping[str, Any] | None = None,
+    experience: ExperienceExtraction | None = None,
+    settings: Settings | None = None,
 ) -> MatchJudgement:
-    """Reject hallucinated skills or ungrounded deadline/comp/prompt-injection claims."""
+    """Reject hallucinated skills or ungrounded deadline/comp/eligibility/injection claims."""
+    del profile_json
     profile_low = {s.strip().lower(): s.strip() for s in allowed_profile_skills if s and s.strip()}
     job_low = {s.strip().lower(): s.strip() for s in allowed_job_skills if s and s.strip()}
     all_allowed = {**job_low, **profile_low}
@@ -140,6 +203,22 @@ def verify_match_judgement(
         _FAKE_DEADLINE_CLAIM_RE.search(jd_low)
     )
 
+    batch = extract_graduation_batch_eligibility(job.title or "", job.description_text or "")
+    exp = experience or extract_experience_requirements(
+        job.title or "",
+        job.description_text or "",
+        opportunity_type=job.opportunity_type,
+    )
+    batch_mismatch = _is_batch_excluded_for_student(
+        batch.min_grad_year,
+        batch.max_grad_year,
+        batch.allowed_grad_years,
+        batch.target_cohort_year,
+        batch.requires_graduated_only,
+        graduation_year,
+    )
+    sparse_listing = settings is not None and is_sparse_job_listing(job, settings)
+
     verified_reasons: list[str] = []
     for reason in judgement.reasons:
         cleaned = re.sub(r"\s+", " ", reason).strip()[:220]
@@ -149,6 +228,39 @@ def verify_match_judgement(
             continue
         if _FAKE_COMP_CLAIM_RE.search(cleaned) and not has_any_comp_evidence:
             continue
+
+        batch_yr_bad = False
+        for ym in _BATCH_YEAR_CLAIM_RE.finditer(cleaned):
+            yr_str = ym.group(1) or ym.group(2)
+            if (
+                yr_str
+                and yr_str not in jd_low
+                and (graduation_year is None or int(yr_str) != graduation_year)
+            ):
+                batch_yr_bad = True
+                break
+        if batch_yr_bad:
+            continue
+
+        if batch_mismatch and _POSITIVE_ELIGIBILITY_CLAIM_RE.search(cleaned):
+            continue
+
+        if (
+            exp.min_experience_years is not None
+            and exp.min_experience_years >= 2
+            and job.opportunity_type != "internship"
+            and _NO_EXPERIENCE_CLAIM_RE.search(cleaned)
+        ):
+            continue
+
+        cgpa_bad = False
+        for cm in _CGPA_NUMBER_CLAIM_RE.finditer(cleaned):
+            if cm.group(1) not in jd_low:
+                cgpa_bad = True
+                break
+        if cgpa_bad:
+            continue
+
         verified_reasons.append(cleaned)
 
     verified_reasons = _enforce_skill_project_first_reason(
@@ -164,6 +276,21 @@ def verify_match_judgement(
     )
 
     verified_flags: list[str] = list(fallback_breakdown.red_flags)
+    if batch_mismatch and batch.evidence:
+        cohort_flag = f"Batch/cohort restriction in posting ({batch.evidence})."
+        if cohort_flag.lower() not in {f.lower() for f in verified_flags}:
+            verified_flags.append(cohort_flag)
+    if (
+        exp.min_experience_years is not None
+        and exp.min_experience_years >= 2
+        and job.opportunity_type != "internship"
+    ):
+        exp_flag = f"Requires {exp.min_experience_years}+ years experience."
+        if exp_flag.lower() not in {f.lower() for f in verified_flags}:
+            verified_flags.append(exp_flag)
+    if sparse_listing and SPARSE_LISTING_NOTE.lower() not in {f.lower() for f in verified_flags}:
+        verified_flags.append(SPARSE_LISTING_NOTE)
+
     for flag in judgement.red_flags:
         cleaned = re.sub(r"\s+", " ", flag).strip()[:200]
         if not cleaned or _PROMPT_INJECTION_PHRASES_RE.search(cleaned):
@@ -171,16 +298,22 @@ def verify_match_judgement(
         if cleaned.lower() not in {f.lower() for f in verified_flags}:
             verified_flags.append(cleaned)
 
+    effective_fit_score = int(judgement.fit_score)
+    if sparse_listing and settings is not None:
+        effective_fit_score = min(effective_fit_score, int(settings.match_sparse_job_max_score))
+
     has_known_deadline = job.deadline is not None and (job.deadline_source or "").lower() not in {
         "unknown",
         "none",
     }
     effective_priority = judgement.apply_priority
     if effective_priority == "apply_soon" and not has_known_deadline:
-        effective_priority = "good_fit" if judgement.fit_score >= 55 else "ok"
+        effective_priority = "good_fit" if effective_fit_score >= 55 else "ok"
+    if effective_fit_score < 55:
+        effective_priority = "ok"
 
     return MatchJudgement(
-        fit_score=judgement.fit_score,
+        fit_score=effective_fit_score,
         matched_skills=verified_matched[:25],
         missing_skills=verified_missing[:20],
         reasons=verified_reasons[:4],
@@ -269,6 +402,13 @@ async def rerank_candidate_job(
         allowed_profile_skills=profile_skills,
         allowed_job_skills=[*(job.required_skills or []), *(job.preferred_skills or [])],
         fallback_breakdown=breakdown,
+        graduation_year=graduation_year,
+        experience=extract_experience_requirements(
+            job.title or "",
+            job.description_text or "",
+            opportunity_type=job.opportunity_type,
+        ),
+        settings=settings,
     )
     w_sum = max(1e-6, settings.match_candidate_weight + settings.match_llm_weight)
     blended = round(
@@ -285,6 +425,11 @@ async def rerank_candidate_job(
         ),
         2,
     )
+    llm_fit = float(verified.fit_score)
+    if is_sparse_job_listing(job, settings):
+        cap = float(settings.match_sparse_job_max_score)
+        llm_fit = min(llm_fit, cap)
+        blended = min(blended, cap)
     priority = compute_apply_priority(
         blended,
         deadline=job.deadline,
@@ -294,7 +439,7 @@ async def rerank_candidate_job(
         deadline_days=settings.match_apply_soon_deadline_days,
     )
     return RerankOutcome(
-        llm_fit_score=float(verified.fit_score),
+        llm_fit_score=llm_fit,
         final_score=blended,
         llm_reranked=True,
         llm_unavailable_reason=None,
@@ -309,7 +454,7 @@ async def rerank_candidate_job(
         cache_key=build_rerank_cache_key(
             profile_id=profile_id,
             job_id=job.id,
-            job_content_hash=job.content_hash,
+            job_content_hash=effective_rerank_content_hash(job),
             provider=res.provider,
             model=res.model,
         ),

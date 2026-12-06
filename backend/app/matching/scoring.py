@@ -16,6 +16,26 @@ from app.jobs.experience import (
 )
 from app.schemas.match import ApplyPriority
 
+SPARSE_LISTING_NOTE = "Short listing summary — review the apply page for full requirements."
+
+
+def is_sparse_job_listing(job: Job, settings: Settings) -> bool:
+    """Return True for thin/truncated aggregator snippets lacking full requirements."""
+    desc = (job.description_text or "").strip()
+    req_count = len([s for s in (job.required_skills or []) if s and s.strip()])
+    pref_count = len([s for s in (job.preferred_skills or []) if s and s.strip()])
+    looks_truncated = (
+        bool(job.description_truncated)
+        or desc.endswith(("\u2026", "..."))
+        or "adzuna" in (job.source_attribution or "").lower()
+    )
+    if not looks_truncated:
+        return False
+    return (
+        len(desc) <= settings.match_sparse_job_min_chars
+        and (req_count + pref_count) < settings.match_sparse_job_min_skills
+    )
+
 
 @dataclass(frozen=True, slots=True)
 class CandidateScoreBreakdown:
@@ -375,6 +395,13 @@ def score_candidate_job(
         base_score = min(100.0, base_score + 5.0)
 
     candidate_score = round(_clamp(base_score - penalty_pts, 0.0, 100.0), 2)
+    if is_sparse_job_listing(job, settings):
+        sparse_cap = float(settings.match_sparse_job_max_score)
+        if candidate_score > sparse_cap:
+            candidate_score = round(sparse_cap, 2)
+        if SPARSE_LISTING_NOTE not in red_flags:
+            red_flags.append(SPARSE_LISTING_NOTE)
+
     reasons = build_deterministic_reasons(
         job=job,
         matched_skills=matched,

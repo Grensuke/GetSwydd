@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
 
@@ -21,10 +21,18 @@ const loginSchema = z.object({
 
 type LoginValues = z.infer<typeof loginSchema>;
 
-function LoginFormInner() {
-  const router = useRouter();
+function NextPathSync({ onChange }: { onChange: (nextPath: string) => void }) {
   const searchParams = useSearchParams();
-  const nextPath = sanitizeNextPath(searchParams.get("next"), "/dashboard");
+  const rawNext = searchParams.get("next");
+  useEffect(() => {
+    onChange(sanitizeNextPath(rawNext, "/dashboard"));
+  }, [rawNext, onChange]);
+  return null;
+}
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [nextPath, setNextPath] = useState("/dashboard");
   const [serverError, setServerError] = useState<string | null>(null);
 
   const form = useForm<LoginValues>({
@@ -49,6 +57,9 @@ function LoginFormInner() {
 
   return (
     <Card>
+      <Suspense fallback={null}>
+        <NextPathSync onChange={setNextPath} />
+      </Suspense>
       <CardHeader>
         <CardTitle className="text-[24px]">Welcome back</CardTitle>
         <CardDescription>Sign in to view today&apos;s ranked internships and cutoffs.</CardDescription>
@@ -114,13 +125,5 @@ function LoginFormInner() {
         </form>
       </CardContent>
     </Card>
-  );
-}
-
-export default function LoginPage() {
-  return (
-    <Suspense fallback={<div className="h-[360px] animate-pulse rounded-[12px] bg-surface-muted" />}>
-      <LoginFormInner />
-    </Suspense>
   );
 }

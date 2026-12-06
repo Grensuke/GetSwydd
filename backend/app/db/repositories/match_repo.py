@@ -445,11 +445,24 @@ class MatchRepository:
         )
         return [(row[0], row[1], row[2]) for row in (await self.session.execute(stmt)).all()]
 
-    async def list_active_confirmed_user_ids(self) -> list[UUID]:
-        """Return distinct user IDs having an active confirmed profile."""
+    async def list_active_confirmed_user_ids(
+        self,
+        *,
+        skip_email_domains: set[str] | None = None,
+    ) -> list[UUID]:
+        """Return active user IDs with an active confirmed profile, excluding dev test domains."""
         stmt = (
             select(Profile.user_id)
-            .where(Profile.is_active.is_(True), Profile.confirmed_by_user.is_(True))
+            .join(User, User.id == Profile.user_id)
+            .where(
+                User.is_active.is_(True),
+                Profile.is_active.is_(True),
+                Profile.confirmed_by_user.is_(True),
+            )
             .distinct()
         )
+        if skip_email_domains:
+            normalized = [d.strip().lstrip("@").lower() for d in skip_email_domains if d.strip()]
+            if normalized:
+                stmt = stmt.where(~func.lower(func.split_part(User.email, "@", 2)).in_(normalized))
         return list((await self.session.execute(stmt)).scalars().all())

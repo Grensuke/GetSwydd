@@ -6,7 +6,7 @@ import {
   Sparkles,
   Wand2,
 } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, MotionConfig } from "motion/react";
 
 import type { ProfilePublic } from "@/lib/api-client";
 import { SKILL_CATEGORY_LABELS } from "@/lib/schemas/profile";
@@ -43,7 +43,8 @@ export function ParsingReveal({
     .filter((group) => group.items.length > 0);
 
   return (
-    <Card>
+    <MotionConfig reducedMotion="user">
+      <Card>
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -148,5 +149,6 @@ export function ParsingReveal({
         ) : null}
       </CardContent>
     </Card>
+    </MotionConfig>
   );
 }

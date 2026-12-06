@@ -1,6 +1,7 @@
 """Authentication, consent, and user profile API schemas."""
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 from zoneinfo import available_timezones
 
@@ -123,3 +124,23 @@ class AuthSessionResponse(BaseModel):
 
     user: UserPublic
     message: str
+
+
+class DeleteMeRequest(BaseModel):
+    """Re-authenticated account deletion payload for DELETE /api/v1/me."""
+
+    password: str = Field(min_length=1, max_length=128)
+    confirmation: str = Field(min_length=1, max_length=32)
+
+
+class AccountExportResponse(BaseModel):
+    """Portable GDPR/DPDP JSON export returned by GET /api/v1/me/export."""
+
+    exported_at: datetime
+    user: dict[str, Any]
+    preferences: dict[str, Any] | None
+    resumes: list[dict[str, Any]]
+    profiles: list[dict[str, Any]]
+    job_statuses: list[dict[str, Any]]
+    matches: list[dict[str, Any]]
+    notifications: list[dict[str, Any]]

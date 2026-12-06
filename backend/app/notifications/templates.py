@@ -38,6 +38,7 @@ def _render_email_shell(
     cta_label: str,
     cta_url: str,
     settings_url: str,
+    unsubscribe_url: str | None = None,
 ) -> str:
     font_stack = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
     card_style = (
@@ -47,6 +48,11 @@ def _render_email_shell(
     btn_style = (
         "display:inline-block; background:#4F46E5; color:#FFFFFF; text-decoration:none; "
         "padding:10px 18px; border-radius:8px; font-size:14px; font-weight:500;"
+    )
+    unsub_html = (
+        f' · <a href="{escape(unsubscribe_url, quote=True)}" style="color:#4F46E5;">Unsubscribe</a>'
+        if unsubscribe_url
+        else ""
     )
     return (
         "<!doctype html><html>"
@@ -66,7 +72,7 @@ def _render_email_shell(
         'padding-top:14px; margin:0;">'
         "You are receiving this alert based on your GetSwydd preferences. "
         f'<a href="{escape(settings_url, quote=True)}" style="color:#4F46E5;">'
-        "Manage notification settings</a>.</p>"
+        f"Manage notification settings</a>{unsub_html}.</p>"
         "</div></body></html>"
     )
 
@@ -88,12 +94,14 @@ def render_notification_email(
     user: User,
     *,
     settings: Settings,
+    unsubscribe_url: str | None = None,
 ) -> tuple[str, str, str]:
     """Render (subject, text_body, html_body) safely with escaped payload strings."""
     base_url = settings.next_public_app_url.rstrip("/")
     settings_url = f"{base_url}/settings"
     payload = dict(notification.payload_json or {})
     first = _first_name(user.full_name)
+    footer_unsub_txt = f"\nUnsubscribe: {unsubscribe_url}" if unsubscribe_url else ""
 
     if notification.kind == "new_strong_match":
         title = str(payload.get("title") or "New role match")
@@ -124,7 +132,7 @@ def render_notification_email(
             f"Match score: {score}%{deadline_line_txt}\n\n"
             f"Why it fits:\n{reason_lines_txt}\n\n"
             f"View details: {detail_url}{apply_line_txt}\n\n"
-            f"Manage notification settings: {settings_url}\n"
+            f"Manage notification settings: {settings_url}{footer_unsub_txt}\n"
         )
 
         reason_items_html = "".join(
@@ -154,6 +162,7 @@ def render_notification_email(
             cta_label="View match details",
             cta_url=detail_url,
             settings_url=settings_url,
+            unsubscribe_url=unsubscribe_url,
         )
         return subject, text_body, html_body
 
@@ -178,7 +187,7 @@ def render_notification_email(
             f"Reminder: the application deadline for {title} at {company} ({loc_text}) "
             f"is on {deadline} ({day_label} left).\n\n"
             f"View details: {detail_url}{apply_line_txt}\n\n"
-            f"Manage notification settings: {settings_url}\n"
+            f"Manage notification settings: {settings_url}{footer_unsub_txt}\n"
         )
         body_html = (
             '<div style="background:#FFFBEB; border:1px solid #FDE68A; '
@@ -197,6 +206,7 @@ def render_notification_email(
             cta_label="Review & apply",
             cta_url=apply_url or detail_url,
             settings_url=settings_url,
+            unsubscribe_url=unsubscribe_url,
         )
         return subject, text_body, html_body
 
@@ -265,7 +275,7 @@ def render_notification_email(
         )
 
     txt_sections.append(f"\nOpen dashboard: {dashboard_url}")
-    txt_sections.append(f"Manage notification settings: {settings_url}\n")
+    txt_sections.append(f"Manage notification settings: {settings_url}{footer_unsub_txt}\n")
     text_body = "\n".join(txt_sections)
 
     body_html = (
@@ -280,5 +290,6 @@ def render_notification_email(
         cta_label="Open GetSwydd dashboard",
         cta_url=dashboard_url,
         settings_url=settings_url,
+        unsubscribe_url=unsubscribe_url,
     )
     return subject, text_body, html_body

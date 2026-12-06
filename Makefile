@@ -31,7 +31,7 @@ lint:
 	cd frontend && npm run lint && npm run typecheck
 
 ui-check: fixtures
-	cd frontend && npm run test:ui
+	cd frontend && npm run test:ui && npm run audit:lighthouse
 
 fixtures:
 	cd backend && uv run python -m tests.fixtures.resume_builders --out ../frontend/tests/.fixtures

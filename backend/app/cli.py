@@ -32,6 +32,7 @@ from app.services.job_enrichment_service import JobEnrichmentService
 from app.services.job_ingestion_service import JobIngestionService
 from app.services.match_service import MatchService
 from app.services.profile_embedding_rebuild import rebuild_profile_embeddings
+from app.services.retention_service import RetentionService
 
 cli = typer.Typer(name="getswydd", help="GetSwydd operator CLI.", no_args_is_help=True)
 logger = get_logger(__name__)
@@ -415,6 +416,13 @@ def match_cmd(
     user_id: Annotated[UUID | None, typer.Option(help="Run matching for one user UUID")] = None,
     top_n: Annotated[int | None, typer.Option(help="Override top-N LLM re-rank limit")] = None,
     skip_llm: Annotated[bool, typer.Option("--skip-llm", help="Deterministic Tier-2 only")] = False,
+    include_test_users: Annotated[
+        bool,
+        typer.Option(
+            "--include-test-users",
+            help="Include synthetic test email domains (e.g. example.edu/example.com) in non-prod",
+        ),
+    ] = False,
 ) -> None:
     """Compute M7 job matches for one user or all active confirmed users."""
     settings = get_settings()
@@ -428,8 +436,15 @@ def match_cmd(
             if user_id is not None:
                 target_ids = [user_id]
             else:
+                skip_domains = (
+                    set()
+                    if (include_test_users or settings.app_env == "production")
+                    else settings.match_skip_test_email_domains
+                )
                 async with factory() as db:
-                    target_ids = await MatchRepository(db).list_active_confirmed_user_ids()
+                    target_ids = await MatchRepository(db).list_active_confirmed_user_ids(
+                        skip_email_domains=skip_domains
+                    )
             for uid in target_ids:
                 res = await svc.execute_match_run(
                     user_id=uid,
@@ -620,6 +635,13 @@ def run_daily_cmd(
     skip_notify: Annotated[
         bool, typer.Option("--skip-notify", help="Skip rules and dispatch stages")
     ] = False,
+    include_test_users: Annotated[
+        bool,
+        typer.Option(
+            "--include-test-users",
+            help="Include synthetic test email domains (e.g. example.edu/example.com) in non-prod",
+        ),
+    ] = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Run non-destructively without DB/SMTP mutations")
     ] = False,
@@ -638,6 +660,7 @@ def run_daily_cmd(
                 skip_enrich=skip_enrich,
                 skip_match=skip_match,
                 skip_notify=skip_notify,
+                include_test_users=include_test_users,
                 dry_run=dry_run,
             )
         finally:
@@ -697,6 +720,34 @@ def report_cmd(
             typer.echo("  (none)")
         for kind, channel, status, count in report.notifications:
             typer.echo(f"  - {kind} [{channel}/{status}]: {count}")
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
+@cli.command("cleanup-retention")
+def cleanup_retention_cmd(
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Preview rows to be purged without committing changes")
+    ] = False,
+) -> None:
+    """Purge expired unconfirmed resumes (30d) and aged unsaved matches (90d)."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+
+    async def _run() -> None:
+        engine = get_engine()
+        factory = get_session_factory()
+        try:
+            res = await RetentionService(
+                session_factory=factory, settings=settings
+            ).cleanup_retention(dry_run=dry_run)
+            typer.echo(
+                f"cleanup-retention dry_run={res.dry_run} "
+                f"resumes={res.unconfirmed_resumes_deleted} files={res.unconfirmed_files_removed} "
+                f"matches={res.old_matches_deleted} notifications={res.old_notifications_deleted}"
+            )
+        finally:
+            await engine.dispose()
 
     asyncio.run(_run(), loop_factory=selector_loop_factory)
 

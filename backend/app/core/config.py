@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15
     refresh_token_days: int = 7
     refresh_grace_seconds: int = 15
+    unsubscribe_token_days: int = 90
     login_max_failures: int = 5
     login_lockout_minutes: int = 15
     verify_token_hours: int = 24
@@ -52,6 +53,7 @@ class Settings(BaseSettings):
     # Data Retention
     unconfirmed_resume_retention_days: int = 30
     old_match_retention_days: int = 90
+    enable_daily_retention_cleanup: bool = False
 
     # LLM Providers (Groq primary, Gemini fallback & embeddings)
     groq_api_key: SecretStr = SecretStr("")
@@ -171,6 +173,13 @@ class Settings(BaseSettings):
     match_apply_soon_deadline_days: int = 7
     match_min_candidate_score: float = 30.0
     match_min_tier1_candidate_score: float = 35.0
+    match_sparse_job_min_chars: int = 550
+    match_sparse_job_min_skills: int = 3
+    match_sparse_job_max_score: float = 50.0
+    match_skip_test_email_domains_raw: str = Field(
+        default="example.edu,example.com",
+        alias="MATCH_SKIP_TEST_EMAIL_DOMAINS",
+    )
     match_max_rerank_calls_per_user_per_day: int = 10
     match_max_llm_tokens_per_user_per_day: int = 15_000
     match_tpd_shared_reserve_tokens: int = 75_000
@@ -197,8 +206,9 @@ class Settings(BaseSettings):
     scheduler_hourly_misfire_grace_seconds: int = 300
     pipeline_stale_running_minutes: int = 120
 
-    # Frontend Internal
+    # Frontend / Public URLs
     next_public_app_url: str = "http://localhost:3000"
+    api_public_url: str = "http://localhost:8000"
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -220,6 +230,16 @@ class Settings(BaseSettings):
             email.strip().lower()
             for email in self.owner_user_emails_raw.split(",")
             if email.strip()
+        }
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def match_skip_test_email_domains(self) -> set[str]:
+        """Parse synthetic email domains skipped in non-production batch matching."""
+        return {
+            dom.strip().lstrip("@").lower()
+            for dom in self.match_skip_test_email_domains_raw.split(",")
+            if dom.strip()
         }
 
     def assert_production_security(self) -> None:

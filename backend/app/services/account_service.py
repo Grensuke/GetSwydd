@@ -1,0 +1,234 @@
+"""Account portability (JSON export) and permanent self-deletion service."""
+
+from datetime import UTC, datetime
+from uuid import UUID
+
+from app.core.errors import UnauthorizedError, ValidationDomainError
+from app.core.logging import get_logger
+from app.core.security import verify_password
+from app.db.repositories.account_repo import AccountRepository
+from app.schemas.auth import AccountExportResponse
+from app.storage.base import StorageBackend
+
+logger = get_logger(__name__)
+
+
+class AccountService:
+    """Coordinates right-to-portability export and re-authenticated account erasure."""
+
+    def __init__(self, repo: AccountRepository) -> None:
+        self.repo = repo
+
+    async def export_user_data(self, user_id: UUID) -> AccountExportResponse:
+        """Assemble JSON export of all personal data owned by user_id without secrets."""
+        bundle = await self.repo.load_export_bundle(user_id)
+        if bundle is None:
+            raise UnauthorizedError("Account is unavailable.")
+
+        u = bundle.user
+        pref = bundle.preference
+        pref_dict = (
+            {
+                "id": str(pref.id),
+                "opportunity_types": list(pref.opportunity_types),
+                "desired_roles": list(pref.desired_roles),
+                "locations": list(pref.locations),
+                "remote_ok": pref.remote_ok,
+                "min_stipend_inr": pref.min_stipend_inr,
+                "min_salary_inr": pref.min_salary_inr,
+                "graduation_year": pref.graduation_year,
+                "notification_channels": list(pref.notification_channels),
+                "digest_time_local": pref.digest_time_local.isoformat(),
+                "deadline_reminder_days": list(pref.deadline_reminder_days),
+                "quiet_hours_start": (
+                    pref.quiet_hours_start.isoformat() if pref.quiet_hours_start else None
+                ),
+                "quiet_hours_end": (
+                    pref.quiet_hours_end.isoformat() if pref.quiet_hours_end else None
+                ),
+                "created_at": pref.created_at.isoformat(),
+                "updated_at": pref.updated_at.isoformat(),
+            }
+            if pref is not None
+            else None
+        )
+
+        resumes_out = [
+            {
+                "id": str(r.id),
+                "original_filename": r.original_filename,
+                "mime_type": r.mime_type,
+                "size_bytes": r.size_bytes,
+                "file_sha256": r.file_sha256,
+                "extracted_text": r.extracted_text,
+                "extracted_links": r.extracted_links,
+                "extraction_method": r.extraction_method,
+                "status": r.status,
+                "version_number": r.version_number,
+                "is_active": r.is_active,
+                "uploaded_at": r.uploaded_at.isoformat(),
+                "updated_at": r.updated_at.isoformat(),
+            }
+            for r in bundle.resumes
+        ]
+
+        profiles_out = [
+            {
+                "id": str(p.id),
+                "resume_id": str(p.resume_id),
+                "version_number": p.version_number,
+                "profile_json": p.profile_json,
+                "profile_text": p.profile_text,
+                "confirmed_by_user": p.confirmed_by_user,
+                "confirmed_at": p.confirmed_at.isoformat() if p.confirmed_at else None,
+                "is_active": p.is_active,
+                "created_at": p.created_at.isoformat(),
+                "updated_at": p.updated_at.isoformat(),
+                "skills": [
+                    {
+                        "raw_name": sk.raw_name,
+                        "normalized_name": sk.normalized_name,
+                        "category": sk.category,
+                        "evidence": sk.evidence,
+                        "source": sk.source,
+                        "confidence": sk.confidence,
+                        "user_confirmed": sk.user_confirmed,
+                    }
+                    for sk in bundle.profile_skills_by_profile.get(p.id, [])
+                ],
+            }
+            for p in bundle.profiles
+        ]
+
+        statuses_out = [
+            {
+                "job_id": str(st.job_id),
+                "job_title": job.title,
+                "company": job.company,
+                "apply_url": job.apply_url,
+                "status": st.status,
+                "created_at": st.created_at.isoformat(),
+                "updated_at": st.updated_at.isoformat(),
+            }
+            for st, job in bundle.job_statuses
+        ]
+
+        matches_out = [
+            {
+                "id": str(m.id),
+                "profile_id": str(m.profile_id),
+                "job_id": str(m.job_id),
+                "job_title": job.title,
+                "company": job.company,
+                "apply_url": job.apply_url,
+                "skill_overlap_score": m.skill_overlap_score,
+                "semantic_score": m.semantic_score,
+                "candidate_score": m.candidate_score,
+                "llm_fit_score": m.llm_fit_score,
+                "final_score": m.final_score,
+                "priority": m.priority,
+                "matched_skills": list(m.matched_skills),
+                "missing_skills": list(m.missing_skills),
+                "reasons": list(m.reasons),
+                "red_flags": list(m.red_flags),
+                "created_at": m.created_at.isoformat(),
+                "updated_at": m.updated_at.isoformat(),
+            }
+            for m, job in bundle.matches
+        ]
+
+        notifications_out = [
+            {
+                "id": str(n.id),
+                "job_id": str(n.job_id) if n.job_id else None,
+                "kind": n.kind,
+                "channel": n.channel,
+                "status": n.status,
+                "payload_json": n.payload_json,
+                "sent_at": n.sent_at.isoformat() if n.sent_at else None,
+                "read_at": n.read_at.isoformat() if n.read_at else None,
+                "created_at": n.created_at.isoformat(),
+            }
+            for n in bundle.notifications
+        ]
+
+        await self.repo.add_audit_event(
+            user_id=user_id,
+            event="account_exported",
+            meta_json={
+                "resumes": len(resumes_out),
+                "profiles": len(profiles_out),
+                "matches": len(matches_out),
+            },
+        )
+        await self.repo.session.commit()
+        logger.info("User account data exported", extra={"extra_fields": {"user_id": str(user_id)}})
+
+        return AccountExportResponse(
+            exported_at=datetime.now(UTC),
+            user={
+                "id": str(u.id),
+                "email": u.email,
+                "full_name": u.full_name,
+                "timezone": u.timezone,
+                "email_verified": u.email_verified,
+                "consent_version": u.consent_version,
+                "consent_at": u.consent_at.isoformat(),
+                "created_at": u.created_at.isoformat(),
+                "updated_at": u.updated_at.isoformat(),
+            },
+            preferences=pref_dict,
+            resumes=resumes_out,
+            profiles=profiles_out,
+            job_statuses=statuses_out,
+            matches=matches_out,
+            notifications=notifications_out,
+        )
+
+    async def delete_account(
+        self,
+        *,
+        user_id: UUID,
+        password: str,
+        confirmation: str,
+        storage: StorageBackend,
+    ) -> int:
+        """Verify password + explicit confirmation, delete DB data & stored resumes."""
+        user = await self.repo.get_user_by_id(user_id)
+        if user is None or not user.is_active:
+            raise UnauthorizedError("Account is unavailable.")
+
+        if not verify_password(password, user.password_hash):
+            await self.repo.add_audit_event(user_id=user_id, event="account_delete_failed_auth")
+            await self.repo.session.commit()
+            raise UnauthorizedError("Incorrect password.", code="INVALID_CREDENTIALS")
+
+        if confirmation.strip() != "DELETE":
+            raise ValidationDomainError(
+                "Please type DELETE to confirm permanent account deletion.",
+                details={"field": "confirmation"},
+            )
+
+        storage_keys = await self.repo.list_resume_storage_keys(user_id)
+        await self.repo.add_audit_event(
+            user_id=None,
+            event="account_deleted",
+            meta_json={"resumes_deleted": len(storage_keys)},
+        )
+        await self.repo.delete_user_cascade(user_id)
+        await self.repo.session.commit()
+
+        for key in storage_keys:
+            try:
+                await storage.delete(key)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Failed to unlink stored resume file after account deletion",
+                    extra={"extra_fields": {"storage_key": key, "err": type(exc).__name__}},
+                )
+
+        logger.info(
+            "User account permanently deleted",
+            extra={"extra_fields": {"user_id": str(user_id), "files_removed": len(storage_keys)}},
+        )
+        return len(storage_keys)

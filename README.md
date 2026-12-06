@@ -8,12 +8,17 @@ AI-assisted internship and job discovery platform built for students in India. U
 
 ### Prerequisites
 - **Docker** & **Docker Compose** (`postgres` with `pgvector` + `mailpit`)
-- **Python 3.12+** & **`uv`** (`winget install --id=astral-sh.uv -e` on Windows, or `curl -LsSf https://astral.sh/uv/install.sh | sh` on macOS/Linux)
+- **Python 3.12+** & **`uv`** (`winget install --id=astral-sh.uv -e` on Windows, or `curl -LsSf https://astral.sh/uv/install.sh | sh` on macOS/Linux; alternatively use standard `python -m venv`)
 - **Node.js 24+** (`npm 11+`, required by `frontend/package-lock.json`; see `.nvmrc`) & **npm**
+- **GNU Make** *(optional on Windows — e.g. Git Bash/WSL or `winget install ezwinports.make`; every `make` target has a direct cross-platform CLI equivalent below)*
 
 ### 1. Configure Environment & Start Backing Services
 ```bash
+# macOS / Linux / Git Bash:
 cp .env.example .env
+# Windows PowerShell:
+# Copy-Item .env.example .env
+
 docker compose up -d
 ```
 Set your API keys in `.env` (keep `GEMINI_TIER=free` for synthetic/owner-only dev; switch to `paid` and enable Zero Data Retention in Groq Data Controls before any real user data is processed):
@@ -23,8 +28,8 @@ Set your API keys in `.env` (keep `GEMINI_TIER=free` for synthetic/owner-only de
 ### 2. Migrate & Run Native Dev Processes
 ```bash
 # Terminal 1 — Backend API (from backend/)
-uv sync --all-groups
-uv run alembic upgrade head
+uv sync --all-groups          # or: python -m venv .venv && .\.venv\Scripts\python.exe -m pip install -e . --group dev
+uv run alembic upgrade head   # or: .\.venv\Scripts\alembic.exe upgrade head
 uv run python -m app.cli serve
 
 # Terminal 2 — Worker (from backend/, optional in M0–M7)
@@ -43,10 +48,16 @@ Local URLs:
 
 ---
 
-## Testing & Database Safety
+## Testing, UI QA & Maintenance
 
 - Integration tests run against `TEST_DATABASE_URL` (default `getswydd_test`), **never** the dev database `getswydd`.
 - `docker-compose.yml` creates `getswydd_test` on fresh initialization via `infra/postgres/init-test-db.sql`, and `backend/tests/conftest.py` auto-creates missing `*_test` databases while refusing to run `drop_all()` unless the target database name ends with `_test`.
+- Verification commands (from repository root via `make`, or run directly inside `backend/` & `frontend/` if `make` is not installed):
+  - `make lint` — Python `ruff check`, `ruff format --check`, `mypy`, plus frontend `eslint` and `tsc`
+  - `make test` — Full backend unit + Postgres integration suite (`pytest -v`) and frontend Vitest suite
+  - `make ui-check` — Generates PDF/DOCX test fixtures and runs Playwright visual/Axe QA + Lighthouse mobile audit (requires built/running servers; for production CSP & Lighthouse, start `uvicorn` + `next start` or point `PLAYWRIGHT_BASE_URL`)
+  - `make eval` — Runs synthetic Phase 1 offline evaluation suite (resume, deadline, and LOPO match evals)
+  - `cd backend && uv run python -m app.cli cleanup-retention --dry-run` — Previews 30-day unconfirmed resume and 90-day stale match cleanup before enabling `ENABLE_DAILY_RETENTION_CLEANUP=true`
 
 ---
 
@@ -61,7 +72,10 @@ Local URLs:
 - [Phase 1 Kickoff Brief](docs/PROJECT_BRIEF.md)
 - [Standing Rules](AGENTS.md)
 - [Architecture Decisions](docs/decisions.md)
+- [Data Model](docs/data-model.md)
+- [Prompt Registry](docs/prompts.md)
 - [Verified Stack Research](docs/research.md)
 - [Job Sources & Compliance](docs/sources.md)
 - [Design System](docs/design-system.md)
 - [Privacy & Third-Party LLM Disclosures](docs/privacy.md)
+- [Phase 2 Extension Points](docs/phase2-extension-points.md)
