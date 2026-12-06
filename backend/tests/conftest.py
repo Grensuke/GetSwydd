@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from app.api.resumes import (
@@ -52,6 +53,19 @@ async def _ensure_safe_test_database(test_db_url: str) -> None:
                 await conn.execute(text(f'CREATE DATABASE "{db_name}"'))
     finally:
         await admin_engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _stub_smtp_delivery(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Stub aiosmtplib.send across all tests so pytest never fills dev Mailpit."""
+    sent_messages: list[dict[str, Any]] = []
+
+    async def _fake_send(message: Any, **kwargs: Any) -> tuple[dict[str, str], str]:
+        sent_messages.append({"message": message, "kwargs": kwargs})
+        return ({}, "250 OK (stub)")
+
+    monkeypatch.setattr("aiosmtplib.send", _fake_send)
+    return sent_messages
 
 
 @pytest.fixture
