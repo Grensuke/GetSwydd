@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { BrandWordmark } from "@/components/brand-wordmark";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -38,21 +38,78 @@ function isRouteActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+export const NOTIFICATIONS_UNREAD_EVENT = "getswydd:notifications-unread";
+
+export function dispatchUnreadCountUpdate(count: number) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent<number>(NOTIFICATIONS_UNREAD_EVENT, { detail: count }));
+  }
+}
+
+function formatBadgeCount(count: number): string {
+  return count > 99 ? "99+" : String(count);
+}
+
 export function AppShell({
   initialUser,
+  initialUnreadCount = 0,
   children,
 }: {
   initialUser: UserPublic;
+  initialUnreadCount?: number;
   children: ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [unreadOverride, setUnreadOverride] = useState<{ base: number; value: number } | null>(
+    null,
+  );
+  const unreadCount =
+    unreadOverride !== null && unreadOverride.base === initialUnreadCount
+      ? unreadOverride.value
+      : initialUnreadCount;
   const [resending, setResending] = useState(false);
   const [resendFeedback, setResendFeedback] = useState<{
     kind: "success" | "error";
     text: string;
   } | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+
+  useEffect(() => {
+    function handleUnreadEvent(ev: Event) {
+      const custom = ev as CustomEvent<number>;
+      if (typeof custom.detail === "number" && custom.detail >= 0) {
+        setUnreadOverride({ base: initialUnreadCount, value: custom.detail });
+      }
+    }
+    window.addEventListener(NOTIFICATIONS_UNREAD_EVENT, handleUnreadEvent);
+    return () => window.removeEventListener(NOTIFICATIONS_UNREAD_EVENT, handleUnreadEvent);
+  }, [initialUnreadCount]);
+
+  useEffect(() => {
+    let active = true;
+    async function syncUnreadCount() {
+      try {
+        const res = await apiClient.GET("/api/v1/notifications", {
+          params: { query: { limit: 1, offset: 0 } },
+        });
+        if (
+          active &&
+          res?.response?.ok &&
+          res.data &&
+          typeof res.data.unread_count === "number"
+        ) {
+          setUnreadOverride({ base: initialUnreadCount, value: res.data.unread_count });
+        }
+      } catch {
+        // Ignore silent background badge refresh errors cleanly.
+      }
+    }
+    void syncUnreadCount();
+    return () => {
+      active = false;
+    };
+  }, [pathname, initialUnreadCount]);
 
   async function handleResendVerification() {
     setResending(true);
@@ -107,7 +164,16 @@ export function AppShell({
                 )}
               >
                 <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                <span className="truncate">{label}</span>
+                <span className="flex-1 truncate">{label}</span>
+                {href === "/notifications" && unreadCount > 0 ? (
+                  <span
+                    data-testid="sidebar-unread-badge"
+                    className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-accent px-1.5 py-0.5 font-mono text-[12px] font-medium leading-none text-accent-fg tabular-nums"
+                  >
+                    {formatBadgeCount(unreadCount)}
+                    <span className="sr-only"> unread</span>
+                  </span>
+                ) : null}
               </Link>
             );
           })}
@@ -230,7 +296,18 @@ export function AppShell({
                   active ? "bg-accent-soft text-accent" : "text-text-muted hover:text-text",
                 )}
               >
-                <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+                <span className="relative inline-flex">
+                  <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+                  {href === "/notifications" && unreadCount > 0 ? (
+                    <span
+                      data-testid="mobile-unread-badge"
+                      className="absolute -right-2.5 -top-1.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-accent px-1 font-mono text-[12px] font-medium leading-[16px] text-accent-fg tabular-nums"
+                    >
+                      {formatBadgeCount(unreadCount)}
+                      <span className="sr-only"> unread</span>
+                    </span>
+                  ) : null}
+                </span>
                 <span>{label}</span>
               </Link>
             );

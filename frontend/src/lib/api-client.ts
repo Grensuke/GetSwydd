@@ -32,6 +32,11 @@ export type SavedJobsListResponse = components["schemas"]["SavedJobsListResponse
 export type JobStatusUpdateResponse = components["schemas"]["JobStatusUpdateResponse"];
 export type ApplyPriority = MatchItemPublic["priority"];
 export type UserJobStatus = MatchItemPublic["user_status"];
+export type NotificationPublic = components["schemas"]["NotificationPublic"];
+export type NotificationKind = NotificationPublic["kind"];
+export type NotificationListResponse = components["schemas"]["NotificationListResponse"];
+export type NotificationReadResponse = components["schemas"]["NotificationReadResponse"];
+export type NotificationReadAllResponse = components["schemas"]["NotificationReadAllResponse"];
 
 export interface ApiErrorBody {
   error?: {

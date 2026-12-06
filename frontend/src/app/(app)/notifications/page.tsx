@@ -1,26 +1,29 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
 
-import { EmptyState } from "@/components/empty-state";
-import { Button } from "@/components/ui/button";
+import { NotificationsCenter } from "@/components/notifications-center";
+import { SessionUnavailable } from "@/components/session-unavailable";
+import { getServerNotifications, getServerSession } from "@/lib/server-auth";
 
-export default function NotificationsPage() {
+export default async function NotificationsPage() {
+  const { user, needsRefresh, temporaryError } = await getServerSession();
+  if (temporaryError) {
+    return <SessionUnavailable retryHref="/notifications" />;
+  }
+  if (!user) {
+    if (needsRefresh) {
+      redirect("/api/v1/auth/session?next=%2Fnotifications");
+    }
+    redirect("/login");
+  }
+
+  const { data, errorStatus } = await getServerNotifications({ limit: 30, offset: 0 });
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text">Notifications</h1>
-        <p className="mt-1 text-[16px] text-text-muted">
-          Configure daily digest cadence, match score threshold, and deadline reminders.
-        </p>
-      </div>
-      <EmptyState
-        title="No notifications yet"
-        description="Once verified and matched, you will receive high-fit email digests and in-app notifications here."
-        action={
-          <Button asChild variant="outline" className="min-h-[44px]">
-            <Link href="/settings">Review timezone</Link>
-          </Button>
-        }
-      />
-    </div>
+    <NotificationsCenter
+      initialData={data}
+      initialErrorStatus={errorStatus}
+      timezone={user.timezone}
+      emailVerified={user.email_verified}
+    />
   );
 }

@@ -1,0 +1,101 @@
+import type { NotificationListResponse, NotificationPublic } from "@/lib/api-client";
+
+export const MOCK_NOTIFICATIONS: NotificationPublic[] = [
+  {
+    id: "7b2a1111-1111-4111-8111-111111111111",
+    job_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    kind: "new_strong_match",
+    channel: "inapp",
+    status: "sent",
+    payload_json: {
+      job_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      title: "Software Engineer Intern (Backend Platforms)",
+      company: "Razorpay",
+      opportunity_type: "internship",
+      location: "Bengaluru",
+      is_remote: false,
+      final_score: 65.8,
+      priority: "good_fit",
+      reasons: [
+        "Matches your Python, FastAPI, and PostgreSQL skill evidence.",
+        "Secondary fit: Bengaluru aligns with your preferred cities.",
+      ],
+      apply_url: "https://razorpay.com/jobs/backend-intern",
+    },
+    scheduled_for: "2026-12-06T03:00:00Z",
+    sent_at: "2026-12-06T03:00:12Z",
+    read_at: null,
+    created_at: "2026-12-06T03:00:12Z",
+  },
+  {
+    id: "7b2a2222-2222-4222-8222-222222222222",
+    job_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    kind: "deadline_reminder",
+    channel: "inapp",
+    status: "sent",
+    payload_json: {
+      job_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      title: "SDE Intern — Cloud Infrastructure",
+      company: "Atlassian",
+      opportunity_type: "internship",
+      location: "Bengaluru",
+      is_remote: true,
+      deadline: "2026-12-09",
+      deadline_source: "source_field",
+      days_left: 3,
+      apply_url: "https://www.atlassian.com/company/careers/details/example",
+    },
+    scheduled_for: "2026-12-06T02:30:00Z",
+    sent_at: "2026-12-06T02:30:05Z",
+    read_at: null,
+    created_at: "2026-12-06T02:30:05Z",
+  },
+  {
+    id: "7b2a3333-3333-4333-8333-333333333333",
+    job_id: null,
+    kind: "daily_digest",
+    channel: "inapp",
+    status: "sent",
+    payload_json: {
+      digest_date: "2026-12-05",
+      new_matches_count: 2,
+      upcoming_deadlines_count: 1,
+      matches: [
+        {
+          job_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          title: "Full Stack Developer Intern",
+          company: "Zerodha",
+          final_score: 63.2,
+        },
+        {
+          job_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          title: "Product Engineering Intern",
+          company: "Groww",
+          final_score: 60.4,
+        },
+      ],
+      deadlines: [
+        {
+          job_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+          title: "Graduate Engineer Trainee — Platform",
+          company: "BrowserStack",
+          deadline: "2026-12-06",
+          days_left: 1,
+        },
+      ],
+    },
+    scheduled_for: "2026-12-05T02:30:00Z",
+    sent_at: "2026-12-05T02:30:08Z",
+    read_at: "2026-12-05T05:10:00Z",
+    created_at: "2026-12-05T02:30:08Z",
+  },
+];
+
+export const MOCK_NOTIFICATION_LIST_RESPONSE: NotificationListResponse = {
+  items: MOCK_NOTIFICATIONS,
+  total: MOCK_NOTIFICATIONS.length,
+  unread_count: 2,
+  limit: 30,
+  offset: 0,
+  has_more: false,
+};
