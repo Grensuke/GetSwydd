@@ -143,13 +143,17 @@ class EmailService:
         text_body: str,
         html_body: str,
         settings_url: str,
+        unsubscribe_url: str | None = None,
     ) -> None:
         """Send a notification email and raise on SMTP error so dispatcher can retry."""
         msg = EmailMessage()
         msg["From"] = self.settings.email_from
         msg["To"] = to_email
         msg["Subject"] = subject
-        msg["List-Unsubscribe"] = f"<{settings_url}>"
+        target_unsub = unsubscribe_url or settings_url
+        msg["List-Unsubscribe"] = f"<{target_unsub}>"
+        if unsubscribe_url:
+            msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
         msg.set_content(text_body)
         msg.add_alternative(html_body, subtype="html")
 

@@ -14,7 +14,7 @@ from app.db.models.match import Match, UserJobStatus
 from app.db.models.notification import Notification
 from app.db.models.preference import Preference
 from app.db.models.profile import Profile
-from app.db.models.user import User
+from app.db.models.user import AuditEvent, User
 
 
 @dataclass(frozen=True, slots=True)
@@ -377,3 +377,37 @@ class NotificationRepository:
         )
         rows = (await self.db.execute(stmt)).all()
         return [(str(k), str(c), str(s), int(cnt)) for k, c, s, cnt in rows]
+
+    async def is_active_user(self, user_id: UUID) -> bool:
+        """Return True when user_id exists and is active."""
+        stmt = select(User.id).where(User.id == user_id, User.is_active.is_(True))
+        return (await self.db.execute(stmt)).scalar_one_or_none() is not None
+
+    async def disable_email_channel(self, user_id: UUID) -> bool:
+        """Remove 'email' from user preferences cleanly, preserving 'inapp' channel."""
+        if not await self.is_active_user(user_id):
+            return False
+
+        pref = (
+            await self.db.execute(select(Preference).where(Preference.user_id == user_id))
+        ).scalar_one_or_none()
+        if pref is None:
+            pref = Preference(
+                user_id=user_id,
+                notification_channels=["inapp"],
+            )
+            self.db.add(pref)
+        else:
+            pref.notification_channels = [
+                ch for ch in (pref.notification_channels or []) if ch != "email"
+            ]
+
+        self.db.add(
+            AuditEvent(
+                user_id=user_id,
+                event="email_unsubscribed",
+                meta_json={},
+            )
+        )
+        await self.db.flush()
+        return True

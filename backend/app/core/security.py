@@ -81,6 +81,46 @@ def decode_access_token(token: str, settings: Settings) -> UUID:
         raise UnauthorizedError("Invalid session subject.") from exc
 
 
+def create_unsubscribe_token(user_id: UUID, *, settings: Settings) -> str:
+    """Sign a stateless HS256 JWT authorizing RFC 8058 email unsubscription."""
+    now = datetime.now(UTC)
+    payload: dict[str, Any] = {
+        "sub": str(user_id),
+        "type": "email_unsubscribe",
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(days=settings.unsubscribe_token_days)).timestamp()),
+    }
+    return jwt.encode(payload, settings.jwt_secret.get_secret_value(), algorithm="HS256")
+
+
+def decode_unsubscribe_token(token: str, settings: Settings) -> UUID:
+    """Verify signed RFC 8058 unsubscribe JWT and return target user UUID."""
+    try:
+        payload = jwt.decode(
+            token,
+            settings.jwt_secret.get_secret_value(),
+            algorithms=["HS256"],
+        )
+    except jwt.PyJWTError as exc:
+        raise UnauthorizedError(
+            "This unsubscribe link is invalid or has expired.",
+            code="INVALID_UNSUBSCRIBE_TOKEN",
+        ) from exc
+
+    if payload.get("type") != "email_unsubscribe" or not payload.get("sub"):
+        raise UnauthorizedError(
+            "This unsubscribe link is invalid or has expired.",
+            code="INVALID_UNSUBSCRIBE_TOKEN",
+        )
+    try:
+        return UUID(str(payload["sub"]))
+    except ValueError as exc:
+        raise UnauthorizedError(
+            "This unsubscribe link is invalid or has expired.",
+            code="INVALID_UNSUBSCRIBE_TOKEN",
+        ) from exc
+
+
 def set_auth_cookies(
     response: Response,
     *,
