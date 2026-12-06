@@ -68,7 +68,19 @@
 
 ---
 
-## 3. Known Items & Next Step
+## 3. Pre-Launch Checklist (Before Opening to Real External Users)
+
+1. **CSP Nonce Hardening (`frontend/next.config.ts` / `frontend/src/proxy.ts`):** Production `Content-Security-Policy` currently allows `'unsafe-inline'` for `script-src` and `style-src` (Next.js App Router runtime/Tailwind compatibility). Migrate to per-request nonce-based CSP before public production launch.
+2. **Production API Origin in `connect-src`:** Add the explicit production API origin to CSP `connect-src` if frontend and backend deploy on separate origins rather than a same-origin reverse proxy rewrite.
+3. **`GEMINI_TIER=paid` for Semantic Matching:** Switch from `GEMINI_TIER=free` (which blocks all real-user Gemini calls including profile embeddings and scanned-PDF fallback) to `GEMINI_TIER=paid`, or switch embeddings to an approved alternative embedding backend.
+4. **Groq Paid Tier + Zero Data Retention (ZDR):** Upgrade Groq above ~7–8 active users/day (`125k` post-reserve TPD ÷ `15k`/user daily cap) and verify ZDR is enabled in GroqCloud Console -> Data Controls before real user resumes are processed.
+5. **Real SMTP & Domain Authentication:** Replace Mailpit with a real SMTP provider (`SMTP_HOST`, `SMTP_PORT=587` STARTTLS, verified `EMAIL_FROM`) and verify DNS SPF, DKIM, and DMARC records plus RFC 8058 unsubscribe headers.
+6. **Always-On Worker & Heartbeat Alert:** Run `python -m app.scheduler.worker` in a dedicated always-on single-replica container with uptime/heartbeat alerting if the `06:00 IST` daily pipeline run misses or stalls.
+7. **Retention Cleanup Gate:** Keep `ENABLE_DAILY_RETENTION_CLEANUP=false` (automatic retention purge in `run-daily` disabled) until explicitly approved by Hero.
+
+---
+
+## 4. Known Items & Next Step
 
 - **Dev Seed Notifications:** Hero's `6` dev-seeded notifications (`dev-seed:%`) remain in the local dev DB until Hero confirms `/notifications` check is complete.
 - **Auto-Retention Flag:** `ENABLE_DAILY_RETENTION_CLEANUP` remains `false` by default until Hero approves enabling automated daily purges.
