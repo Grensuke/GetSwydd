@@ -15,6 +15,8 @@ export interface HeatwaveProps extends HTMLAttributes<HTMLDivElement> {
   colors?: string[];
   backgroundColor?: string;
   source?: HeatwaveSource;
+  originX?: number;
+  originY?: number;
   tilt?: number;
   spacing?: number;
   spread?: number;
@@ -264,18 +266,36 @@ const createProgram = (gl: WebGL2RenderingContext): Program | null => {
   return { program, uniforms };
 };
 
-const placeSource = (source: HeatwaveSource, aspect: number) => {
-  if (source === 'top') return { x: 0.5, y: 0.92, angle: Math.PI, scale: 1 };
-  if (source === 'left') return { x: 0.08, y: 0.5, angle: Math.PI / 2, scale: 1 / aspect };
-  if (source === 'right') return { x: 0.92, y: 0.5, angle: -Math.PI / 2, scale: 1 / aspect };
-  if (source === 'center') return { x: 0.5, y: 0.5, angle: 0, scale: 1.84 };
-  return { x: 0.5, y: 0.08, angle: 0, scale: 1 };
+const placeSource = (source: HeatwaveSource, aspect: number, originX?: number, originY?: number) => {
+  if (source === 'top') return { x: originX ?? 0.5, y: originY ?? 0.92, angle: Math.PI, scale: 1 };
+  if (source === 'left') {
+    const x = originX ?? 0.08;
+    return {
+      x,
+      y: originY ?? 0.5,
+      angle: Math.PI / 2,
+      scale: (1 / aspect) * (0.92 / Math.max(0.2, 1 - x))
+    };
+  }
+  if (source === 'right') {
+    const x = originX ?? 0.92;
+    return {
+      x,
+      y: originY ?? 0.5,
+      angle: -Math.PI / 2,
+      scale: (1 / aspect) * (0.92 / Math.max(0.2, x))
+    };
+  }
+  if (source === 'center') return { x: originX ?? 0.5, y: originY ?? 0.5, angle: 0, scale: 1.84 };
+  return { x: originX ?? 0.5, y: originY ?? 0.08, angle: 0, scale: 1 };
 };
 
 const Heatwave = ({
   colors = DEFAULT_COLORS,
   backgroundColor = 'transparent',
   source = 'bottom',
+  originX,
+  originY,
   tilt = 0,
   spacing = 1,
   spread = 1,
@@ -308,6 +328,8 @@ const Heatwave = ({
     colors: palette,
     backgroundColor: String(backgroundColor || 'transparent'),
     source: (SOURCES.includes(source) ? source : 'bottom') as HeatwaveSource,
+    originX: originX !== undefined ? clamp(num(originX, 0.5), 0, 1) : undefined,
+    originY: originY !== undefined ? clamp(num(originY, 0.5), 0, 1) : undefined,
     tilt: clamp(num(tilt, 0), -180, 180),
     spacing: clamp(num(spacing, 1), 0.2, 4),
     spread: clamp(num(spread, 1), 0.1, 6),
@@ -427,7 +449,7 @@ const Heatwave = ({
       const w = canvas.width;
       const h = canvas.height;
       const aspect = state.width / state.height;
-      const place = placeSource(s.source, aspect);
+      const place = placeSource(s.source, aspect, s.originX, s.originY);
       const u = scene.uniforms;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, w, h);

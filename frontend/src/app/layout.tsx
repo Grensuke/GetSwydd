@@ -17,7 +17,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "GetSwydd — Your next internship, found while you sleep",
+  title: "GetSwydd",
   description:
     "Upload your resume once. GetSwydd reads it, finds opportunities that fit, and tells you before deadlines slip.",
 };
