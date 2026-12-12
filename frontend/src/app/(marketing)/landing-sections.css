@@ -1,0 +1,7 @@
+/* Post-hero GSAP landing section styles */
+
+.gs-marquee-outline {
+  color: #183f60;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2px rgba(234, 244, 230, 0.52);
+}
