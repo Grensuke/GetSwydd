@@ -1,16 +1,16 @@
 .hero-stage {
   position: relative;
+  isolation: isolate;
   width: 100%;
   height: 100dvh;
   min-height: 560px;
   overflow: hidden;
-  background-color: #183f60;
+  background-color: #ffffff;
 }
 
 .hero-heatwave-layer {
   position: absolute;
   inset: 0;
-  z-index: 0;
 }
 
 .hero-brand {
@@ -25,28 +25,70 @@
   height: 44px;
 }
 
-.hero-quote {
+.hero-middle-row {
   position: absolute;
-  top: 68px;
-  left: 12px;
-  z-index: 10;
-  width: min(260px, calc(100% - 24px));
+  top: 62px;
+  right: 0;
+  left: 0;
+  padding: 0 12px;
+  pointer-events: none;
+}
+
+.hero-columns {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 6px 16px;
+}
+
+.hero-quote {
+  grid-column: 1 / -1;
+  width: min(240px, 100%);
 }
 
 .hero-quote-warp {
-  height: 156px;
+  height: 104px;
+}
+
+.hero-editorial-col {
+  padding-left: 18px;
+  color: #ffffff;
+  mix-blend-mode: difference;
+}
+
+.hero-editorial-col--future {
+  padding-left: 0;
+}
+
+.hero-editorial-text {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: clamp(1.15rem, 4.5vw, 1.5rem);
+  font-weight: 500;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  white-space: pre-line;
+}
+
+.hero-editorial-text--future {
+  font-size: clamp(2.45rem, 8.2vw, 3rem);
+  font-weight: 600;
+  line-height: 0.98;
+  letter-spacing: -0.04em;
 }
 
 .hero-logo {
   position: absolute;
   bottom: 18px;
   left: 16px;
-  z-index: 20;
+  mix-blend-mode: difference;
 }
 
 .hero-logo-img {
   width: 80px;
   height: auto;
+  filter: invert(1);
 }
 
 .hero-cta {
@@ -56,10 +98,10 @@
   z-index: 20;
 }
 
-/* Mobile portrait & small phones (< 768px): stack quote cleanly above bottom-rising heatwave */
+/* Mobile portrait & small phones (< 768px): stack copy cleanly above bottom-rising heatwave */
 @media (max-width: 767px) {
   .hero-heatwave-layer {
-    top: 39%;
+    top: 52%;
     right: 0;
     bottom: 0;
     left: 0;
@@ -70,8 +112,9 @@
 
 @media (min-width: 375px) and (max-width: 767px) {
   .hero-heatwave-layer {
-    top: 35%;
+    top: 43%;
   }
+
   .hero-brand {
     top: 20px;
     left: 14px;
@@ -82,14 +125,29 @@
     height: 48px;
   }
 
+  .hero-middle-row {
+    top: clamp(72px, 9.5dvh, 92px);
+    padding: 0 14px;
+  }
+
+  .hero-columns {
+    gap: 10px 24px;
+  }
+
   .hero-quote {
-    top: clamp(80px, 12dvh, 112px);
-    left: 14px;
-    width: min(290px, calc(100% - 28px));
+    width: min(270px, 100%);
   }
 
   .hero-quote-warp {
-    height: clamp(160px, 23dvh, 210px);
+    height: clamp(114px, 15dvh, 134px);
+  }
+
+  .hero-editorial-col {
+    padding-left: 20px;
+  }
+
+  .hero-editorial-col--future {
+    padding-left: 0;
   }
 
   .hero-logo {
@@ -107,7 +165,7 @@
   }
 }
 
-/* Tablet (768px - 1023px): left-to-right split with generous margin before heatwave */
+/* Tablet (768px - 1023px): 3-column editorial hero across middle */
 @media (min-width: 768px) {
   .hero-stage {
     min-height: 600px;
@@ -123,15 +181,39 @@
     height: 58px;
   }
 
+  .hero-middle-row {
+    inset: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+  }
+
+  .hero-columns {
+    grid-template-columns: 210px auto auto;
+    align-items: start;
+    gap: clamp(1.25rem, 3vw, 2.5rem);
+  }
+
   .hero-quote {
-    top: 50%;
-    left: 20px;
-    width: 310px;
-    transform: translateY(-50%);
+    grid-column: auto;
+    width: 210px;
   }
 
   .hero-quote-warp {
-    height: 260px;
+    height: 170px;
+  }
+
+  .hero-editorial-col {
+    padding-top: 26px;
+    padding-left: 0;
+  }
+
+  .hero-editorial-text {
+    font-size: clamp(1.6rem, 3.2vw, 2.25rem);
+  }
+
+  .hero-editorial-text--future {
+    font-size: clamp(3.25rem, 6.8vw, 4.75rem);
   }
 
   .hero-logo {
@@ -161,13 +243,33 @@
     height: 64px;
   }
 
+  .hero-middle-row {
+    padding: 0 24px;
+  }
+
+  .hero-columns {
+    grid-template-columns: clamp(250px, 24vw, 330px) auto auto;
+    gap: clamp(2rem, 4.5vw, 5rem);
+  }
+
   .hero-quote {
-    left: 24px;
-    width: clamp(360px, 34vw, 460px);
+    width: clamp(250px, 24vw, 330px);
   }
 
   .hero-quote-warp {
-    height: 320px;
+    height: 225px;
+  }
+
+  .hero-editorial-col {
+    padding-top: 34px;
+  }
+
+  .hero-editorial-text {
+    font-size: clamp(2rem, 3.6vw, 3.25rem);
+  }
+
+  .hero-editorial-text--future {
+    font-size: clamp(3.75rem, 6.8vw, 6.25rem);
   }
 
   .hero-logo {
