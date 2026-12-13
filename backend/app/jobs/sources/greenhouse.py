@@ -14,6 +14,7 @@ from app.jobs.http import (
 )
 from app.jobs.models import RawJob
 from app.jobs.normalize import parse_deadline_date, parse_posted_at
+from app.jobs.policy import SourcePolicy
 from app.jobs.sources.base import JobSource
 
 
@@ -34,11 +35,13 @@ class GreenhouseSource(JobSource):
         max_raw_bytes: int = 16_384,
         max_description_chars: int = 30_000,
         target_timezone: str = "Asia/Kolkata",
+        source_policy: SourcePolicy | None = None,
     ) -> None:
         super().__init__(
             max_raw_bytes=max_raw_bytes,
             max_description_chars=max_description_chars,
             target_timezone=target_timezone,
+            source_policy=source_policy,
         )
         self.client = client
         self.board_token = board_token.strip()
@@ -69,6 +72,7 @@ class GreenhouseSource(JobSource):
 
     async def fetch(self, since: datetime | None = None) -> AsyncIterator[RawJob]:
         """Fetch all open jobs for one Greenhouse board via ?content=true (+ detail fallback)."""
+        self.require_policy("official_api")
         self.last_fetch_complete = True
         self.last_fetch_warnings = []
         self.last_fetch_errors = []

@@ -14,6 +14,7 @@ from app.jobs.http import (
 )
 from app.jobs.models import CompensationPeriod, RawJob
 from app.jobs.normalize import parse_posted_at
+from app.jobs.policy import SourcePolicy
 from app.jobs.sources.base import JobSource
 
 _LEVER_INTERVAL_MAP: dict[str, CompensationPeriod] = {
@@ -87,11 +88,13 @@ class LeverSource(JobSource):
         max_raw_bytes: int = 16_384,
         max_description_chars: int = 30_000,
         target_timezone: str = "Asia/Kolkata",
+        source_policy: SourcePolicy | None = None,
     ) -> None:
         super().__init__(
             max_raw_bytes=max_raw_bytes,
             max_description_chars=max_description_chars,
             target_timezone=target_timezone,
+            source_policy=source_policy,
         )
         self.client = client
         self.site = site.strip()
@@ -106,6 +109,7 @@ class LeverSource(JobSource):
 
     async def fetch(self, since: datetime | None = None) -> AsyncIterator[RawJob]:
         """Fetch all open postings for one Lever company site via ?mode=json."""
+        self.require_policy("official_api")
         self.last_fetch_complete = True
         self.last_fetch_warnings = []
         self.last_fetch_errors = []
