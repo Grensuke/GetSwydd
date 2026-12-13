@@ -371,3 +371,86 @@
   3. Build the post-hero sections — `StickyProjectShowcaseSection.tsx` (pinned project photo cards using static imports from `frontend/assets/` paired with blurred backdrop copies lifting in sync with rolling counter), `StatementCapabilitiesSection.tsx` (statement reveal, numbered capability rows, velocity-driven marquees), `StudentTimelineSection.tsx` (minimalist `#ffffff` two-column pipeline with sticky heading, GSAP-scrubbed vertical progress line synced with Lenis, and typographic workflow steps), `JobOrbitSection.tsx` (GSAP ScrollTrigger word reveal, viewport-spanning upper half-orbital dashed ellipses with horizontal looping job cards, and reactive central GetSwydd monogram), `FeaturesFaqSection.tsx` (three-column feature & FAQ accordion strip), and `FooterSection.tsx` (inverted-Heatwave closing stage with chameleon `mix-blend-mode: difference` headline, `SpecularButton` CTA, plain bottom-left, and bottom-right monogram + `Copyright 2026`) — using `gsap.matchMedia()` for `(prefers-reduced-motion)` gating and zero unused legacy marketing components.
 - **Why:** Keeps the creative landing experience fluid and visually distinctive while honoring `prefers-reduced-motion`, preserving CSP constraints, and isolating `ogl`, `lenis`, and `gsap` bundle weight to the marketing route.
 - **Alternatives rejected:** Global `ReactLenis` in `app/layout.tsx` (would alter scroll feel across dashboard forms/tables); deprecated `@studio-freight/react-lenis`; keeping unused prototype section components alongside the live GSAP layout.
+
+---
+
+## ADR-039 — Unstop Policy History: `allowed with guardrails` *(Amended by `ADR-045`)* (`2026-12-13`)
+
+- **Date:** 2026-12-13
+- **Update (`2026-12-13`, `P2-M0` spike & `ADR-045`):** The `P2-M0` feasibility spike confirmed that individual Unstop listing paths use **plural `/jobs/` and `/internships/`** (while singular `/job/` and `/internship/` appear in SEO/city landing routes) and that Unstop job/internship HTML pages are **JS-only Angular `<app-root>` shells** with zero JSON-LD or `__NEXT_DATA__`. Combined with Hero's browser inspection showing Unstop loads data via `/api/v2/public/competition/<id>?round_lang=1` (disallowed by `robots.txt` `Disallow: /api/*`), server-side fetching is now **permanently cancelled** in **`ADR-045`** (`allowed_methods: ["user_capture"]` only).
+- **Decision:** After Hero's review of Unstop's Terms of Service and `robots.txt` snapshot (captured `2026-12-13` and saved in `backend/tests/fixtures/unstop/robots.txt`), classify Unstop public `/job/` and `/internship/` pages as **`allowed with guardrails`** for GetSwydd Phase 2 (no written permission blocker; optional written partnership remains a future upgrade). Enforce strict guardrails:
+  1. Never log in as a student, store Unstop credentials, proxy-cache for unregistered visitors, use third-party scrapers (e.g., Apify), imply Unstop endorsement, or work around blocks/rate limits.
+  2. Never fetch registration pages (`/competitions/*/register`), profiles (`/u/*`, `/p/*`, `/pf/*`, `/directory/user/*`), attachments (`/api/get-attachment/*`), or unpermitted `/api/*` paths. Check every URL against `Protego` (`robots.txt`) before any request, falling under `User-agent: *` with an honest `GetSwyddBot/...` header carrying `UNSTOP_CONTACT_EMAIL` at `<= 1 req/s`.
+  3. On HTTP `403` or `429`, back off, automatically disable the source (`enabled=false`, record `last_error`), and require an explicit operator `enable-source` command (`ADR-030`) before resuming.
+  4. Store only minimal factual fields (capped description snippet, title, company, location, stipend/salary, deadline, skill tags) labelled `"Source: Unstop"` with a direct `apply_url` back to Unstop.
+- **Why:** Unstop's terms do not prohibit automated access, copying factual links, deep linking, or AI use on public listings, while `robots.txt` explicitly permits `/job/` and `/internship/`. Keeping fail-closed robots compliance, rate limiting, and `403`/`429` kill switches ensures zero abusive crawling even though `robots.txt` is a convention rather than a contract.
+- **Alternatives rejected:** Treating Unstop identically to `LinkedIn`/`Naukri`/`Internshala` (needlessly blocks high-value Indian student listings when terms allow it); crawling competitions, registrations, or user directories; bypassing rate limits or masking the bot's identity.
+
+---
+
+## ADR-040 — Code-Enforced Per-Source Method Policy (`SourcePolicy.require`) (`2026-12-13`)
+
+- **Date:** 2026-12-13
+- **Decision:** Model allowed ingestion methods (`official_api`, `public_fetch`, `user_capture`, `manual_csv`), sharing modes (`full` | `minimal_facts` | `none`), terms metadata, and kill switches in a declarative source policy config (`P2-M1`) enforced in code via `SourcePolicy.require(source, method)` inside ingestion services and adapters. Explicitly block `internshala`, `naukri`, and `linkedin` (`allowed_methods: []`), failing closed with `PolicyViolationError` recorded in `pipeline_runs.stats_json` without halting healthy sibling sources.
+- **Why:** Extends `ADR-004` and `ADR-026` by turning source terms rules in `docs/sources.md` from documentation into a non-bypassable runtime invariant across both automated ingestion and student capture.
+- **Alternatives rejected:** Documentation-only compliance checks or ad-hoc boolean flags scattered across adapters.
+
+---
+
+## ADR-041 — Shared Fetched Listings vs. Private Student-Captured Listings (`2026-12-13`)
+
+- **Date:** 2026-12-13
+- **Decision:** Keep fetched Unstop postings (`origin="unstop_fetch"`, `visibility="shared"`) visible across eligible users as minimal factual cards labelled `"Source: Unstop"`, whereas student-captured postings (`origin="user_capture"`, `visibility="private"`, P2-M3) remain strictly **private to `owner_user_id` by default**. Private listings are excluded from cross-user queries and cross-user deduplication, never supersede shared rows (`ADR-023`), are included in `GET /api/v1/me/export`, and are deleted by `DELETE /api/v1/me`. Optional student-to-community sharing is deferred to a post-P2-M3 checkpoint decision.
+- **Why:** Prevents unverified user-pasted text (or prompt-injection payloads inside arbitrary external job text) from polluting shared listings or leaking across student accounts under Phase 1/DPDP isolation rules.
+- **Alternatives rejected:** Auto-publishing student-pasted URLs/text into the shared catalog or allowing private postings to supersede shared ATS records.
+
+---
+
+## ADR-042 — Updated Source Dedupe Priority (`unstop = 30`) (`2026-12-13`)
+
+- **Date:** 2026-12-13
+- **Decision:** Extend `SOURCE_PRIORITY` (`app/jobs/models.py`, `ADR-023` cross-source dedupe tie-breaking) to **`greenhouse: 40`, `lever: 35`, `unstop: 30`, `manual_csv: 25`, `adzuna: 10`**.
+- **Why:** Direct employer ATS feeds (`greenhouse`, `lever`) remain the highest-authority primary postings and must outrank aggregators/boards when the same role matches on `canonical_key` (`ADR-023`). Structured public `unstop` listings (`30`) carry richer student-focused fields (location, stipend, deadline) than inconsistent hand-entered `manual_csv` rows (`25`) or snippet-truncated `adzuna` entries (`10`), while never overriding official company Greenhouse/Lever postings.
+- **Alternatives rejected:** Ranking `unstop` above `greenhouse`/`lever` (risks overwriting canonical employer ATS data) or below `adzuna` (`10`, which would let Adzuna snippets displace richer Unstop student details).
+
+---
+
+## ADR-043 — Chrome MV3 Extension-First Submission Assist (Supersedes Sandboxed Server Worker) (`2026-12-13`)
+
+- **Date:** 2026-12-13
+- **Decision:** Supersede Section 4 (`Sandboxed HITL Browser Worker Architecture`) of [docs/phase2-extension-points.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/phase2-extension-points.md) for Phase 2 in favor of a user-triggered **Chrome Manifest V3 extension** (`P2-M5`) running inside the student's own browser (`activeTab` + `scripting`, no background crawling, no stored platform credentials, dedicated scoped/revocable `extension_tokens` instead of session cookies). Retain `AutomatedATSProvider` strictly as a narrow future option only for ATS portals whose official APIs/terms explicitly permit programmatic submission.
+- **Why:** Avoids server-side Playwright containers holding third-party logins or hitting anti-bot walls, guarantees the server never touches Unstop registration/profile pages (`ADR-039`), and keeps every form fill strictly under explicit student click and visual review before the student submits.
+- **Alternatives rejected:** Building an ephemeral server-side Playwright browser worker pool for ATS/Unstop forms in Phase 2.
+
+---
+
+## ADR-044 — Phase 2 Milestone Order, `gmail.send` Scope & P2-M4 ZDR/Paid-Tier Gate (`2026-12-13`)
+
+- **Date:** 2026-12-13
+- **Decision:**
+  1. Execute Phase 2 in locked sequence: **`P2-M0` -> `P2-M1` (source policy/origin) -> `P2-M2` (Unstop fetcher, subject to P2-M0 Go/No-Go spike) -> `P2-M3` (private student capture) -> `P2-M4` (Apply Kit) -> `P2-M5` (MV3 Extension) -> `P2-M6` (optional Gmail send) -> `P2-M7` (Hardening & Release)**, with the core portfolio/demo flow complete after `P2-M4`.
+  2. Enforce a **hard prerequisite gate before starting `P2-M4`**: Hero must confirm Groq **Zero Data Retention (ZDR)** is enabled and **`GEMINI_TIER=paid`** (or embeddings switched to an approved local model) before storing phone/address `application_answers`, keeping `ADR-009` intact.
+  3. Restrict optional `P2-M6` Gmail sending strictly to the **`gmail.send`** OAuth scope (never read/modify scopes), running in Google "Testing" mode (`<100` users) for the demo, requiring per-email explicit approval with SHA-256 payload verification (`application_approval_logs`), encrypted token storage, daily caps, revoke support, and an `"Open in Gmail"` prefilled compose fallback.
+- **Why:** Running Unstop ingestion (`P2-M2`) before student capture (`P2-M3`) ensures immediate real student inventory feeds the shared matching/apply pipeline while keeping privacy-sensitive `application_answers` strictly blocked until third-party zero-retention/paid-tier guarantees are confirmed.
+- **Alternatives rejected:** Requesting broad Gmail read/modify scopes; collecting phone numbers and addresses before ZDR/paid-tier sign-off; building Phase 2 chat/GitHub/resume-tailoring features out of sequence.
+
+---
+
+## ADR-045 — Unstop: No Server-Side Fetch; Student-Side Capture Only (`2026-12-13`)
+
+- **Date:** 2026-12-13
+- **Amends:** `ADR-039`, `ADR-041`, and `ADR-044`
+- **Decision:**
+  1. **No server-side Unstop fetcher & no Unstop API requests:** Following the `P2-M0` spike (`NO_GO_JS_ONLY_REORDER_RECOMMENDED` — `/jobs/` and `/internships/` HTML pages are empty Angular `<app-root>` shells) and Hero's unauthenticated incognito browser inspection showing page data loads from `https://unstop.com/api/v2/public/competition/<id>?round_lang=1` (which falls under `Disallow: /api/*` because `robots.txt` allows only `/api/public/*`, **not** `/api/v2/public/*`), GetSwydd permanently eliminates server-side fetching (`public_fetch`) and API polling (`public_api`) for Unstop. Neither the backend server nor the browser extension may call or probe any Unstop API endpoint.
+  2. **Source policy restriction (`P2-M1`):** Unstop's `source_policy` allows **`["user_capture"]` only**. Both `"public_fetch"` (reason: JS-only Angular shell) and `"public_api"` (reason: `/api/v2/public/` disallowed by `robots.txt` `Disallow: /api/*`) are explicitly listed as refused and verified by unit/integration tests. No shared `unstop_fetch` rows exist (`ADR-041` shared-Unstop path retired; Unstop opportunities enter strictly as private student-captured rows).
+  3. **Extension rendered-DOM rule (`P2-M3` / `P2-M5`):** The Chrome MV3 extension reads **only** the rendered DOM of the page the student is currently viewing, strictly on explicit click, and makes **zero** background or extra HTTP requests to Unstop or any Unstop API.
+  4. **Final Phase 2 milestone order:**
+     - **`P2-M1`:** Source policy + `origin` / `source_label` fields
+     - **`P2-M2`:** Student capture (paste text; private to student)
+     - **`P2-M3`:** Extension 5a — `"Save to GetSwydd"` (rendered DOM on click)
+     - **`P2-M4`:** Apply kit *(still gated on Hero confirmation of Groq ZDR + `GEMINI_TIER=paid` or approved local embeddings)*
+     - **`P2-M5`:** Extension 5b/5c — Greenhouse/Lever and Unstop-apply-page autofill (student's browser only)
+     - **`P2-M6`:** Gmail send with per-email approval *(optional)*
+     - **`P2-M7`:** Hardening, accessibility/Lighthouse cleanup, and release
+- **Why:** Strictly upholds Section 13 `robots.txt` compliance without headless-browser workarounds, avoids sending requests to disallowed `/api/v2/public/*` endpoints, and delivers Unstop/opportunity workflows safely through explicit student capture and rendered-DOM extension assist.
+- **Alternatives rejected:** Running headless Playwright on the backend to execute Unstop's Angular app; probing or calling `/api/v2/public/*` despite `Disallow: /api/*`; having the extension query Unstop APIs directly.
