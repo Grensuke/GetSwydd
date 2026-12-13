@@ -11,6 +11,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
+from app.core.errors import PolicyViolationError
 from app.core.logging import get_logger
 from app.db.locks import acquire_pipeline_advisory_lock
 from app.db.models.job import JobSource as JobSourceModel
@@ -19,6 +20,7 @@ from app.jobs.dedupe import dedupe_raw_jobs_by_external_id
 from app.jobs.http import HostRateLimiterRegistry, redact_sensitive_text
 from app.jobs.models import RawJob, SourceRunStats
 from app.jobs.normalize import should_drop_by_seniority
+from app.jobs.policy import SourcePolicy
 from app.jobs.sources import (
     AdzunaSource,
     GreenhouseSource,
@@ -29,6 +31,13 @@ from app.jobs.sources import (
 
 logger = get_logger(__name__)
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
+_METHOD_BY_KIND: dict[str, str] = {
+    "adzuna": "official_api",
+    "greenhouse": "official_api",
+    "lever": "official_api",
+    "manual_csv": "manual_csv",
+}
+_AUTOMATED_KINDS = frozenset({"adzuna", "greenhouse", "lever", "manual_csv"})
 
 
 @dataclass(slots=True)
@@ -40,6 +49,7 @@ class IngestionRunResult:
     lock_acquired: bool
     sources: list[SourceRunStats]
     warnings: list[str] = field(default_factory=list)
+    policy_violations: list[dict[str, Any]] = field(default_factory=list)
 
     def to_stats_dict(self) -> dict[str, Any]:
         """Serialize aggregate and per-source ingestion stats cleanly."""
@@ -50,6 +60,8 @@ class IngestionRunResult:
         }
         if self.warnings:
             data["warnings"] = list(self.warnings)
+        if self.policy_violations:
+            data["policy_violations"] = list(self.policy_violations)
         return data
 
 
@@ -193,12 +205,16 @@ class JobIngestionService:
         settings: Settings,
         http_client: httpx.AsyncClient | None = None,
         boards_config: dict[str, Any] | None = None,
+        source_policy: SourcePolicy | None = None,
     ) -> None:
         self.engine = engine
         self.session_factory = session_factory
         self.settings = settings
         self.http_client = http_client
         self.boards_config = boards_config
+        self.source_policy = (
+            source_policy if source_policy is not None else SourcePolicy.load(settings)
+        )
 
     def _build_adapter(
         self,
@@ -208,6 +224,11 @@ class JobIngestionService:
         csv_path: Path | None,
         rate_limiter_registry: HostRateLimiterRegistry,
     ) -> JobSource:
+        if source_row.kind == "user_capture":
+            self.source_policy.require("user_capture", "public_fetch")
+        method = _METHOD_BY_KIND.get(source_row.kind, "public_fetch")
+        self.source_policy.require(source_row.kind, method)
+
         cfg = source_row.config_json or {}
         rps = float(cfg.get("requests_per_second", 2.0))
         if source_row.kind == "adzuna":
@@ -233,6 +254,7 @@ class JobIngestionService:
                 max_raw_bytes=self.settings.job_raw_json_max_bytes,
                 max_description_chars=self.settings.job_max_description_chars,
                 target_timezone=self.settings.default_timezone,
+                source_policy=self.source_policy,
             )
         if source_row.kind == "greenhouse":
             board_token = str(cfg.get("board_token") or source_row.name.split(":", 1)[-1])
@@ -250,6 +272,7 @@ class JobIngestionService:
                 max_raw_bytes=self.settings.job_raw_json_max_bytes,
                 max_description_chars=self.settings.job_max_description_chars,
                 target_timezone=self.settings.default_timezone,
+                source_policy=self.source_policy,
             )
         if source_row.kind == "lever":
             site = str(cfg.get("site") or source_row.name.split(":", 1)[-1])
@@ -268,6 +291,7 @@ class JobIngestionService:
                 max_raw_bytes=self.settings.job_raw_json_max_bytes,
                 max_description_chars=self.settings.job_max_description_chars,
                 target_timezone=self.settings.default_timezone,
+                source_policy=self.source_policy,
             )
         if source_row.kind == "manual_csv":
             return ManualCsvSource(
@@ -276,8 +300,12 @@ class JobIngestionService:
                 max_raw_bytes=self.settings.job_raw_json_max_bytes,
                 max_description_chars=self.settings.job_max_description_chars,
                 target_timezone=self.settings.default_timezone,
+                source_policy=self.source_policy,
             )
-        raise ValueError(f"Unsupported job source kind: {source_row.kind}")
+        raise PolicyViolationError(
+            f"Unsupported job source kind '{source_row.kind}'.",
+            details={"source": source_row.kind, "method": method, "reason": "unlisted_source"},
+        )
 
     async def _resolve_targets(
         self,
@@ -289,14 +317,28 @@ class JobIngestionService:
         selector = source_selector.strip()
         if not selector or selector == "all":
             rows = await repo.list_sources(enabled_only=True)
+            filtered = [row for row in rows if row.kind != "user_capture"]
             if csv_path is None:
-                return [row for row in rows if row.kind != "manual_csv"]
-            return rows
+                return [row for row in filtered if row.kind != "manual_csv"]
+            return filtered
 
-        if selector in {"adzuna", "greenhouse", "lever", "manual_csv"}:
-            rows = await repo.list_sources(kind=selector, enabled_only=True)
+        norm_selector = selector.lower()
+        if norm_selector == "user_capture" or (
+            norm_selector not in _AUTOMATED_KINDS
+            and self.source_policy.get(norm_selector) is not None
+            and not any(
+                norm_selector.startswith(f"{k}:") or norm_selector == "adzuna_in"
+                for k in _AUTOMATED_KINDS
+            )
+        ):
+            self.source_policy.require(norm_selector, "public_fetch")
+
+        if norm_selector in _AUTOMATED_KINDS:
+            rows = await repo.list_sources(kind=norm_selector, enabled_only=True)
         else:
             row = await repo.get_source_by_name(selector)
+            if row is not None and row.kind == "user_capture":
+                self.source_policy.require("user_capture", "public_fetch")
             if row is not None and not row.enabled:
                 raise ValueError(
                     f"Job source '{selector}' is disabled/purged. "
@@ -551,8 +593,43 @@ class JobIngestionService:
 
             source_stats_list: list[SourceRunStats] = []
             run_warnings: list[str] = []
+            policy_violations: list[dict[str, Any]] = []
             run_id = None
             rate_limiter_registry = HostRateLimiterRegistry()
+
+            def _record_policy_violation(
+                *,
+                source_name: str,
+                source_kind: str,
+                exc: PolicyViolationError,
+            ) -> SourceRunStats:
+                details = exc.details if isinstance(exc.details, dict) else {}
+                reason = str(details.get("reason") or "policy_violation")
+                safe_err = redact_sensitive_text(str(exc), secrets)
+                logger.warning(
+                    "Ingestion blocked by source policy",
+                    extra={
+                        "extra_fields": {
+                            "source": source_name,
+                            "kind": source_kind,
+                            "reason": reason,
+                        }
+                    },
+                )
+                policy_violations.append(
+                    {
+                        "source": source_name,
+                        "kind": source_kind,
+                        "method": details.get("method"),
+                        "reason": reason,
+                    }
+                )
+                return SourceRunStats(
+                    source_name=source_name,
+                    kind=source_kind,
+                    skipped_reason=f"policy_violation:{reason}",
+                    errors=[safe_err],
+                )
 
             own_client = self.http_client is None
             client = (
@@ -581,13 +658,13 @@ class JobIngestionService:
                                 repo, source_selector=source, csv_path=csv_path
                             )
                             for target in targets:
-                                adapter = self._build_adapter(
-                                    target,
-                                    client=client,
-                                    csv_path=csv_path,
-                                    rate_limiter_registry=rate_limiter_registry,
-                                )
                                 try:
+                                    adapter = self._build_adapter(
+                                        target,
+                                        client=client,
+                                        csv_path=csv_path,
+                                        rate_limiter_registry=rate_limiter_registry,
+                                    )
                                     async with dry_session.begin_nested():
                                         st = await self._ingest_one_source(
                                             dry_session,
@@ -597,6 +674,14 @@ class JobIngestionService:
                                             force_stale_sweep=force_stale_sweep,
                                         )
                                         source_stats_list.append(st)
+                                except PolicyViolationError as exc:
+                                    source_stats_list.append(
+                                        _record_policy_violation(
+                                            source_name=target.name,
+                                            source_kind=target.kind,
+                                            exc=exc,
+                                        )
+                                    )
                                 except Exception as exc:
                                     source_stats_list.append(
                                         SourceRunStats(
@@ -608,24 +693,46 @@ class JobIngestionService:
                         finally:
                             await dry_session.rollback()
                 else:
+                    setup_policy_exc: PolicyViolationError | None = None
                     async with self.session_factory() as setup_session, setup_session.begin():
                         repo = JobRepository(setup_session)
-                        await sync_configured_sources(
-                            repo,
-                            settings=self.settings,
-                            boards_config=boards_cfg,
-                            force_retire_sources=force_retire_sources,
-                            warnings_out=run_warnings,
-                        )
-                        targets = await self._resolve_targets(
-                            repo, source_selector=source, csv_path=csv_path
-                        )
                         run_row = await repo.create_pipeline_run(
                             kind="ingest",
                             status="running",
                             started_at=now_utc,
                         )
                         run_id = run_row.id
+                        try:
+                            await sync_configured_sources(
+                                repo,
+                                settings=self.settings,
+                                boards_config=boards_cfg,
+                                force_retire_sources=force_retire_sources,
+                                warnings_out=run_warnings,
+                            )
+                            targets = await self._resolve_targets(
+                                repo, source_selector=source, csv_path=csv_path
+                            )
+                        except PolicyViolationError as exc:
+                            setup_policy_exc = exc
+                            _record_policy_violation(
+                                source_name=source.strip() or "unknown",
+                                source_kind=source.strip().lower() or "unknown",
+                                exc=exc,
+                            )
+                            await repo.finish_pipeline_run(
+                                run_id=run_id,
+                                status="failed",
+                                finished_at=datetime.now(UTC),
+                                stats_json={
+                                    "dry_run": False,
+                                    "lock_acquired": True,
+                                    "sources": [],
+                                    "policy_violations": list(policy_violations),
+                                },
+                            )
+                    if setup_policy_exc is not None:
+                        raise setup_policy_exc
 
                     for target in targets:
                         async with self.session_factory() as src_session:
@@ -649,6 +756,19 @@ class JobIngestionService:
                                         force_stale_sweep=force_stale_sweep,
                                     )
                                     source_stats_list.append(st)
+                            except PolicyViolationError as exc:
+                                st_pv = _record_policy_violation(
+                                    source_name=target.name,
+                                    source_kind=target.kind,
+                                    exc=exc,
+                                )
+                                source_stats_list.append(st_pv)
+                                async with (
+                                    self.session_factory() as err_session,
+                                    err_session.begin(),
+                                ):
+                                    err_repo = JobRepository(err_session)
+                                    await err_repo.record_source_error(target.id, st_pv.errors[0])
                             except Exception as exc:
                                 safe_err = redact_sensitive_text(str(exc), secrets)
                                 source_stats_list.append(
@@ -685,6 +805,7 @@ class JobIngestionService:
                     lock_acquired=True,
                     sources=source_stats_list,
                     warnings=run_warnings,
+                    policy_violations=policy_violations,
                 )
                 if not dry_run and run_id is not None:
                     async with self.session_factory() as fin_session, fin_session.begin():
@@ -705,7 +826,7 @@ class JobIngestionService:
         selector = source.strip()
         async with self.session_factory() as session, session.begin():
             repo = JobRepository(session)
-            if selector in {"adzuna", "greenhouse", "lever", "manual_csv"}:
+            if selector in {"adzuna", "greenhouse", "lever", "manual_csv", "user_capture"}:
                 rows = await repo.list_sources(kind=selector, enabled_only=False)
             else:
                 row = await repo.get_source_by_name(selector)
@@ -732,7 +853,7 @@ class JobIngestionService:
         selector = source.strip()
         async with self.session_factory() as session, session.begin():
             repo = JobRepository(session)
-            if selector in {"adzuna", "greenhouse", "lever", "manual_csv"}:
+            if selector in {"adzuna", "greenhouse", "lever", "manual_csv", "user_capture"}:
                 rows = await repo.list_sources(kind=selector, enabled_only=False)
             else:
                 row = await repo.get_source_by_name(selector)

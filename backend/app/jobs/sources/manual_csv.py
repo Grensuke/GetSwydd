@@ -11,6 +11,7 @@ from typing import Any
 
 from app.jobs.models import CompensationPeriod, RawJob
 from app.jobs.normalize import parse_deadline_date, validate_apply_url
+from app.jobs.policy import SourcePolicy
 from app.jobs.sources.base import JobSource
 
 _VALID_COMP_PERIODS: frozenset[str] = frozenset({"monthly", "annual", "hourly", "unknown"})
@@ -45,11 +46,13 @@ class ManualCsvSource(JobSource):
         max_raw_bytes: int = 16_384,
         max_description_chars: int = 30_000,
         target_timezone: str = "Asia/Kolkata",
+        source_policy: SourcePolicy | None = None,
     ) -> None:
         super().__init__(
             max_raw_bytes=max_raw_bytes,
             max_description_chars=max_description_chars,
             target_timezone=target_timezone,
+            source_policy=source_policy,
         )
         self.csv_path = csv_path
         self.csv_text = csv_text
@@ -59,6 +62,7 @@ class ManualCsvSource(JobSource):
     async def fetch(self, since: datetime | None = None) -> AsyncIterator[RawJob]:
         """Stream validated rows from a CSV file or text buffer cleanly."""
         del since
+        self.require_policy("manual_csv")
         self.last_fetch_complete = True
         self.last_fetch_warnings = []
         self.last_fetch_errors = []

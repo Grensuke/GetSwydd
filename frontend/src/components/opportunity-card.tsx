@@ -20,6 +20,7 @@ import { CompanyAvatar } from "@/components/company-avatar";
 import { DeadlineBadge } from "@/components/deadline-badge";
 import { FitRing } from "@/components/fit-ring";
 import { SkillChip } from "@/components/skill-chip";
+import { SourceAttribution } from "@/components/source-attribution";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -136,11 +137,11 @@ export function OpportunityCard({
 
               <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px] text-text-muted">
                 <span className="max-w-full truncate font-medium text-text">{job.company}</span>
-                {job.source_attribution ? (
-                  <span className="shrink-0 text-[12px] text-text-muted">
-                    ({job.source_attribution})
-                  </span>
-                ) : null}
+                <SourceAttribution
+                  job={job}
+                  parens
+                  className="shrink-0 text-[12px] text-text-muted"
+                />
                 <span className="inline-flex min-w-0 items-center gap-1">
                   <MapPin className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span className="truncate">{locationText}</span>

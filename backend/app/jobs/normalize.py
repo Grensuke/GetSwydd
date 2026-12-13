@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from app.core.locations import parse_job_location
 from app.jobs.html_clean import strip_html_to_text
 from app.jobs.http import redact_json_secrets
-from app.jobs.models import NormalizedJob, OpportunityType, RawJob
+from app.jobs.models import JobOrigin, NormalizedJob, OpportunityType, RawJob
 
 _LEGAL_SUFFIX_RE = re.compile(
     r"\b(?:pvt\.?\s*ltd\.?|private\s+limited|limited|ltd\.?|inc\.?|llc|llp|corp\.?|co\.?)\b",
@@ -332,6 +332,8 @@ def normalize_raw_job(
     max_raw_bytes: int = 16_384,
     max_description_chars: int = 30_000,
     target_timezone: str = "Asia/Kolkata",
+    default_origin: JobOrigin = "official_api",
+    default_source_label: str | None = None,
 ) -> NormalizedJob:
     """Validate URL, strip HTML, cap description, parse location/tz, and hash one RawJob."""
     title = re.sub(r"\s+", " ", raw.title).strip()[:300]
@@ -423,6 +425,13 @@ def normalize_raw_job(
         max_bytes=max_raw_bytes,
     )
 
+    resolved_origin: JobOrigin = raw.origin or default_origin
+    resolved_label = (
+        raw.source_label.strip()[:120]
+        if raw.source_label and raw.source_label.strip()
+        else default_source_label
+    )
+
     return NormalizedJob(
         external_id=ext_id,
         canonical_key=canonical_key,
@@ -438,6 +447,8 @@ def normalize_raw_job(
         description_truncated=description_truncated,
         apply_url=apply_url,
         source_attribution=(raw.source_attribution or "").strip()[:255] or None,
+        origin=resolved_origin,
+        source_label=resolved_label,
         posted_at=posted_at,
         deadline=deadline,
         deadline_source=deadline_source,

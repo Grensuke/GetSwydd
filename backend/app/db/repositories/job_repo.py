@@ -119,7 +119,10 @@ class JobRepository:
         ``max_retire_ratio`` (or 100% of multiple active sources) unless
         ``force_retire=True``. Returns ``(retired_names, blocked_names)``.
         """
-        stmt = select(JobSource).where(JobSource.enabled.is_(True))
+        stmt = select(JobSource).where(
+            JobSource.enabled.is_(True),
+            JobSource.kind != "user_capture",
+        )
         rows = list((await self.session.execute(stmt)).scalars().all())
         missing = [row for row in rows if row.name not in active_config_names]
         if not missing:
@@ -388,6 +391,8 @@ class JobRepository:
                 description_truncated=payload.description_truncated,
                 apply_url=payload.apply_url,
                 source_attribution=payload.source_attribution,
+                origin=payload.origin,
+                source_label=payload.source_label,
                 posted_at=payload.posted_at,
                 deadline=payload.deadline,
                 deadline_source=payload.deadline_source,
@@ -424,6 +429,8 @@ class JobRepository:
         job.description_truncated = payload.description_truncated
         job.apply_url = payload.apply_url
         job.source_attribution = payload.source_attribution
+        job.origin = payload.origin
+        job.source_label = payload.source_label
         job.posted_at = payload.posted_at
         job.deadline = payload.deadline
         job.deadline_source = payload.deadline_source
@@ -439,12 +446,13 @@ class JobRepository:
         job.content_hash = payload.content_hash
 
     async def deactivate_stale_for_source(self, source_id: UUID, cutoff: datetime) -> int:
-        """Mark unseen active jobs from source_id older than cutoff as deactivated ('stale')."""
+        """Mark unseen non-captured active jobs from source_id older than cutoff as stale."""
         result = await self.session.execute(
             update(Job)
             .where(
                 Job.source_id == source_id,
                 Job.is_active.is_(True),
+                Job.origin != "user_capture",
                 Job.last_seen_at < cutoff,
             )
             .values(

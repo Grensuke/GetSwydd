@@ -190,13 +190,13 @@
 
 ---
 
-## Milestone M5 Job Ingestion Tables (`0008_jobs_ingestion`)
+## Milestone M5 Job Ingestion & P2-M1 Source Policy Origin Tables (`0008_jobs_ingestion`, `0013_p2_m1_source_policy_origin`)
 
 ### `job_sources`
-*(One row per board/site, e.g. `greenhouse:stripe`, `lever:paytm`, `adzuna_in`, `manual_csv`; `kind` identifies the adapter.)*
+*(One row per board/feed/capture channel, e.g. `greenhouse:stripe`, `lever:paytm`, `adzuna_in`, `manual_csv`, `user_capture`; `kind` identifies the adapter/channel.)*
 - `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
 - `name` `VARCHAR(128) NOT NULL UNIQUE`
-- `kind` `VARCHAR(32) NOT NULL CHECK (kind IN ('adzuna', 'greenhouse', 'lever', 'manual_csv'))`
+- `kind` `VARCHAR(32) NOT NULL CHECK (kind IN ('adzuna', 'greenhouse', 'lever', 'manual_csv', 'user_capture'))` *(`'user_capture'` added in `0013`; never scheduled/stale-swept)*
 - `base_url` `VARCHAR(500) NOT NULL`
 - `enabled` `BOOLEAN NOT NULL DEFAULT TRUE`
 - `last_success_at` `TIMESTAMPTZ NULL`
@@ -223,7 +223,9 @@
 - `description_text` `TEXT NOT NULL` *(safely HTML-stripped plain text, cleanly capped at `JOB_MAX_DESCRIPTION_CHARS`)*
 - `description_truncated` `BOOLEAN NOT NULL DEFAULT FALSE` *(`0009_jobs_m5_review_fixes`)*
 - `apply_url` `VARCHAR(1000) NOT NULL` *(`http`/`https` validated across all sources)*
-- `source_attribution` `VARCHAR(255) NULL` *(e.g. `"Jobs by Adzuna"`)*
+- `source_attribution` `VARCHAR(255) NULL` *(legacy attribution field, e.g. `"Jobs by Adzuna"`)*
+- `origin` `VARCHAR(32) NOT NULL DEFAULT 'official_api' CHECK (origin IN ('official_api', 'user_capture', 'manual_csv'))` *(`0013_p2_m1_source_policy_origin`)*
+- `source_label` `VARCHAR(120) NULL` *(`0013_p2_m1_source_policy_origin`; UI attribution for Adzuna and `user_capture` platforms such as `"Source: Unstop"` or `"Added by you"`)*
 - `posted_at` `TIMESTAMPTZ NULL` *(strictly original publish date; never Greenhouse `updated_at`)*
 - `deadline` `DATE NULL`
 - `deadline_source` `VARCHAR(16) NOT NULL DEFAULT 'none' CHECK (deadline_source IN ('source_field', 'llm_extracted', 'none'))`

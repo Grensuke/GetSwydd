@@ -26,7 +26,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDMixin
 
-JOB_SOURCE_KIND_CHECK = "kind IN ('adzuna', 'greenhouse', 'lever', 'manual_csv')"
+JOB_SOURCE_KIND_CHECK = "kind IN ('adzuna', 'greenhouse', 'lever', 'manual_csv', 'user_capture')"
+JOB_ORIGIN_CHECK = "origin IN ('official_api', 'user_capture', 'manual_csv')"
 OPPORTUNITY_TYPE_CHECK = "opportunity_type IN ('internship', 'job')"
 DEADLINE_SOURCE_CHECK = "deadline_source IN ('source_field', 'llm_extracted', 'none')"
 COMPENSATION_PERIOD_CHECK = "compensation_period IN ('monthly', 'annual', 'hourly', 'unknown')"
@@ -74,6 +75,7 @@ class Job(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "jobs"
     __table_args__ = (
         UniqueConstraint("source_id", "external_id", name="uq_jobs_source_external"),
+        CheckConstraint(JOB_ORIGIN_CHECK, name="ck_jobs_origin"),
         CheckConstraint(OPPORTUNITY_TYPE_CHECK, name="ck_jobs_opportunity_type"),
         CheckConstraint(DEADLINE_SOURCE_CHECK, name="ck_jobs_deadline_source"),
         CheckConstraint(
@@ -144,6 +146,10 @@ class Job(UUIDMixin, TimestampMixin, Base):
     )
     apply_url: Mapped[str] = mapped_column(String(1000), nullable=False)
     source_attribution: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    origin: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="official_api", server_default=text("'official_api'")
+    )
+    source_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deadline: Mapped[date | None] = mapped_column(Date, nullable=True)
     deadline_source: Mapped[str] = mapped_column(

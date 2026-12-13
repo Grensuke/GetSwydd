@@ -4,7 +4,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Literal
 
-JobSourceKind = Literal["adzuna", "greenhouse", "lever", "manual_csv"]
+JobSourceKind = Literal["adzuna", "greenhouse", "lever", "manual_csv", "user_capture"]
+JobOrigin = Literal["official_api", "user_capture", "manual_csv"]
 OpportunityType = Literal["internship", "job"]
 DeadlineSource = Literal["source_field", "llm_extracted", "none"]
 CompensationPeriod = Literal["monthly", "annual", "hourly", "unknown"]
@@ -13,13 +14,14 @@ DeactivationReason = Literal["stale", "expired", "superseded"]
 SOURCE_PRIORITY: dict[str, int] = {
     "greenhouse": 40,
     "lever": 35,
+    "unstop": 30,
     "manual_csv": 25,
     "adzuna": 10,
 }
 
 
 def get_source_priority(kind: str) -> int:
-    """Return fixed source-priority rank (ATS > manual > aggregator) for tie-breaking."""
+    """Return fixed source-priority rank (ATS > unstop > manual > aggregator) for tie-breaking."""
     return SOURCE_PRIORITY.get(kind, 0)
 
 
@@ -47,6 +49,8 @@ class RawJob:
     compensation_period: CompensationPeriod = "unknown"
     is_estimated: bool = False
     source_attribution: str | None = None
+    origin: JobOrigin | None = None
+    source_label: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +84,8 @@ class NormalizedJob:
     is_estimated: bool
     raw_json: dict[str, Any]
     content_hash: str
+    origin: JobOrigin = "official_api"
+    source_label: str | None = None
 
 
 @dataclass(slots=True)

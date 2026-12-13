@@ -1,0 +1,135 @@
+{
+  "sources": {
+    "adzuna": {
+      "allowed_methods": ["official_api"],
+      "refused_methods": {
+        "public_fetch": "Use the official Adzuna REST API only",
+        "public_api": "Use the official Adzuna REST API method identifier (official_api)"
+      },
+      "sharing": "full",
+      "origin": "official_api",
+      "default_source_label": "Jobs by Adzuna",
+      "terms_url": "https://developer.adzuna.com/overview",
+      "terms_reviewed_on": "2026-12-03",
+      "kill_switch": false,
+      "notes": "India endpoint; personal/evaluation/academic use; requires mandatory Jobs by Adzuna attribution link."
+    },
+    "greenhouse": {
+      "allowed_methods": ["official_api"],
+      "refused_methods": {
+        "public_fetch": "Use official Greenhouse Job Board JSON API only"
+      },
+      "sharing": "full",
+      "origin": "official_api",
+      "default_source_label": null,
+      "terms_url": "https://developers.greenhouse.io/job-board.html",
+      "terms_reviewed_on": "2026-12-03",
+      "kill_switch": false,
+      "notes": "Direct company ATS public JSON feed; link outbound to absolute_url."
+    },
+    "lever": {
+      "allowed_methods": ["official_api"],
+      "refused_methods": {
+        "public_fetch": "Use official Lever Postings JSON API only"
+      },
+      "sharing": "full",
+      "origin": "official_api",
+      "default_source_label": null,
+      "terms_url": "https://github.com/lever/postings-api",
+      "terms_reviewed_on": "2026-12-03",
+      "kill_switch": false,
+      "notes": "Direct company ATS public JSON feed; link outbound to applyUrl/hostedUrl."
+    },
+    "manual_csv": {
+      "allowed_methods": ["manual_csv"],
+      "refused_methods": {},
+      "sharing": "minimal_facts",
+      "origin": "manual_csv",
+      "default_source_label": null,
+      "terms_url": "local://manual_csv",
+      "terms_reviewed_on": "2026-12-03",
+      "kill_switch": false,
+      "notes": "Local operator CSV import; sharing field is declarative in P2-M1 with zero behavior change."
+    },
+    "user_capture": {
+      "allowed_methods": ["user_capture"],
+      "refused_methods": {
+        "official_api": "Student-captured source has no automated feed",
+        "public_fetch": "Server never fetches arbitrary student-submitted URLs",
+        "public_api": "Server never probes third-party endpoints for captured items"
+      },
+      "sharing": "none",
+      "origin": "user_capture",
+      "default_source_label": "Added by you",
+      "terms_url": "local://user_capture",
+      "terms_reviewed_on": "2026-12-13",
+      "kill_switch": false,
+      "notes": "Generic student capture (paste text or active-tab DOM click); excluded from daily ingest and stale sweeps."
+    },
+    "unstop": {
+      "allowed_methods": ["user_capture"],
+      "refused_methods": {
+        "public_fetch": "JS-only Angular shell; raw HTML pages contain zero structured job fields",
+        "public_api": "/api/v2/public/* falls under Disallow: /api/* in Unstop robots.txt"
+      },
+      "sharing": "none",
+      "origin": "user_capture",
+      "default_source_label": "Source: Unstop",
+      "terms_url": "https://unstop.com/terms-and-conditions",
+      "terms_reviewed_on": "2026-12-13",
+      "kill_switch": false,
+      "notes": "Student-side capture only (ADR-045). Extension reads active-tab rendered DOM on click with zero extra requests to Unstop or Unstop APIs."
+    },
+    "internshala": {
+      "allowed_methods": [],
+      "refused_methods": {
+        "official_api": "No public official API",
+        "public_fetch": "Login-walled and anti-scraping Terms of Service",
+        "public_api": "No permitted API",
+        "user_capture": "Excluded by GetSwydd Phase 2 source policy",
+        "manual_csv": "Blocked source policy"
+      },
+      "sharing": "none",
+      "origin": null,
+      "default_source_label": null,
+      "terms_url": "https://internshala.com/terms",
+      "terms_reviewed_on": "2026-12-13",
+      "kill_switch": false,
+      "notes": "Excluded / parked per Section 13 and ADR-040."
+    },
+    "naukri": {
+      "allowed_methods": [],
+      "refused_methods": {
+        "official_api": "No public official API",
+        "public_fetch": "Login-walled and explicit anti-scraping Terms of Service",
+        "public_api": "No permitted API",
+        "user_capture": "Excluded by GetSwydd Phase 2 source policy",
+        "manual_csv": "Blocked source policy"
+      },
+      "sharing": "none",
+      "origin": null,
+      "default_source_label": null,
+      "terms_url": "https://www.naukri.com/termsconditions",
+      "terms_reviewed_on": "2026-12-13",
+      "kill_switch": false,
+      "notes": "Excluded / parked per Section 13 and ADR-040."
+    },
+    "linkedin": {
+      "allowed_methods": [],
+      "refused_methods": {
+        "official_api": "Restricted partner API only",
+        "public_fetch": "Explicit anti-scraping Terms of Service and auth walls",
+        "public_api": "No permitted API",
+        "user_capture": "Excluded by GetSwydd Phase 2 source policy",
+        "manual_csv": "Blocked source policy"
+      },
+      "sharing": "none",
+      "origin": null,
+      "default_source_label": null,
+      "terms_url": "https://www.linkedin.com/legal/user-agreement",
+      "terms_reviewed_on": "2026-12-13",
+      "kill_switch": false,
+      "notes": "Excluded / parked per Section 13 and ADR-040."
+    }
+  }
+}

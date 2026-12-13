@@ -1072,6 +1072,14 @@ export interface components {
             apply_url: string;
             /** Source Attribution */
             source_attribution?: string | null;
+            /**
+             * Origin
+             * @default official_api
+             * @enum {string}
+             */
+            origin: "official_api" | "user_capture" | "manual_csv";
+            /** Source Label */
+            source_label?: string | null;
             /** Posted At */
             posted_at?: string | null;
             /** Deadline */

@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.jobs.models import JobOrigin
+
 ApplyPriority = Literal["apply_soon", "good_fit", "ok"]
 JobActionStatus = Literal["new", "saved", "dismissed", "applied"]
 MatchRunTrigger = Literal["manual_refresh", "profile_confirm", "daily_cron", "cli", "eval"]
@@ -42,6 +44,8 @@ class MatchJobSummaryPublic(BaseModel):
     opportunity_type: Literal["internship", "job"]
     apply_url: str
     source_attribution: str | None = None
+    origin: JobOrigin = "official_api"
+    source_label: str | None = None
     posted_at: datetime | None = None
     deadline: date | None = None
     deadline_source: str

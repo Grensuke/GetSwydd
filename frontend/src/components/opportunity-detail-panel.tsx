@@ -20,6 +20,7 @@ import { CompanyAvatar } from "@/components/company-avatar";
 import { DeadlineBadge } from "@/components/deadline-badge";
 import { FitRing } from "@/components/fit-ring";
 import { SkillChip } from "@/components/skill-chip";
+import { SourceAttribution } from "@/components/source-attribution";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -140,7 +141,7 @@ export function OpportunityDetailPanel({
                 </h2>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-text-muted">
                   <span className="font-medium text-text">{job.company}</span>
-                  {job.source_attribution ? <span>{job.source_attribution}</span> : null}
+                  <SourceAttribution job={job} />
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1">
                     <MapPin className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
@@ -389,11 +390,11 @@ export function OpportunityDetailPanel({
             {description_text || "No additional role description provided."}
           </div>
 
-          {job.source_attribution ? (
-            <p className="border-t border-border pt-3 text-[12px] text-text-muted">
-              Listing source: {job.source_attribution}
-            </p>
-          ) : null}
+          <SourceAttribution
+            job={job}
+            prefix="Listing source: "
+            className="block border-t border-border pt-3 text-[12px] text-text-muted"
+          />
         </CardContent>
       </Card>
     </div>
