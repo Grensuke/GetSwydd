@@ -54,9 +54,9 @@ const FEATURES_FAQ_ITEMS: FeatureFaqItem[] = [
     id: "efficient-application-process",
     title: "Efficient Application Process",
     summary:
-      "Simplify applications with automated resume tailoring, cover letter suggestions, and application tracking.",
+      "Prepare focused applications with honest fit breakdowns, Saved/Applied tracking, and direct links to the original apply page.",
     detail:
-      "Use per-role fit and gap breakdowns to prepare targeted applications, track Saved and Applied states, and launch directly into the official employer application link.",
+      "Use per-role matched and missing skill notes to prepare targeted applications, track Saved and Applied states, and launch directly into the original apply page.",
     Icon: Zap,
   },
   {
@@ -74,7 +74,7 @@ const FEATURES_FAQ_ITEMS: FeatureFaqItem[] = [
     summary:
       "Never miss a deadline with GetSwydd's proactive deadline tracking and timely reminders.",
     detail:
-      "Official application close dates extracted during source ingestion trigger clear countdown indicators and closing-window reminders before roles expire.",
+      "Verified application close dates from official company career boards and job APIs trigger clear countdown indicators and closing-window reminders before roles expire.",
     Icon: Clock,
   },
 ];

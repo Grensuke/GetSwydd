@@ -32,12 +32,13 @@ export default function TermsPage() {
           <CardContent className="flex flex-col gap-4 text-[14px] leading-relaxed text-text-muted">
             <p>
               GetSwydd helps students organize resumes and discover publicly listed internships and
-              jobs from permitted official APIs. All outbound applications happen on the employer or
-              job source&apos;s official page.
+              jobs from official company career boards and job APIs, with a link to the original
+              apply page. We never scrape LinkedIn, Naukri, or Internshala. All outbound
+              applications happen on the original apply page.
             </p>
             <p>
               Deadlines and fit scores are decision aids only; always verify final eligibility and
-              dates directly on the official apply page.
+              dates directly on the original apply page.
             </p>
           </CardContent>
         </Card>
