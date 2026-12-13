@@ -17,6 +17,7 @@ from app.db.models.match import Match, MatchRun
 from app.db.repositories.match_repo import MatchRepository, MatchWriteRecord
 from app.db.repositories.profile_repo import ProfileRepository
 from app.jobs.http import redact_sensitive_text
+from app.jobs.models import JobOrigin
 from app.llm.base import LLMBudgetExceededError, LLMError, LLMRateLimitError
 from app.llm.privacy import resolve_privacy_context
 from app.llm.rate_limit import estimate_tokens, llm_run_scope
@@ -79,6 +80,14 @@ async def recover_stuck_match_runs_on_startup(
         return recovered
 
 
+def _normalize_origin(raw_origin: str | None) -> JobOrigin:
+    if raw_origin == "user_capture":
+        return "user_capture"
+    if raw_origin == "manual_csv":
+        return "manual_csv"
+    return "official_api"
+
+
 def _to_job_summary(job: Job) -> MatchJobSummaryPublic:
     return MatchJobSummaryPublic(
         id=job.id,
@@ -91,6 +100,8 @@ def _to_job_summary(job: Job) -> MatchJobSummaryPublic:
         opportunity_type=job.opportunity_type,
         apply_url=job.apply_url,
         source_attribution=job.source_attribution,
+        origin=_normalize_origin(getattr(job, "origin", None)),
+        source_label=getattr(job, "source_label", None),
         posted_at=job.posted_at,
         deadline=job.deadline,
         deadline_source=job.deadline_source,

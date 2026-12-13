@@ -20,6 +20,7 @@ import { DeadlineBadge } from "@/components/deadline-badge";
 import { EmptyState } from "@/components/empty-state";
 import { FitRing } from "@/components/fit-ring";
 import { SkillChip } from "@/components/skill-chip";
+import { SourceAttribution } from "@/components/source-attribution";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -254,9 +255,7 @@ export function SavedJobsWorkspace({
 
                                 <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px] text-text-muted">
                                   <span className="font-medium text-text">{job.company}</span>
-                                  {job.source_attribution ? (
-                                    <span className="text-[12px]">({job.source_attribution})</span>
-                                  ) : null}
+                                  <SourceAttribution job={job} parens className="text-[12px]" />
                                   <span className="inline-flex items-center gap-1">
                                     <MapPin className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                                     <span>{formatLocationLabel(job)}</span>

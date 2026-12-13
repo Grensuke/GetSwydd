@@ -164,3 +164,33 @@ export function formatTimestampIst(iso: string | null | undefined): string | nul
     timeZone: "Asia/Kolkata",
   }).format(dt);
 }
+
+export interface DisplaySourceAttribution {
+  label: string;
+  href: string | null;
+}
+
+export function getJobSourceAttribution(job: {
+  origin?: string | null;
+  source_label?: string | null;
+  source_attribution?: string | null;
+}): DisplaySourceAttribution | null {
+  const origin = job.origin ?? "official_api";
+  if (origin === "user_capture") {
+    return {
+      label: job.source_label?.trim() || "Added by you",
+      href: null,
+    };
+  }
+  if (origin === "manual_csv") {
+    return null;
+  }
+  const rawLabel = (job.source_label || job.source_attribution || "").trim();
+  if (rawLabel.toLowerCase().includes("adzuna")) {
+    return {
+      label: "Jobs by Adzuna",
+      href: "https://www.adzuna.in",
+    };
+  }
+  return null;
+}
