@@ -358,3 +358,16 @@
   3. Sweep interrupted `pipeline_runs` left in `'running'` (older than `PIPELINE_STALE_RUNNING_MINUTES=120`) alongside interrupted `match_runs` on worker startup.
 - **Why:** Keeps Redis unnecessary in Phase 1 (`ADR-001`), preserves Windows `psycopg` async compatibility, protects against concurrent worker/CLI overlap via session advisory locks, and decouples per-user digest delivery from early-morning scraping.
 - **Alternatives rejected:** Running matching/digests on the web API process; polling every minute; running `DefaultEventLoop` (`ProactorEventLoop`) on Windows.
+
+
+---
+
+## ADR-038 — Marketing Landing Page WebGL Hero, GSAP Scroll Choreography & Lenis Smooth-Scroll Architecture (`2026-12-09`)
+
+- **Date:** 2026-12-09
+- **Decision:**
+  1. Build the `/` marketing landing route (`frontend/src/app/(marketing)/`) with custom React Bits WebGL2 hero components (`Heatwave`, `WarpText`, `SpecularButton`) powered by `ogl@^1.0.11` and CSS `mix-blend-mode: difference` chameleon typography/monogram. Keep `LandingHero.tsx` self-contained and unmodified.
+  2. Scope `lenis@^1.3.30` (`ReactLenis` + `useLenis`) strictly to `(marketing)/SmoothScroll.tsx` with `prefers-reduced-motion` bypass (`lerp: 1, smoothWheel: false`), synced directly to `gsap@^3.15.1` (`ScrollTrigger.update()`) so authenticated `(app)` dashboard routes keep standard native scrolling.
+  3. Build the post-hero sections — `StickyProjectShowcaseSection.tsx` (pinned project photo cards using static imports from `frontend/assets/` paired with blurred backdrop copies lifting in sync with rolling counter), `StatementCapabilitiesSection.tsx` (statement reveal, numbered capability rows, velocity-driven marquees), `StudentTimelineSection.tsx` (minimalist `#ffffff` two-column pipeline with sticky heading, GSAP-scrubbed vertical progress line synced with Lenis, and typographic workflow steps), `JobOrbitSection.tsx` (GSAP ScrollTrigger word reveal, viewport-spanning upper half-orbital dashed ellipses with horizontal looping job cards, and reactive central GetSwydd monogram), `FeaturesFaqSection.tsx` (three-column feature & FAQ accordion strip), and `FooterSection.tsx` (inverted-Heatwave closing stage with chameleon `mix-blend-mode: difference` headline, `SpecularButton` CTA, plain bottom-left, and bottom-right monogram + `Copyright 2026`) — using `gsap.matchMedia()` for `(prefers-reduced-motion)` gating and zero unused legacy marketing components.
+- **Why:** Keeps the creative landing experience fluid and visually distinctive while honoring `prefers-reduced-motion`, preserving CSP constraints, and isolating `ogl`, `lenis`, and `gsap` bundle weight to the marketing route.
+- **Alternatives rejected:** Global `ReactLenis` in `app/layout.tsx` (would alter scroll feel across dashboard forms/tables); deprecated `@studio-freight/react-lenis`; keeping unused prototype section components alongside the live GSAP layout.

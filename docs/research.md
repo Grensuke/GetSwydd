@@ -285,3 +285,12 @@ Total organization-wide ceiling on Groq free plan: **200,000 TPD** (`8,000 TPM` 
     - Requires running inside `asyncio.run(run_worker(), loop_factory=selector_loop_factory)` on Windows (`ADR-017` / `ADR-025`) so async `psycopg` connections run cleanly without `ProactorEventLoop` errors.
 - **Email Transport (`aiosmtplib==5.1.3` + Docker Mailpit):**
   - Already installed and verified in M1 (`docs/decisions.md` `ADR-013`). Supports multipart plaintext + `html` alternative (`email.message.EmailMessage`), custom `List-Unsubscribe` headers, and explicit async `timeout=10.0`. Mailpit runs on `localhost:1025` (SMTP) and `http://127.0.0.1:8025/api/v1/messages` (local inspection API).
+
+
+---
+
+## 10. Landing Page Visual & Smooth-Scroll Libraries (`2026-12-09`)
+
+- **`ogl` (`^1.0.11`, verified on npm `2026-12-07`):** Lightweight WebGL2 helper used by React Bits `WarpText` (`frontend/src/app/(marketing)/WarpText.tsx`).
+- **`lenis` (`^1.3.30`, verified on npm `2026-12-09`, replaces deprecated `@studio-freight/lenis`):** Official `lenis/react` bindings (`ReactLenis`, `useLenis`, `lenis/dist/lenis.css`) with `options={{ autoRaf: true, lerp, smoothWheel }}` for smooth wheel scrolling and scroll-linked triggers (`frontend/src/app/(marketing)/SmoothScroll.tsx`).
+- **`gsap` (`^3.15.1`, verified on npm `2026-12-09`):** `gsap` + `gsap/ScrollTrigger` (`gsap.registerPlugin(ScrollTrigger)`, `gsap.matchMedia()`, `gsap.context()`, `gsap.quickTo()`) synced with Lenis via `useLenis(() => ScrollTrigger.update())` in `SmoothScroll.tsx` to drive the sticky card/backdrop showcase (`StickyProjectShowcaseSection.tsx`), scrubbed typography reveals, rule line animations, velocity-coupled marquees (`StatementCapabilitiesSection.tsx`), the vertical progress timeline (`StudentTimelineSection.tsx`), the reactive job discovery orbit (`JobOrbitSection.tsx`), feature accordion reveals (`FeaturesFaqSection.tsx`), and the closing footer reveal (`FooterSection.tsx`).

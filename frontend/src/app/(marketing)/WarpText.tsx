@@ -28,6 +28,7 @@ export interface Props {
   letterSpacing?: string | number;
   lineHeight?: string | number;
   textAlign?: 'center' | 'left';
+  verticalAlign?: 'center' | 'top';
   className?: string;
   style?: CSSProperties;
 }
@@ -41,6 +42,7 @@ interface RuntimeProps {
   letterSpacing: string | number;
   lineHeight: string | number;
   textAlign: 'center' | 'left';
+  verticalAlign: 'center' | 'top';
   warpStrength: number;
   warpScale: number;
   speed: number;
@@ -333,7 +335,10 @@ const buildTextCanvas = ({ container, width, height, dpr, props }: BuildTextCanv
     applyFont();
   }
 
-  const startY = height / 2 - (lineHeight * (lines.length - 1)) / 2;
+  const startY =
+    props.verticalAlign === 'top'
+      ? height * 0.11 + lineHeight * 0.5
+      : height / 2 - (lineHeight * (lines.length - 1)) / 2;
   const lineX = props.textAlign === 'left' ? width * 0.07 : width / 2;
   lines.forEach((line, index) =>
     drawLine(ctx, line, lineX, startY + index * lineHeight, letterSpacing, props.textAlign)
@@ -376,6 +381,7 @@ const WarpText = ({
   letterSpacing = '-0.06em',
   lineHeight = 0.9,
   textAlign = 'center',
+  verticalAlign = 'center',
   className = '',
   style
 }: Props) => {
@@ -390,6 +396,7 @@ const WarpText = ({
     letterSpacing,
     lineHeight,
     textAlign,
+    verticalAlign,
     warpStrength,
     warpScale,
     speed,
@@ -416,6 +423,7 @@ const WarpText = ({
       letterSpacing,
       lineHeight,
       textAlign,
+      verticalAlign,
       warpStrength,
       warpScale,
       speed,
@@ -440,6 +448,7 @@ const WarpText = ({
     letterSpacing,
     lineHeight,
     textAlign,
+    verticalAlign,
     warpStrength,
     warpScale,
     speed,
@@ -456,7 +465,7 @@ const WarpText = ({
 
   useEffect(() => {
     contextRef.current?.rasterize();
-  }, [text, resolvedColor, fontSize, fontWeight, fontFamily, letterSpacing, lineHeight, textAlign]);
+  }, [text, resolvedColor, fontSize, fontWeight, fontFamily, letterSpacing, lineHeight, textAlign, verticalAlign]);
 
   useEffect(() => {
     const container = containerRef.current;
