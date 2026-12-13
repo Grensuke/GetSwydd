@@ -1,6 +1,6 @@
 # GetSwydd — Job Sources Compliance & Technical Evaluation
 
-> **Standing rule (Section 13):** Never scrape sites whose terms forbid it or that require login. Record official docs, auth, rate limits, terms, fields, attribution, and verdict **before** writing any adapter code.
+> **Standing rule (Section 13 & `ADR-040`/`ADR-046`):** Never scrape sites whose terms forbid it or that require login. Record official docs, auth, rate limits, terms, fields, attribution, and verdict **before** writing any adapter code. Runtime enforcement lives in `backend/config/source_policy.json` via `SourcePolicy.require(source, method)` (`PolicyViolationError`).
 
 Verified Date: **2026-11-30** *(M5 job-board schema & terms re-verified **2026-12-03**)*
 
