@@ -1,7 +1,7 @@
 # Milestone P2-M1 Checkpoint — Source Policy Registry, Origin Fields & Attribution
 
 **Branch:** `p2/m1-source-policy` (branched from `main` `8e786cf`)  
-**Status:** **PENDING HERO APPROVAL** *(do not tag `p2-m1-approved` or merge until approved)*
+**Status:** **APPROVED (`p2-m1-approved`)** — Full CI (`170/170` backend pytest, `16/16` eval, `51/51` frontend vitest, `19/19` routes, `18/18` Playwright/Axe captures) green; pushed for PR merge into `main`.
 
 ---
 
