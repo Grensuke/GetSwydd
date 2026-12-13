@@ -25,7 +25,7 @@ const STATEMENT_WORDS: StatementWord[] = [
   { text: "evidence,", accent: true },
   { text: "ranks" },
   { text: "every" },
-  { text: "official", accent: true },
+  { text: "relevant", accent: true },
   { text: "internship" },
   { text: "by" },
   { text: "honest", accent: true },
@@ -62,10 +62,10 @@ const CAPABILITIES: CapabilityRow[] = [
   },
   {
     number: "03",
-    title: "Act Fast · Official Sources Only",
+    title: "Act Fast · Verified Sources",
     description:
-      "Zero scraping, zero expired aggregator clones. Track verified official openings with clear closing deadlines and launch straight into the employer apply page.",
-    tags: ["Official APIs", "Deadline Alerts", "Direct Apply"],
+      "Opportunities come from official company career boards and job APIs, with a link to the original apply page. We never scrape LinkedIn, Naukri, or Internshala.",
+    tags: ["Official APIs", "Deadline Alerts", "Original Apply"],
   },
 ];
 
@@ -73,13 +73,13 @@ const MARQUEE_TOP_ITEMS = [
   { label: "EVIDENCE PARSING", outlined: false },
   { label: "HYBRID MATCHING", outlined: true },
   { label: "PGVECTOR RANKING", outlined: false },
-  { label: "ZERO SCRAPING", outlined: true },
+  { label: "SOURCE LABELLED", outlined: true },
   { label: "DIRECT APPLY", outlined: false },
   { label: "PRIVACY FIRST", outlined: true },
 ];
 
 const MARQUEE_BOTTOM_ITEMS = [
-  { label: "OFFICIAL APIS", outlined: true },
+  { label: "ATTRIBUTED SOURCES", outlined: true },
   { label: "HONEST FIT BANDS", outlined: false },
   { label: "DEADLINE NUDGES", outlined: true },
   { label: "LINE-LINKED SKILLS", outlined: false },

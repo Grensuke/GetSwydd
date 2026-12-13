@@ -1,6 +1,10 @@
 # GetSwydd — Phase 2 Extension Points (`PROJECT_BRIEF.md` §19)
 
 > Phase 1 intentionally ships discovery, matching, tracking, and alerts without automated job submission. This document locks the architectural extension points so Phase 2 human-in-the-loop (HITL) auto-apply integrates cleanly without breaking Phase 1 data, privacy, or compliance boundaries.
+>
+> **Phase 2 Decisions (`2026-12-13`):** Architectural choices for Phase 2 are finalized in [docs/decisions.md](decisions.md) (`ADR-039`–`ADR-045`) and [GETSWYDD_PHASE2_KICKOFF_PROMPT.md](../GETSWYDD_PHASE2_KICKOFF_PROMPT.md). Specifically:
+> - **Section 4 below (Sandboxed HITL Browser Worker) is superseded for Phase 2 by the Chrome Manifest V3 extension-first design (`ADR-043`)**; student browser actions run on click inside the student's own Chrome session rather than on a server-side browser worker.
+> - **Unstop policy (`ADR-045`):** Server-side fetching and Unstop API calls are permanently disallowed; the Chrome extension reads **only** the rendered DOM of the student's active tab on click and makes **zero** extra requests to Unstop or Unstop APIs. Milestone order is `P2-M1` (source policy/origin) → `P2-M2` (student capture) → `P2-M3` (extension 5a Save) → `P2-M4` (Apply Kit, ZDR + paid-tier gated) → `P2-M5` (extension 5b/5c autofill) → `P2-M6` (optional Gmail) → `P2-M7` (hardening/release).
 
 ---
 
@@ -51,7 +55,9 @@ Define an explicit provider abstraction (`app/applications/providers/base.py`):
 
 ---
 
-## 4. Sandboxed HITL Browser Worker Architecture
+## 4. Sandboxed HITL Browser Worker Architecture *(Superseded for Phase 2 by `ADR-043`)*
+
+> **Status (`2026-12-13`, `ADR-043`):** **Superseded for Phase 2** by the user-triggered Chrome Manifest V3 browser extension (`P2-M5`), which performs form capture and apply-kit autofill inside the student's own browser on explicit click without server-side headless crawling or stored third-party credentials. Kept below solely as a narrow future reference for ATS portals whose official terms explicitly allow automated server-side submission.
 
 When permitted browser-assisted preparation runs (`draft` → `awaiting_approval`):
 1. Runs in an **isolated, ephemeral sandboxed container** (`playwright` with per-run clean browser context, zero shared cookies/storage across users, strict egress allowlist restricted to the target ATS domain + CDN assets).

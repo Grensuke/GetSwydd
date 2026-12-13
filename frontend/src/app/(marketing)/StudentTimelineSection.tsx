@@ -33,13 +33,13 @@ const PIPELINE_STEPS: PipelineStep[] = [
     code: "STEP_04 //",
     title: "MEASURE ROLE FIT",
     description:
-      "Inspect official opportunities scored across deterministic skill overlap and pgvector relevance with clear matched and gap notes.",
+      "Inspect opportunities from official company career boards and job APIs scored across deterministic skill overlap and pgvector relevance with clear matched and gap notes.",
   },
   {
     code: "STEP_05 //",
     title: "ACT FAST & APPLY",
     description:
-      "Track closing windows with verified deadline alerts and launch straight into the official employer application page.",
+      "Track closing windows with verified deadline alerts and launch straight into the original apply page.",
   },
 ];
 

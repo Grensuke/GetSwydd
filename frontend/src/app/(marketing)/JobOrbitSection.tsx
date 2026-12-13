@@ -20,7 +20,7 @@ interface OrbitJob {
 }
 
 const ORBIT_HEADLINE_WORDS =
-  "GetSwydd constantly monitors job APIs from official sources to discover new opportunities for you.".split(
+  "GetSwydd monitors official company career boards and job APIs, with a link to the original apply page. We never scrape LinkedIn, Naukri, or Internshala.".split(
     " ",
   );
 

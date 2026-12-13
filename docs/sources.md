@@ -98,11 +98,35 @@ Build these **three automated sources** in M5, plus **`ManualCsvSource`**:
 
 ---
 
-### 7. Other Evaluated Sources (Excluded)
-| Source | Access / Auth | Verdict | Reason |
+### 7. Unstop Opportunity Pages (`P2-M0` Final Policy Verdict — Student-Side Capture Only)
+- **Official Site / Terms Reviewed:** `https://unstop.com/` (`https://unstop.com/terms-and-conditions`, `https://unstop.com/robots.txt`) — Terms and `robots.txt` snapshot reviewed by Hero (`2026-12-13`, `ADR-039`, amended by **`ADR-045`**).
+- **Technical Observation & Disallowed API Path (`2026-12-13`):**
+  - The one-off `P2-M0` HTTP spike (`15/15` requests, `1 req/s`, `contact: <redacted>`; `backend/scripts/unstop_spike.py`, must never be re-run) confirmed individual listing routes use plural `/jobs/<slug>-<id>` and `/internships/<slug>-<id>` (via `https://unstop.com/sitemap` -> `/sitemaps/opportunity/sitemap*.xml`), while `/sitemaps/static-sitemap.xml` lists singular `/job/` and `/internship/` SEO/city directory routes. **All fetched HTML pages returned empty Angular `<app-root>` JS-only shells (`~31–35 KB`, zero `application/ld+json` `JobPosting`, zero `__NEXT_DATA__`).**
+  - Incognito (no-login) browser inspection by Hero confirmed the client SPA loads listing details from **`https://unstop.com/api/v2/public/competition/<id>?round_lang=1`**. Because Unstop's `robots.txt` (`backend/tests/fixtures/unstop/robots.txt`) `Allow`s only `/api/public/*` and **does NOT `Allow` `/api/v2/public/*`**, `/api/v2/public/*` falls under **`Disallow: /api/*`**.
+  - **Rule (`ADR-045`):** **NO server-side fetcher (`public_fetch` refused) and NO Unstop API calls (`public_api` refused).** Neither the backend server nor the browser extension may call or probe any Unstop API endpoint.
+- **Access Method Allowed:** **`user_capture` ONLY** (`P2-M2` student paste-text capture and `P2-M3` Chrome MV3 extension reading only the already-rendered DOM of the active tab the student is currently viewing, on click, with zero extra requests to Unstop).
+- **Authentication:** None. Strictly never log in as a student or store Unstop credentials.
+- **Rate Limits & Politeness:** N/A for automated fetching (disabled permanently). User-triggered capture operates strictly on pasted text or single-click reading of the active rendered tab with zero extra HTTP requests to Unstop.
+- **Terms of Use Summary (Reviewed `2026-12-13`):** No clause restricts copying factual links or manual user workflows; bans account sharing and proxy-caching for unregistered users; organizer text remains third-party content.
+- **Data Fields Exposed by Browser Endpoint (High-Level Only — API Never Probed by Code):** Per Hero's incognito browser observation, the client SPA fetches rendered listing data from `/api/v2/public/competition/<id>?round_lang=1` (opportunity title, organization/company, description/requirements, rounds/timelines, and related listing details rendered in the browser UI). Exact backend API JSON keys were intentionally **not** probed or captured; GetSwydd extraction runs only on student-pasted text or active-tab rendered DOM text.
+- **Attribution Requirements:** Display source label (`"Added by you"` / `"Source: Unstop"` for Unstop listings captured by the student) and link directly to the original Unstop listing (`apply_url`); never imply Unstop endorsement.
+- **`robots.txt` Snapshot Summary (`backend/tests/fixtures/unstop/robots.txt`, captured `2026-12-13`, live exact match `84/84` lines):** `User-agent: *` `Allow`s `/job/`, `/internship/`, `/api/public/*`, etc., while **`Disallow`ing `/api/*`** (covering `/api/v2/public/*`), `/api/get-attachment/*`, `/directory/user/*`, `/u/*`, `/p/*`, `/pf/*`, `/competitions/*/register`, `/mentor/book-mentor/*`, and `/certificate-preview/*`. Individual listing URLs `/jobs/...` and `/internships/...` match zero `Disallow` rules.
+- **Verdict:** **STUDENT-SIDE CAPTURE ONLY (`allowed_methods = ["user_capture"]`; NO SERVER FETCH / NO API CALLS)** *(locked in `ADR-045`; `public_fetch` and `public_api` explicitly refused).*
+- **Verified (`2026-12-13`):**
+  - Live `robots.txt` exact match (`84/84` lines); `User-agent: *` `Disallow: /api/*` excludes `/api/v2/public/*`.
+  - HTML responses on both `/job/`+`/internship/` directory routes and `/jobs/`+`/internships/` individual routes are JS-only Angular `<app-root>` shells (`has_job_posting_ld_json=false`, `has_next_data=false`).
+  - Client SPA fetches listing data from `/api/v2/public/competition/<id>?round_lang=1` (verified by Hero in incognito browser).
+- **Not Verified (Out of Scope Permanently):**
+  - Exact JSON response schema of `/api/v2/public/competition/<id>` (disallowed under `robots.txt` `Disallow: /api/*` and prohibited by `ADR-045`).
+
+---
+
+### 8. Other Evaluated & Pending Sources
+| Source | Access / Auth | Verdict | Reason / Status |
 |---|---|---|---|
 | **Jooble API** | Free API key on request | **NOT ALLOWED** | Terms prohibit persistent DB storage of job listings (incompatible with GetSwydd's enrichment, embedding, and matching pipeline). |
 | **The Muse API** | Public REST API | **ALLOWED (NOT SELECTED)** | Heavily US-centric; negligible Indian student coverage. |
-| **Internshala / Unstop** | No public API | **NOT ALLOWED** | No official API; scraping violates Terms of Service. Use `ManualCsvSource` for hand-copied campus/Internshala listings. |
-| **LinkedIn / Naukri / Indeed** | Login-walled / anti-bot | **NOT ALLOWED** | Explicit anti-scraping ToS; strictly prohibited by Section 13. |
-| **NCS (India Govt)** | No open self-serve API | **UNCLEAR / UNAVAILABLE** | Requires institutional partnership / API Setu approval; not feasible for Phase 1 self-serve dev. |
+| **Internshala** | Login-walled / anti-bot | **NOT ALLOWED** | No official public API; automated scraping violates Terms of Service. Parked/excluded (`allowed_methods = []` in policy). |
+| **LinkedIn / Naukri / Indeed** | Login-walled / anti-bot | **NOT ALLOWED** | Explicit anti-scraping ToS and auth gates; strictly prohibited by Section 13 and Phase 2 policy (`allowed_methods = []`). |
+| **Careerjet / Ashby / SmartRecruiters** | Public / Partner APIs | **UNCLEAR — TERMS NOT YET REVIEWED** | API docs and Terms of Use not yet reviewed; do not implement until evaluated in `docs/sources.md`. |
+| **NCS (India Govt)** | No open self-serve API | **UNCLEAR / UNAVAILABLE** | Requires institutional partnership / API Setu approval; not feasible for self-serve ingestion. |
