@@ -91,6 +91,13 @@ class PrivacyGateError(AppError):
     code = "PRIVACY_GATE_BLOCKED"
 
 
+class PolicyViolationError(AppError):
+    """Blocked ingestion method or disabled/prohibited source per source_policy.json (403)."""
+
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "SOURCE_POLICY_VIOLATION"
+
+
 def error_envelope(code: str, message: str, details: Any = None) -> dict[str, Any]:
     """Build standard API error payload."""
     return {

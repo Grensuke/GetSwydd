@@ -127,6 +127,8 @@ class Settings(BaseSettings):
     adzuna_max_calls_per_run: int = 15
     adzuna_stale_days: int | None = 14
     job_boards_config_path: str = "config/job_boards.json"
+    source_policy_config_path: str = "config/source_policy.json"
+    source_policy_disabled_sources: str = ""
     job_fetch_user_agent: str = "GetSwydd/0.1 (+https://github.com/Grensuke/GetSwydd)"
     job_fetch_timeout_seconds: float = 15.0
     job_fetch_max_retries: int = 3
