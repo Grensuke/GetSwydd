@@ -141,6 +141,11 @@ class Settings(BaseSettings):
     greenhouse_max_detail_fetches_per_board: int = 15
     job_raw_json_max_bytes: int = 16_384
     deadline_high_confidence_threshold: float = 0.80
+    capture_daily_user_limit: int = 10
+    capture_preview_daily_user_limit: int = 30
+    capture_min_text_chars: int = 80
+    capture_max_text_chars: int = 15_000
+    capture_daily_llm_tokens: int = 20_000
     job_enrich_model_tier: Literal["fast", "strong"] = "fast"
     job_enrich_max_input_chars: int = 3_600
     job_enrich_max_output_tokens: int = 900

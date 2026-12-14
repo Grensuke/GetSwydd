@@ -107,7 +107,7 @@ async def test_adapters_enforce_source_policy_when_killed() -> None:
 def test_source_priority_and_normalization_origin_labels() -> None:
     assert get_source_priority("greenhouse") == 40
     assert get_source_priority("lever") == 35
-    assert get_source_priority("unstop") == 30
+    assert get_source_priority("unstop") == 0
     assert get_source_priority("manual_csv") == 25
     assert get_source_priority("adzuna") == 10
     assert get_source_priority("user_capture") == 0

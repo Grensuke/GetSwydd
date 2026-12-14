@@ -1,17 +1,33 @@
 """Database repository for job sources, global jobs, and pipeline runs."""
 
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
-from sqlalchemy import CursorResult, Integer, case, cast, delete, func, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    CursorResult,
+    Integer,
+    case,
+    cast,
+    delete,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 if TYPE_CHECKING:
     from app.jobs.enrich import JobEnrichmentOutcome
 
 from app.db.models.job import Job, JobSource, PipelineRun
+from app.db.models.match import Match, UserJobStatus
+from app.db.models.notification import Notification
 from app.db.models.profile import LLMCall
+from app.db.models.user import AuditEvent
+from app.db.repositories.job_scope import visible_jobs_filter
 from app.jobs.experience import HARD_EXCLUDE_MIN_EXPERIENCE_YEARS
 from app.jobs.models import NormalizedJob, get_source_priority
 
@@ -56,7 +72,7 @@ def _is_immediately_expired(
 ) -> bool:
     if deadline is None or deadline >= today_ist:
         return False
-    if deadline_source == "source_field":
+    if deadline_source in {"source_field", "user_provided"}:
         return True
     return deadline_confidence is not None and deadline_confidence >= high_conf_threshold
 
@@ -276,6 +292,7 @@ class JobRepository:
                 select(Job, JobSource.kind)
                 .join(JobSource, JobSource.id == Job.source_id)
                 .where(
+                    visible_jobs_filter(None),
                     Job.canonical_key == payload.canonical_key,
                     Job.source_id != source_id,
                     Job.is_active.is_(True),
@@ -450,6 +467,7 @@ class JobRepository:
         result = await self.session.execute(
             update(Job)
             .where(
+                visible_jobs_filter(None),
                 Job.source_id == source_id,
                 Job.is_active.is_(True),
                 Job.origin != "user_capture",
@@ -470,15 +488,16 @@ class JobRepository:
         today_ist: date,
         high_conf_threshold: float,
     ) -> int:
-        """Mark verified/high-confidence past-deadline jobs as deactivated ('expired')."""
+        """Mark verified/high-confidence past-deadline shared jobs as deactivated ('expired')."""
         result = await self.session.execute(
             update(Job)
             .where(
+                visible_jobs_filter(None),
                 Job.source_id == source_id,
                 Job.is_active.is_(True),
                 Job.deadline.is_not(None),
                 Job.deadline < today_ist,
-                (Job.deadline_source == "source_field")
+                Job.deadline_source.in_(("source_field", "user_provided"))
                 | (
                     Job.deadline_confidence.is_not(None)
                     & (Job.deadline_confidence >= high_conf_threshold)
@@ -491,6 +510,132 @@ class JobRepository:
             )
         )
         return int(result.rowcount) if isinstance(result, CursorResult) else 0
+
+    async def deactivate_expired_captured_jobs(
+        self,
+        *,
+        today_ist: date,
+        high_conf_threshold: float,
+    ) -> int:
+        """Expire user-captured private jobs only when verified/user-provided deadlines pass."""
+        result = await self.session.execute(
+            update(Job)
+            .where(
+                Job.visibility == "private",
+                Job.origin == "user_capture",
+                Job.is_active.is_(True),
+                Job.deadline.is_not(None),
+                Job.deadline < today_ist,
+                Job.deadline_source.in_(("source_field", "user_provided"))
+                | (
+                    Job.deadline_confidence.is_not(None)
+                    & (Job.deadline_confidence >= high_conf_threshold)
+                ),
+            )
+            .values(
+                is_active=False,
+                deactivation_reason="expired",
+                updated_at=func.now(),
+            )
+        )
+        return int(result.rowcount) if isinstance(result, CursorResult) else 0
+
+    async def find_shared_duplicate(
+        self,
+        *,
+        apply_url_candidates: Sequence[str],
+        canonical_keys: Sequence[str],
+    ) -> Job | None:
+        """Look up an active shared job matching URL or canonical key (never inspects private)."""
+        clauses: list[ColumnElement[bool]] = []
+        clean_urls = [u for u in apply_url_candidates if u]
+        clean_keys = [k for k in canonical_keys if k]
+        if clean_urls:
+            clauses.append(Job.apply_url.in_(clean_urls))
+        if clean_keys:
+            clauses.append(Job.canonical_key.in_(clean_keys))
+        if not clauses:
+            return None
+        stmt = (
+            select(Job)
+            .where(
+                visible_jobs_filter(None),
+                Job.is_active.is_(True),
+                or_(*clauses),
+            )
+            .order_by(Job.updated_at.desc())
+            .limit(1)
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def find_owner_private_duplicate(
+        self,
+        *,
+        user_id: UUID,
+        apply_url_candidates: Sequence[str],
+        canonical_keys: Sequence[str],
+        external_id: str | None = None,
+    ) -> Job | None:
+        """Look up an active private job already captured by the same owner."""
+        clauses: list[ColumnElement[bool]] = []
+        clean_urls = [u for u in apply_url_candidates if u]
+        clean_keys = [k for k in canonical_keys if k]
+        if clean_urls:
+            clauses.append(Job.apply_url.in_(clean_urls))
+        if clean_keys:
+            clauses.append(Job.canonical_key.in_(clean_keys))
+        if external_id:
+            clauses.append(Job.external_id == external_id)
+        if not clauses:
+            return None
+        stmt = (
+            select(Job)
+            .where(
+                Job.visibility == "private",
+                Job.owner_user_id == user_id,
+                Job.is_active.is_(True),
+                or_(*clauses),
+            )
+            .order_by(Job.created_at.desc())
+            .limit(1)
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def delete_private_captured_job(self, *, user_id: UUID, job_id: UUID) -> bool:
+        """Delete a private captured job iff owned by user_id; returns True when removed."""
+        owned = (
+            await self.session.execute(
+                select(Job.id).where(
+                    Job.id == job_id,
+                    Job.visibility == "private",
+                    Job.owner_user_id == user_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if owned is None:
+            return False
+        await self.session.execute(
+            delete(Notification).where(
+                Notification.job_id == job_id, Notification.user_id == user_id
+            )
+        )
+        await self.session.execute(
+            delete(UserJobStatus).where(
+                UserJobStatus.job_id == job_id, UserJobStatus.user_id == user_id
+            )
+        )
+        await self.session.execute(
+            delete(Match).where(Match.job_id == job_id, Match.user_id == user_id)
+        )
+        del_res = await self.session.execute(
+            delete(Job).where(
+                Job.id == job_id,
+                Job.visibility == "private",
+                Job.owner_user_id == user_id,
+            )
+        )
+        await self.session.flush()
+        return isinstance(del_res, CursorResult) and int(del_res.rowcount or 0) > 0
 
     async def count_jobs_for_source(self, source_id: UUID) -> int:
         """Return total persisted jobs count (active or inactive) for source_id."""
@@ -529,6 +674,7 @@ class JobRepository:
             stmt = stmt.where(Job.id == job_id)
         else:
             stmt = stmt.where(
+                visible_jobs_filter(None),
                 Job.is_active.is_(True),
                 Job.enrichment_attempts < max_attempts,
                 (
@@ -622,6 +768,7 @@ class JobRepository:
         else:
             min_exp_text = Job.eligibility_json.op("->>")("min_experience_years")
             stmt = stmt.where(
+                visible_jobs_filter(None),
                 Job.is_active.is_(True),
                 (
                     Job.embedding.is_(None)
@@ -673,7 +820,7 @@ class JobRepository:
         stmt = (
             select(Job, JobSource.name)
             .join(JobSource, JobSource.id == Job.source_id)
-            .where(Job.is_active.is_(True))
+            .where(visible_jobs_filter(None), Job.is_active.is_(True))
             .order_by(Job.posted_at.desc().nulls_last(), Job.first_seen_at.desc())
             .limit(max(1, limit))
         )
@@ -698,3 +845,51 @@ class JobRepository:
         )
         row = (await self.session.execute(stmt)).one()
         return int(row[0] or 0), int(row[1] or 0)
+
+    async def get_purpose_rolling_24h_tokens(
+        self,
+        *,
+        purpose: str,
+        now: datetime | None = None,
+        provider: str | None = None,
+    ) -> int:
+        """Return rolling-24h tokens consumed by a specific LLMCall.purpose."""
+        ref_now = now or datetime.now(UTC)
+        window_start = ref_now - timedelta(hours=24)
+        filters = [
+            LLMCall.purpose == purpose,
+            LLMCall.success.is_(True),
+            LLMCall.created_at >= window_start,
+        ]
+        if provider:
+            filters.append(LLMCall.provider == provider)
+        stmt = select(
+            func.coalesce(func.sum(LLMCall.input_tokens + LLMCall.output_tokens), 0)
+        ).where(*filters)
+        return int((await self.session.execute(stmt)).scalar_one() or 0)
+
+    async def count_user_audit_events_since(
+        self,
+        *,
+        user_id: UUID,
+        event: str,
+        since_utc: datetime,
+    ) -> int:
+        """Count non-PII user audit events since since_utc for daily quota enforcement."""
+        stmt = select(func.count(AuditEvent.id)).where(
+            AuditEvent.user_id == user_id,
+            AuditEvent.event == event,
+            AuditEvent.created_at >= since_utc,
+        )
+        return int((await self.session.execute(stmt)).scalar_one() or 0)
+
+    async def add_audit_event(
+        self,
+        *,
+        user_id: UUID,
+        event: str,
+        meta_json: dict[str, Any] | None = None,
+    ) -> None:
+        """Append non-PII lifecycle event row inside active transaction."""
+        self.session.add(AuditEvent(user_id=user_id, event=event, meta_json=meta_json or {}))
+        await self.session.flush()

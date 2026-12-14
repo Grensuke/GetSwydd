@@ -15,6 +15,7 @@ from app.db.models.notification import Notification
 from app.db.models.preference import Preference
 from app.db.models.profile import Profile
 from app.db.models.user import AuditEvent, User
+from app.db.repositories.job_scope import visible_jobs_filter
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +107,7 @@ class NotificationRepository:
                 Match.user_id == user_id,
                 Match.profile_id == profile_id,
                 Job.is_active.is_(True),
+                visible_jobs_filter(user_id),
             )
             .order_by(
                 Match.llm_reranked.desc(),
@@ -131,6 +133,7 @@ class NotificationRepository:
                 UserJobStatus.user_id == user_id,
                 UserJobStatus.status == "saved",
                 Job.is_active.is_(True),
+                visible_jobs_filter(user_id),
             )
         )
         rows = (await self.db.execute(stmt)).all()

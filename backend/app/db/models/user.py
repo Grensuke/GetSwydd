@@ -107,4 +107,5 @@ class AuditEvent(UUIDMixin, Base):
     __table_args__ = (
         Index("ix_audit_events_user_created", "user_id", text("created_at DESC")),
         Index("ix_audit_events_event", "event", text("created_at DESC")),
+        Index("ix_audit_events_user_event_created", "user_id", "event", "created_at"),
     )
