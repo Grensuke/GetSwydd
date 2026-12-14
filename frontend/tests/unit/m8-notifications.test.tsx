@@ -204,4 +204,91 @@ describe("NotificationsCenter & AppShell unread badge", () => {
       expect(screen.getByTestId("mobile-unread-badge")).toHaveTextContent("3");
     });
   });
+
+  it("renders persisted null-link deadline_reminder and daily_digest alerts without broken apply links", () => {
+    const nullReminder: NotificationPublic = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      job_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      kind: "deadline_reminder",
+      channel: "inapp",
+      status: "sent",
+      payload_json: {
+        job_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        title: "Captured Backend Intern",
+        company: "KaveriCloud",
+        location: "Bengaluru",
+        is_remote: false,
+        deadline: "2026-12-28",
+        deadline_source: "user_provided",
+        days_left: 3,
+        apply_url: null,
+      },
+      scheduled_for: "2026-12-14T03:00:00Z",
+      sent_at: "2026-12-14T03:00:00Z",
+      read_at: null,
+      created_at: "2026-12-14T03:00:00Z",
+    };
+    const nullDigest: NotificationPublic = {
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      job_id: null,
+      kind: "daily_digest",
+      channel: "inapp",
+      status: "sent",
+      payload_json: {
+        digest_date: "2026-12-14",
+        new_matches_count: 1,
+        upcoming_deadlines_count: 1,
+        matches: [
+          {
+            job_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            title: "Captured Backend Intern",
+            company: "KaveriCloud",
+            final_score: 76,
+            apply_url: null,
+          },
+        ],
+        deadlines: [
+          {
+            job_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            title: "Captured Backend Intern",
+            company: "KaveriCloud",
+            deadline: "2026-12-28",
+            days_left: 3,
+            apply_url: null,
+          },
+        ],
+      },
+      scheduled_for: "2026-12-14T02:30:00Z",
+      sent_at: "2026-12-14T02:30:00Z",
+      read_at: null,
+      created_at: "2026-12-14T02:30:00Z",
+    };
+
+    render(
+      <NotificationsCenter
+        initialData={{
+          items: [nullReminder, nullDigest],
+          total: 2,
+          unread_count: 2,
+          limit: 30,
+          offset: 0,
+          has_more: false,
+        }}
+        initialErrorStatus={null}
+        timezone="Asia/Kolkata"
+        emailVerified
+      />,
+    );
+
+    expect(screen.getAllByText(/Captured Backend Intern/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole("link", { name: /View opportunity/i })).toHaveAttribute(
+      "href",
+      "/jobs/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    );
+    expect(screen.getByRole("link", { name: /Open dashboard/i })).toHaveAttribute(
+      "href",
+      "/dashboard",
+    );
+    expect(screen.queryByRole("link", { name: /Apply directly/i })).toBeNull();
+  });
 });

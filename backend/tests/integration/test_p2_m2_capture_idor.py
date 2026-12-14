@@ -28,7 +28,9 @@ from app.jobs.url_verifier import verify_active_apply_urls
 from app.llm.fake_client import FakeLLMClient
 from app.llm.gemini_client import GeminiClient
 from app.llm.router import LLMRouter
-from app.notifications.rules import evaluate_user_notifications
+from app.notifications.channels import DeliveryResult, InAppChannel
+from app.notifications.dispatcher import NotificationDispatcher
+from app.notifications.rules import evaluate_user_notifications, run_notification_rules
 from app.schemas.capture import CaptureConfirmRequest, CapturePreviewRequest
 from app.services.capture_service import CaptureService
 from app.services.match_service import MatchService
@@ -996,3 +998,105 @@ async def test_capture_daily_user_and_preview_limits_hold_even_after_delete(
                 description_text="Python FastAPI backend internship role at Gamma Bengaluru.",
             ),
         )
+
+
+@pytest.mark.asyncio
+async def test_persisted_inapp_notifications_handle_null_apply_url_http_roundtrip(
+    pg_client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Persist in-app deadline_reminder and daily_digest for apply_url=None and verify GET."""
+    bind = db_session.bind
+    assert isinstance(bind, AsyncEngine)
+    sf = async_sessionmaker(bind=bind, expire_on_commit=False)
+
+    settings = get_settings().model_copy(
+        update={
+            "llm_primary_provider": "fake",
+            "llm_fallback_provider": "",
+            "gemini_tier": "free",
+        }
+    )
+    user_u, _ = await _create_confirmed_student(
+        sf,
+        email="null.notify.http@example.edu",
+        name="Null Link Student",
+    )
+    svc = CaptureService(engine=bind, session_factory=sf, settings=settings)
+
+    today_ist = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    created_t3 = await svc.confirm_capture(
+        user_id=user_u.id,
+        payload=CaptureConfirmRequest(
+            title="Null Link Backend Intern T3",
+            company="NilaLabs",
+            location="Bengaluru",
+            is_remote=False,
+            opportunity_type="internship",
+            apply_url=None,
+            description_text="Python FastAPI backend internship without a link in Bengaluru.",
+            deadline=today_ist + timedelta(days=3),
+            required_skills=["Python", "FastAPI"],
+            preferred_skills=[],
+            auto_save=True,
+        ),
+    )
+    created_t5 = await svc.confirm_capture(
+        user_id=user_u.id,
+        payload=CaptureConfirmRequest(
+            title="Null Link Backend Intern T5",
+            company="CauveryLabs",
+            location="Bengaluru",
+            is_remote=False,
+            opportunity_type="internship",
+            apply_url=None,
+            description_text="Python FastAPI PostgreSQL internship without a link in Bengaluru.",
+            deadline=today_ist + timedelta(days=5),
+            required_skills=["Python", "FastAPI", "PostgreSQL"],
+            preferred_skills=[],
+            auto_save=True,
+        ),
+    )
+
+    class _NoopEmailChannel:
+        async def send(self, notification: object, user: object) -> DeliveryResult:
+            del notification, user
+            return DeliveryResult(status="sent")
+
+    eval_now = datetime.now(UTC)
+    await run_notification_rules(sf, settings=settings, user_id=user_u.id, now_utc=eval_now)
+    dispatcher = NotificationDispatcher(
+        session_factory=sf,
+        settings=settings,
+        channels={"inapp": InAppChannel(), "email": _NoopEmailChannel()},
+    )
+    await dispatcher.dispatch_due(user_id=user_u.id, now_utc=eval_now + timedelta(minutes=1))
+
+    csrf = {"X-Requested-With": "GetSwydd"}
+    login_resp = await pg_client.post(
+        "/api/v1/auth/login",
+        json={"email": "null.notify.http@example.edu", "password": "StudentPass!2026"},
+        headers=csrf,
+    )
+    assert login_resp.status_code == 200
+
+    notif_resp = await pg_client.get("/api/v1/notifications?limit=20&offset=0")
+    assert notif_resp.status_code == 200
+    items = notif_resp.json()["items"]
+
+    reminders = [
+        item
+        for item in items
+        if item["kind"] == "deadline_reminder" and item["job_id"] == str(created_t3.job_id)
+    ]
+    assert len(reminders) == 1
+    assert reminders[0]["payload_json"]["apply_url"] is None
+
+    digests = [item for item in items if item["kind"] == "daily_digest"]
+    assert len(digests) == 1
+    digest_deadlines = digests[0]["payload_json"]["deadlines"]
+    matching_digest_items = [
+        d for d in digest_deadlines if d["job_id"] == str(created_t5.job_id)
+    ]
+    assert len(matching_digest_items) == 1
+    assert matching_digest_items[0]["apply_url"] is None

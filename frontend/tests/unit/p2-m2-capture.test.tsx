@@ -4,7 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CaptureWorkspace } from "@/components/capture-workspace";
 import { OpportunityCard } from "@/components/opportunity-card";
 import { OpportunityDetailPanel } from "@/components/opportunity-detail-panel";
-import { MOCK_JOB_DETAIL, MOCK_MATCH_ITEMS } from "@/lib/mocks/matches-m7";
+import { SavedJobsWorkspace } from "@/components/saved-jobs-workspace";
+import {
+  MOCK_JOB_DETAIL,
+  MOCK_MATCH_ITEMS,
+  MOCK_SAVED_JOBS_RESPONSE,
+} from "@/lib/mocks/matches-m7";
 
 const postMock = vi.fn();
 
@@ -150,5 +155,31 @@ describe("P2-M2 Student Capture UI, Null Link & Delete Controls", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: /Delete opening/i })).toBeNull();
+  });
+
+  it("renders SavedJobsWorkspace with null apply_url gracefully and shows Delete for private items", () => {
+    const baseSaved = MOCK_SAVED_JOBS_RESPONSE.items[0]!;
+    const nullPrivateSaved = {
+      ...baseSaved,
+      status: "saved" as const,
+      job: {
+        ...baseSaved.job,
+        id: "77777777-7777-4777-8777-777777777777",
+        title: "Null Link Saved Role",
+        company: "NilaLabs",
+        apply_url: null,
+        origin: "user_capture" as const,
+        visibility: "private" as const,
+        source_label: "Added by you",
+        is_active: true,
+      },
+    };
+
+    render(<SavedJobsWorkspace initialItems={[nullPrivateSaved]} />);
+
+    expect(screen.getByText(/Null Link Saved Role/i)).toBeInTheDocument();
+    expect(screen.getByText(/Added by you/i)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Apply$/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /Delete Null Link Saved Role/i })).toBeInTheDocument();
   });
 });
