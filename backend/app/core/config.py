@@ -1,5 +1,6 @@
 """Application configuration loaded exclusively from environment variables."""
 
+import re
 from functools import lru_cache
 from typing import Literal
 
@@ -7,6 +8,9 @@ from pydantic import Field, SecretStr, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_INSECURE_JWT_SECRET = "change-me-in-local-env-at-least-32-chars"
+DEV_EXTENSION_ID = "lihlbakgodeimfinabijgafiidaiafgl"
+DEV_EXTENSION_ORIGIN = f"chrome-extension://{DEV_EXTENSION_ID}"
+_CHROME_EXTENSION_ORIGIN_RE = re.compile(r"^chrome-extension://[a-p]{32}$")
 
 
 class Settings(BaseSettings):
@@ -213,9 +217,12 @@ class Settings(BaseSettings):
     scheduler_hourly_misfire_grace_seconds: int = 300
     pipeline_stale_running_minutes: int = 120
 
-    # Frontend / Public URLs
+    # Frontend / Public URLs & Chrome Extension (P2-M3+)
     next_public_app_url: str = "http://localhost:3000"
     api_public_url: str = "http://localhost:8000"
+    extension_token_days: int = 90
+    extension_max_active_tokens: int = 5
+    extension_allowed_origins_raw: str = Field(default="", alias="EXTENSION_ALLOWED_ORIGINS")
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -248,6 +255,21 @@ class Settings(BaseSettings):
             for dom in self.match_skip_test_email_domains_raw.split(",")
             if dom.strip()
         }
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def extension_allowed_origins(self) -> list[str]:
+        """Return exact allowed Chrome extension origins without wildcards."""
+        configured = [
+            o.strip().rstrip("/")
+            for o in self.extension_allowed_origins_raw.split(",")
+            if o.strip() and _CHROME_EXTENSION_ORIGIN_RE.match(o.strip().rstrip("/"))
+        ]
+        if configured:
+            return configured
+        if self.app_env != "production":
+            return [DEV_EXTENSION_ORIGIN]
+        return []
 
     def assert_production_security(self) -> None:
         """Refuse to boot in production with insecure JWT or cookie settings."""

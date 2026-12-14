@@ -11,6 +11,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.auth import router as auth_router
 from app.api.captures import router as captures_router
+from app.api.extension_captures import router as extension_captures_router
+from app.api.extension_tokens import router as extension_tokens_router
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
 from app.api.matches import router as matches_router
@@ -79,10 +81,10 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.allowed_origins,
+        allow_origins=[*settings.allowed_origins, *settings.extension_allowed_origins],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Requested-With"],
+        allow_headers=["Content-Type", "X-Requested-With", "Authorization"],
     )
 
     @app.middleware("http")
@@ -101,8 +103,10 @@ def create_app() -> FastAPI:
                 "Permissions-Policy",
                 "camera=(), microphone=(), geolocation=()",
             )
-            if request.url.path.startswith("/api/v1/auth") or request.url.path.startswith(
-                "/api/v1/me"
+            if (
+                request.url.path.startswith("/api/v1/auth")
+                or request.url.path.startswith("/api/v1/me")
+                or request.url.path.startswith("/api/v1/extension")
             ):
                 response.headers.setdefault("Cache-Control", "no-store")
             return response
@@ -123,6 +127,8 @@ def create_app() -> FastAPI:
     app.include_router(matches_router, prefix="/api/v1")
     app.include_router(jobs_router, prefix="/api/v1")
     app.include_router(captures_router, prefix="/api/v1")
+    app.include_router(extension_tokens_router, prefix="/api/v1")
+    app.include_router(extension_captures_router, prefix="/api/v1")
     app.include_router(notifications_router, prefix="/api/v1")
     return app
 

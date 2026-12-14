@@ -1095,8 +1095,6 @@ async def test_persisted_inapp_notifications_handle_null_apply_url_http_roundtri
     digests = [item for item in items if item["kind"] == "daily_digest"]
     assert len(digests) == 1
     digest_deadlines = digests[0]["payload_json"]["deadlines"]
-    matching_digest_items = [
-        d for d in digest_deadlines if d["job_id"] == str(created_t5.job_id)
-    ]
+    matching_digest_items = [d for d in digest_deadlines if d["job_id"] == str(created_t5.job_id)]
     assert len(matching_digest_items) == 1
     assert matching_digest_items[0]["apply_url"] is None

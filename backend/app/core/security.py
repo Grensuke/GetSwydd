@@ -22,6 +22,8 @@ REFRESH_COOKIE_NAME = "refresh_token"
 SESSION_FLAG_COOKIE_NAME = "has_session"
 CSRF_HEADER_NAME = "X-Requested-With"
 CSRF_HEADER_VALUE = "GetSwydd"
+EXTENSION_TOKEN_PREFIX = "gsw_ext_"
+EXTENSION_CAPTURE_SCOPE = "capture:write"
 
 
 def hash_password(plain_password: str) -> str:
@@ -47,6 +49,12 @@ def generate_opaque_token() -> str:
 def hash_token(raw_token: str) -> str:
     """Return SHA-256 hex digest of an opaque token."""
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def generate_extension_token() -> tuple[str, str, str]:
+    """Mint a prefixed opaque extension bearer token and return (raw, prefix, sha256)."""
+    raw_token = f"{EXTENSION_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
+    return raw_token, raw_token[:16], hash_token(raw_token)
 
 
 def create_access_token(user_id: UUID, *, email_verified: bool, settings: Settings) -> str:
@@ -202,3 +210,26 @@ async def require_csrf(
             "Request origin is not permitted.",
             code="CSRF_ORIGIN_REJECTED",
         )
+
+
+async def require_extension_csrf_and_origin(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Enforce custom-header CSRF and exact chrome-extension Origin on extension routes."""
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        header_val = request.headers.get(CSRF_HEADER_NAME)
+        if header_val != CSRF_HEADER_VALUE:
+            raise ForbiddenError(
+                "Missing or invalid CSRF protection header.",
+                code="CSRF_FAILED",
+            )
+
+    origin = request.headers.get("Origin")
+    if origin is not None:
+        normalized_origin = origin.rstrip("/")
+        if normalized_origin not in settings.extension_allowed_origins:
+            raise ForbiddenError(
+                "Extension request origin is not permitted.",
+                code="EXTENSION_ORIGIN_REJECTED",
+            )

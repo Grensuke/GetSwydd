@@ -16,7 +16,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -43,6 +43,9 @@ class User(UUIDMixin, TimestampMixin, Base):
     )
 
     tokens: Mapped[list["AuthToken"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    extension_tokens: Mapped[list["ExtensionToken"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
 
@@ -108,4 +111,39 @@ class AuditEvent(UUIDMixin, Base):
         Index("ix_audit_events_user_created", "user_id", text("created_at DESC")),
         Index("ix_audit_events_event", "event", text("created_at DESC")),
         Index("ix_audit_events_user_event_created", "user_id", "event", "created_at"),
+    )
+
+
+class ExtensionToken(UUIDMixin, Base):
+    """Scoped bearer tokens for browser extension capture routes (SHA-256 hash at rest)."""
+
+    __tablename__ = "extension_tokens"
+
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False, server_default="Chrome Extension")
+    token_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    scopes: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default=text("'{capture:write}'::text[]")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="extension_tokens")
+
+    __table_args__ = (
+        CheckConstraint(
+            "cardinality(scopes) >= 1 AND scopes <@ ARRAY['capture:write']::text[]",
+            name="ck_extension_tokens_scopes",
+        ),
+        Index("uq_extension_tokens_hash", "token_hash", unique=True),
+        Index("ix_extension_tokens_user_active", "user_id", "revoked_at", "expires_at"),
     )

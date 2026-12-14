@@ -13,11 +13,12 @@ from app.db.models.profile import (
     Skill,
 )
 from app.db.models.resume import Resume
-from app.db.models.user import AuditEvent, AuthToken, User
+from app.db.models.user import AuditEvent, AuthToken, ExtensionToken, User
 
 __all__ = [
     "AuditEvent",
     "AuthToken",
+    "ExtensionToken",
     "Job",
     "JobSource",
     "LLMBudgetReservation",
