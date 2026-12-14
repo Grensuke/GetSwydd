@@ -1,7 +1,7 @@
 # Milestone P2-M2 Checkpoint — Student Capture (Paste Text, Private by Default)
 
 **Branch:** `p2/m2-student-capture` (branched from `main` `0651a7a`)  
-**Status:** **PENDING HERO APPROVAL** — Full backend (`199/199` pytest, `16/16` eval, `ruff` + `mypy` clean on `164` source files), frontend (`53/53` vitest, `eslint` + `tsc` + `20/20` routes build), and `24/24` Playwright/`@axe-core/playwright` visual QA captures green. *(Not tagged `p2-m2-approved` and not merged yet.)*
+**Status:** **APPROVED (`p2-m2-approved`)** — Full backend (`199/199` pytest, `16/16` eval, `ruff` + `mypy` clean on `164` source files), frontend (`53/53` vitest, `eslint` + `tsc` + `20/20` routes build), and `24/24` Playwright/`@axe-core/playwright` visual QA captures green. Tagged `p2-m2-approved` and pushed for PR merge into `main`.
 
 ---
 
@@ -65,6 +65,23 @@
 - **Playwright Visual QA & Accessibility (`verify_p2m2_ui.mjs`, `getswydd_test` + `LLM_PRIMARY_PROVIDER=fake`):**
   - **`24` captures** across `/capture`, `/dashboard`, `/jobs/[id]`, and `/saved` at **`375` px, `768` px, and `1280` px** in **light and dark** mode: **`0` console errors**, **`0` horizontal overflow** (including `320px`), **`0` `@axe-core/playwright` WCAG 2.2 AA violations**.
   - Verified end-to-end interactive UI capture preview -> confirm -> immediate feed & detail display (`"Added by you"`, `"No apply link saved"`, `"Closes in 14d · 28 Dec"`, `"Delete opening"`) alongside `"Jobs by Adzuna"` attribution, plus owner delete flow from `/saved`.
+
+### Explicit `apply_url = null` Verification Matrix (Named Tests)
+- **Notification In-App (rule evaluation + payload shape):**
+  - `test_full_idor_matrix_dedupe_notifications_export_delete_and_expiry` ([test_p2_m2_capture_idor.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/integration/test_p2_m2_capture_idor.py)) — runs `evaluate_user_notifications` (`dry_run=True`) on a private captured job with `apply_url=None` and asserts in-app/email `deadline_reminder` and `daily_digest` drafts are generated without raising and without firing `new_strong_match`.
+  - *(Gap queued for `P2-M3` branch start: add a persisted `GET /api/v1/notifications` HTTP integration test with `apply_url=None`, plus `NotificationsCenter` and `SavedJobsWorkspace` unit tests with `apply_url: null` in [m8-notifications.test.tsx](file:///c:/Users/STARK/Documents/GetSwydd/frontend/tests/unit/m8-notifications.test.tsx) / [p2-m2-capture.test.tsx](file:///c:/Users/STARK/Documents/GetSwydd/frontend/tests/unit/p2-m2-capture.test.tsx).)*
+- **Notification Email Templates:**
+  - `test_email_templates_handle_null_apply_url_cleanly[new_strong_match|deadline_reminder|daily_digest]` ([test_p2_m2_capture_unit.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/unit/test_p2_m2_capture_unit.py)) — renders `render_notification_email` for all three email kinds with `apply_url=None`, verifies `"None"` never appears in text/HTML output, and confirms `/jobs/<id>` fallback links are present.
+- **Digests:**
+  - `test_full_idor_matrix_dedupe_notifications_export_delete_and_expiry` ([test_p2_m2_capture_idor.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/integration/test_p2_m2_capture_idor.py)) and `test_email_templates_handle_null_apply_url_cleanly[daily_digest]` ([test_p2_m2_capture_unit.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/unit/test_p2_m2_capture_unit.py)).
+- **Account Export (`GET /api/v1/me/export`):**
+  - `test_full_idor_matrix_dedupe_notifications_export_delete_and_expiry` ([test_p2_m2_capture_idor.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/integration/test_p2_m2_capture_idor.py)) — exports User A's `captured_jobs` row where `apply_url=None` cleanly via `GET /api/v1/me/export`.
+- **API Schemas & Endpoints (`Capture` + `Matches`):**
+  - `test_validate_capture_apply_url_accepts_public_and_empty` ([test_p2_m2_capture_unit.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/unit/test_p2_m2_capture_unit.py))
+  - `test_capture_platform_gate_zero_llm_zero_http_fetch_and_rate_limits` ([test_p2_m2_capture_idor.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/integration/test_p2_m2_capture_idor.py)) (`POST /api/v1/captures` with `"apply_url": None`)
+  - `test_capture_budget_caps_and_unembedded_free_tier_feed_visibility` ([test_p2_m2_capture_idor.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/integration/test_p2_m2_capture_idor.py)) (`GET /api/v1/jobs/{id}` returning `apply_url is None`)
+- **Frontend Cards & Detail Views:**
+  - `"handles null apply_url gracefully and shows Delete opening only for private captures"` ([p2-m2-capture.test.tsx](file:///c:/Users/STARK/Documents/GetSwydd/frontend/tests/unit/p2-m2-capture.test.tsx)) (`CaptureWorkspace`, `OpportunityCard`, `OpportunityDetailPanel`) and Playwright end-to-end visual verification in `verify_p2m2_ui.mjs` (`/dashboard`, `/jobs/[id]`, `/saved` displaying `"No apply link saved"`).
 
 ---
 
