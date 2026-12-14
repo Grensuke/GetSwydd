@@ -42,10 +42,11 @@ class MatchJobSummaryPublic(BaseModel):
     country: str | None = None
     is_remote: bool
     opportunity_type: Literal["internship", "job"]
-    apply_url: str
+    apply_url: str | None = None
     source_attribution: str | None = None
     origin: JobOrigin = "official_api"
     source_label: str | None = None
+    visibility: Literal["shared", "private"] = "shared"
     posted_at: datetime | None = None
     deadline: date | None = None
     deadline_source: str

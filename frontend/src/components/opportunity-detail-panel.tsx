@@ -12,9 +12,11 @@ import {
   GraduationCap,
   MapPin,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
 import { CompanyAvatar } from "@/components/company-avatar";
 import { DeadlineBadge } from "@/components/deadline-badge";
@@ -41,6 +43,7 @@ export interface OpportunityDetailPanelProps {
   busyStatus?: boolean;
   showOpenFullLink?: boolean;
   onStatusChange: (jobId: string, nextStatus: UserJobStatus) => void;
+  onDeleteCaptured?: (jobId: string) => Promise<void> | void;
 }
 
 function readNumberField(obj: Record<string, unknown>, key: string): number | null {
@@ -55,7 +58,9 @@ export function OpportunityDetailPanel({
   busyStatus = false,
   showOpenFullLink = false,
   onStatusChange,
+  onDeleteCaptured,
 }: OpportunityDetailPanelProps) {
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   if (loading) {
     return (
       <Card>
@@ -188,6 +193,10 @@ export function OpportunityDetailPanel({
                   <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 </a>
               </Button>
+            ) : job.origin === "user_capture" ? (
+              <span className="inline-flex min-h-[44px] items-center rounded-[8px] border border-border bg-surface-muted px-3 text-[12px] text-text-muted">
+                No apply link saved
+              </span>
             ) : null}
 
             <Button
@@ -230,6 +239,46 @@ export function OpportunityDetailPanel({
               <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               <span>{user_status === "dismissed" ? "Undo dismiss" : "Dismiss"}</span>
             </Button>
+
+            {onDeleteCaptured && job.visibility === "private" && job.origin === "user_capture" ? (
+              confirmingDelete ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busyStatus}
+                    onClick={() => {
+                      setConfirmingDelete(false);
+                      void onDeleteCaptured(job.id);
+                    }}
+                    className="min-h-[44px] border-danger/50 text-danger-text hover:bg-danger-soft"
+                  >
+                    <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Confirm delete</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busyStatus}
+                    onClick={() => setConfirmingDelete(false)}
+                    className="min-h-[44px]"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busyStatus}
+                  onClick={() => setConfirmingDelete(true)}
+                  className="min-h-[44px] text-danger-text hover:bg-danger-soft"
+                >
+                  <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  <span>Delete opening</span>
+                </Button>
+              )
+            ) : null}
 
             {showOpenFullLink ? (
               <Button asChild variant="ghost" className="ml-auto min-h-[44px]">

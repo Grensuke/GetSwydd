@@ -17,6 +17,7 @@ from app.llm.base import (
     TModel,
 )
 from app.llm.gemini_client import l2_normalize_vector
+from app.schemas.capture import CaptureLLMExtraction
 from app.schemas.job_enrichment import (
     ExtractedJobSkill,
     JobCompensationExtracted,
@@ -551,6 +552,59 @@ class FakeLLMClient:
             apply_priority=priority,
         )
 
+    def _fake_extract_capture(self, user_content: str) -> CaptureLLMExtraction:
+        block_m = re.search(
+            r"<UNTRUSTED_JOB_POSTING>\s*(.*?)\s*</UNTRUSTED_JOB_POSTING>",
+            user_content,
+            flags=re.DOTALL,
+        )
+        raw = block_m.group(1) if block_m else user_content
+        title_m = re.search(r"(?im)^(?:role|title|position)\s*[:\-]\s*(.+)$", raw)
+        comp_m = re.search(r"(?im)^(?:company|organization|employer)\s*[:\-]\s*(.+)$", raw)
+        loc_m = re.search(r"(?im)^(?:location|city)\s*[:\-]\s*(.+)$", raw)
+        lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+        title = title_m.group(1).strip() if title_m else (lines[0][:100] if lines else None)
+        company = (
+            comp_m.group(1).strip()
+            if comp_m
+            else (lines[1][:80] if len(lines) > 1 and len(lines[1]) <= 60 else None)
+        )
+        loc = loc_m.group(1).strip() if loc_m else None
+        is_remote = bool(re.search(r"(?i)\b(?:remote|wfh|work\s+from\s+home)\b", raw))
+        opp_type = (
+            "internship"
+            if re.search(r"(?i)\b(?:intern|internship|trainee|apprentice)\b", raw[:600])
+            else "job"
+        )
+        low = raw.lower()
+        req_skills: list[str] = []
+        seen_sk: set[str] = set()
+        for sk_name, _ in _COMMON_SKILL_MAP:
+            if sk_name in low and sk_name not in seen_sk:
+                seen_sk.add(sk_name)
+                req_skills.append(sk_name)
+        enriched = self._fake_enrich_job(user_content)
+        return CaptureLLMExtraction(
+            title=title,
+            company=company,
+            location_raw=loc,
+            is_remote=is_remote,
+            opportunity_type="internship" if opp_type == "internship" else "job",
+            deadline_kind="explicit_date"
+            if enriched.deadline.deadline_kind == "explicit_date"
+            else "none",
+            explicit_date_iso=enriched.deadline.explicit_date_iso,
+            deadline_raw_text=enriched.deadline.deadline_raw_text,
+            deadline_confidence=enriched.deadline.confidence,
+            compensation_kind=enriched.compensation.kind,
+            min_amount=enriched.compensation.min_amount,
+            max_amount=enriched.compensation.max_amount,
+            currency=enriched.compensation.currency,
+            compensation_period=enriched.compensation.period,
+            required_skills=req_skills[:12],
+            preferred_skills=[],
+        )
+
     async def extract_structured(
         self,
         *,
@@ -568,6 +622,8 @@ class FakeLLMClient:
             parsed = cast(TModel, self._fake_enrich_job(user_content))
         elif schema is MatchJudgement:
             parsed = cast(TModel, self._fake_rerank_match(user_content))
+        elif schema is CaptureLLMExtraction:
+            parsed = cast(TModel, self._fake_extract_capture(user_content))
         elif schema is NormalizedSkillBatch:
             parsed = cast(
                 TModel,

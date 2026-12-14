@@ -10,11 +10,13 @@ from sqlalchemy import CursorResult, and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import NotFoundError
 from app.db.models.job import Job
 from app.db.models.match import Match, MatchRun, UserJobStatus
 from app.db.models.preference import Preference
 from app.db.models.profile import LLMCall, Profile, ProfileSkill
 from app.db.models.user import User
+from app.db.repositories.job_scope import visible_jobs_filter
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,9 +183,9 @@ class MatchRepository:
         ).scalar_one_or_none()
         return user, profile, skills, pref
 
-    async def list_active_jobs(self) -> list[Job]:
-        """Load all currently active job postings."""
-        stmt = select(Job).where(Job.is_active.is_(True))
+    async def list_active_jobs(self, *, user_id: UUID | None = None) -> list[Job]:
+        """Load currently active job postings visible strictly to user_id."""
+        stmt = select(Job).where(Job.is_active.is_(True), visible_jobs_filter(user_id))
         return list((await self.session.execute(stmt)).scalars().all())
 
     async def list_user_job_statuses_map(self, *, user_id: UUID) -> dict[UUID, str]:
@@ -285,6 +287,64 @@ class MatchRepository:
         await self.session.flush()
         return len(records)
 
+    async def upsert_single_match(
+        self,
+        *,
+        user_id: UUID,
+        profile_id: UUID,
+        rec: MatchWriteRecord,
+        run_id: UUID | None = None,
+    ) -> None:
+        """Upsert one Match row on (profile_id, job_id) without pruning sibling matches."""
+        now = datetime.now(UTC)
+        payload = {
+            "user_id": user_id,
+            "profile_id": profile_id,
+            "job_id": rec.job_id,
+            "run_id": run_id,
+            "skill_overlap_score": rec.skill_overlap_score,
+            "semantic_score": rec.semantic_score,
+            "candidate_score": rec.candidate_score,
+            "llm_fit_score": rec.llm_fit_score,
+            "final_score": rec.final_score,
+            "llm_reranked": rec.llm_reranked,
+            "llm_unavailable_reason": rec.llm_unavailable_reason,
+            "matched_skills": list(rec.matched_skills),
+            "missing_skills": list(rec.missing_skills),
+            "reasons": list(rec.reasons),
+            "red_flags": list(rec.red_flags),
+            "priority": rec.priority,
+            "rerank_cache_key": rec.rerank_cache_key,
+            "rerank_provider": rec.rerank_provider,
+            "rerank_model": rec.rerank_model,
+            "updated_at": now,
+        }
+        insert_stmt = pg_insert(Match).values(payload)
+        upsert_stmt = insert_stmt.on_conflict_do_update(
+            constraint="uq_matches_profile_job",
+            set_={
+                "run_id": insert_stmt.excluded.run_id,
+                "skill_overlap_score": insert_stmt.excluded.skill_overlap_score,
+                "semantic_score": insert_stmt.excluded.semantic_score,
+                "candidate_score": insert_stmt.excluded.candidate_score,
+                "llm_fit_score": insert_stmt.excluded.llm_fit_score,
+                "final_score": insert_stmt.excluded.final_score,
+                "llm_reranked": insert_stmt.excluded.llm_reranked,
+                "llm_unavailable_reason": insert_stmt.excluded.llm_unavailable_reason,
+                "matched_skills": insert_stmt.excluded.matched_skills,
+                "missing_skills": insert_stmt.excluded.missing_skills,
+                "reasons": insert_stmt.excluded.reasons,
+                "red_flags": insert_stmt.excluded.red_flags,
+                "priority": insert_stmt.excluded.priority,
+                "rerank_cache_key": insert_stmt.excluded.rerank_cache_key,
+                "rerank_provider": insert_stmt.excluded.rerank_provider,
+                "rerank_model": insert_stmt.excluded.rerank_model,
+                "updated_at": now,
+            },
+        )
+        await self.session.execute(upsert_stmt)
+        await self.session.flush()
+
     async def list_matches_for_user(
         self,
         *,
@@ -301,6 +361,7 @@ class MatchRepository:
             Match.user_id == user_id,
             Match.profile_id == profile_id,
             Job.is_active.is_(True),
+            visible_jobs_filter(user_id),
             or_(
                 UserJobStatus.status.is_(None),
                 UserJobStatus.status.notin_(["dismissed", "applied"]),
@@ -353,7 +414,11 @@ class MatchRepository:
         active_profile_id: UUID | None,
     ) -> tuple[Job, str, Match | None] | None:
         """Fetch public job plus user-scoped status and active-profile match details."""
-        job = (await self.session.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
+        job = (
+            await self.session.execute(
+                select(Job).where(Job.id == job_id, visible_jobs_filter(user_id))
+            )
+        ).scalar_one_or_none()
         if job is None:
             return None
         status_row = (
@@ -385,6 +450,13 @@ class MatchRepository:
         status: str,
     ) -> UserJobStatus:
         """Upsert persistent user job state (saved/dismissed/applied/new) cleanly."""
+        visible_job_id = (
+            await self.session.execute(
+                select(Job.id).where(Job.id == job_id, visible_jobs_filter(user_id))
+            )
+        ).scalar_one_or_none()
+        if visible_job_id is None:
+            raise NotFoundError("Job posting not found.")
         now = datetime.now(UTC)
         stmt = (
             pg_insert(UserJobStatus)
@@ -440,6 +512,7 @@ class MatchRepository:
             .where(
                 UserJobStatus.user_id == user_id,
                 UserJobStatus.status.in_(list(statuses)),
+                visible_jobs_filter(user_id),
             )
             .order_by(UserJobStatus.updated_at.desc())
         )

@@ -648,6 +648,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/captures/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Captured Job
+         * @description Extract editable job fields from pasted posting text without persisting to the DB.
+         */
+        post: operations["preview_captured_job_api_v1_captures_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/captures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Captured Job
+         * @description Persist student-confirmed private job listing without extra LLM calls and score for owner.
+         */
+        post: operations["confirm_captured_job_api_v1_captures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/captures/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Captured Job
+         * @description Delete an owner's private captured listing (404 for shared or other users' jobs).
+         */
+        delete: operations["delete_captured_job_api_v1_captures__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/unsubscribe": {
         parameters: {
             query?: never;
@@ -774,6 +834,10 @@ export interface components {
             notifications: {
                 [key: string]: unknown;
             }[];
+            /** Captured Jobs */
+            captured_jobs?: {
+                [key: string]: unknown;
+            }[];
         };
         /**
          * AuthSessionResponse
@@ -788,6 +852,228 @@ export interface components {
         Body_upload_resume_api_v1_resumes_post: {
             /** File */
             file: string;
+        };
+        /**
+         * CaptureConfirmRequest
+         * @description Step 2 input: student-edited/confirmed opportunity persisted as private capture.
+         */
+        CaptureConfirmRequest: {
+            /** Title */
+            title: string;
+            /** Company */
+            company: string;
+            /** Location */
+            location?: string | null;
+            /**
+             * Is Remote
+             * @default false
+             */
+            is_remote: boolean;
+            /**
+             * Opportunity Type
+             * @default internship
+             * @enum {string}
+             */
+            opportunity_type: "internship" | "job";
+            /** Apply Url */
+            apply_url?: string | null;
+            /** Description Text */
+            description_text: string;
+            /** Deadline */
+            deadline?: string | null;
+            /** Stipend Min */
+            stipend_min?: number | null;
+            /** Stipend Max */
+            stipend_max?: number | null;
+            /** Salary Min */
+            salary_min?: number | null;
+            /** Salary Max */
+            salary_max?: number | null;
+            /** Currency */
+            currency?: string | null;
+            /**
+             * Compensation Period
+             * @default unknown
+             * @enum {string}
+             */
+            compensation_period: "monthly" | "annual" | "hourly" | "unknown";
+            /** Required Skills */
+            required_skills?: string[];
+            /** Preferred Skills */
+            preferred_skills?: string[];
+            /** Min Grad Year */
+            min_grad_year?: number | null;
+            /** Max Grad Year */
+            max_grad_year?: number | null;
+            /** Min Experience Years */
+            min_experience_years?: number | null;
+            /**
+             * Auto Save
+             * @default true
+             */
+            auto_save: boolean;
+        };
+        /**
+         * CaptureConfirmResponse
+         * @description Result returned after confirming a private captured listing.
+         */
+        CaptureConfirmResponse: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Title */
+            title: string;
+            /** Company */
+            company: string;
+            /** Source Label */
+            source_label: string;
+            /**
+             * Visibility
+             * @default private
+             * @enum {string}
+             */
+            visibility: "private" | "shared";
+            /**
+             * Origin
+             * @default user_capture
+             * @enum {string}
+             */
+            origin: "user_capture" | "official_api" | "manual_csv";
+            /** Matched Immediately */
+            matched_immediately: boolean;
+            /** Saved To Tracker */
+            saved_to_tracker: boolean;
+            /**
+             * Already Existed
+             * @default false
+             */
+            already_existed: boolean;
+            /** Duplicate Kind */
+            duplicate_kind?: ("shared" | "private_own") | null;
+            /** Message */
+            message: string;
+            /** Captures Remaining Today */
+            captures_remaining_today: number;
+        };
+        /**
+         * CaptureDeleteResponse
+         * @description Result of deleting an owner's private captured listing.
+         */
+        CaptureDeleteResponse: {
+            /** Deleted */
+            deleted: boolean;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Message */
+            message: string;
+        };
+        /**
+         * CaptureDuplicateMatch
+         * @description Non-leaking reference to an existing shared or own-captured posting.
+         */
+        CaptureDuplicateMatch: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Title */
+            title: string;
+            /** Company */
+            company: string;
+            /**
+             * Visibility
+             * @enum {string}
+             */
+            visibility: "shared" | "private";
+            /** Message */
+            message: string;
+        };
+        /**
+         * CapturePreviewRequest
+         * @description Step 1 input: pasted posting text plus optional apply link.
+         */
+        CapturePreviewRequest: {
+            /** Pasted Text */
+            pasted_text: string;
+            /** Apply Url */
+            apply_url?: string | null;
+        };
+        /**
+         * CapturePreviewResponse
+         * @description Editable extracted fields returned by preview without DB persistence.
+         */
+        CapturePreviewResponse: {
+            /** Title */
+            title: string;
+            /** Company */
+            company: string;
+            /** Location */
+            location?: string | null;
+            /**
+             * Location Raw
+             * @default
+             */
+            location_raw: string;
+            /** Is Remote */
+            is_remote: boolean;
+            /**
+             * Opportunity Type
+             * @enum {string}
+             */
+            opportunity_type: "internship" | "job";
+            /** Apply Url */
+            apply_url?: string | null;
+            /** Source Label */
+            source_label: string;
+            /** Description Text */
+            description_text: string;
+            /** Deadline */
+            deadline?: string | null;
+            /**
+             * Deadline Source
+             * @enum {string}
+             */
+            deadline_source: "source_field" | "llm_extracted" | "user_provided" | "none";
+            /** Stipend Min */
+            stipend_min?: number | null;
+            /** Stipend Max */
+            stipend_max?: number | null;
+            /** Salary Min */
+            salary_min?: number | null;
+            /** Salary Max */
+            salary_max?: number | null;
+            /** Currency */
+            currency?: string | null;
+            /**
+             * Compensation Period
+             * @enum {string}
+             */
+            compensation_period: "monthly" | "annual" | "hourly" | "unknown";
+            /** Required Skills */
+            required_skills?: string[];
+            /** Preferred Skills */
+            preferred_skills?: string[];
+            /** Min Grad Year */
+            min_grad_year?: number | null;
+            /** Max Grad Year */
+            max_grad_year?: number | null;
+            /** Min Experience Years */
+            min_experience_years?: number | null;
+            /** Used Llm */
+            used_llm: boolean;
+            /** Llm Fallback Reason */
+            llm_fallback_reason?: string | null;
+            duplicate_match?: components["schemas"]["CaptureDuplicateMatch"] | null;
+            /** Preview Remaining Today */
+            preview_remaining_today: number;
+            /** Captures Remaining Today */
+            captures_remaining_today: number;
         };
         /**
          * ContactInfo
@@ -1069,7 +1355,7 @@ export interface components {
              */
             opportunity_type: "internship" | "job";
             /** Apply Url */
-            apply_url: string;
+            apply_url?: string | null;
             /** Source Attribution */
             source_attribution?: string | null;
             /**
@@ -1080,6 +1366,12 @@ export interface components {
             origin: "official_api" | "user_capture" | "manual_csv";
             /** Source Label */
             source_label?: string | null;
+            /**
+             * Visibility
+             * @default shared
+             * @enum {string}
+             */
+            visibility: "shared" | "private";
             /** Posted At */
             posted_at?: string | null;
             /** Deadline */
@@ -3000,6 +3292,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobStatusUpdateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_captured_job_api_v1_captures_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapturePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapturePreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_captured_job_api_v1_captures_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureConfirmResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_captured_job_api_v1_captures__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureDeleteResponse"];
                 };
             };
             /** @description Validation Error */

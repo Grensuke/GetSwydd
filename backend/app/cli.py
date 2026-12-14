@@ -810,7 +810,9 @@ def seed_dev_notifications_cmd(
                     return active_jobs[idx].company if idx < len(active_jobs) else fallback
 
                 def _job_url(idx: int, fallback: str) -> str:
-                    return active_jobs[idx].apply_url if idx < len(active_jobs) else fallback
+                    if idx < len(active_jobs) and active_jobs[idx].apply_url:
+                        return active_jobs[idx].apply_url or fallback
+                    return fallback
 
                 samples = [
                     Notification(

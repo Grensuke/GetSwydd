@@ -102,6 +102,7 @@ def _to_job_summary(job: Job) -> MatchJobSummaryPublic:
         source_attribution=job.source_attribution,
         origin=_normalize_origin(getattr(job, "origin", None)),
         source_label=getattr(job, "source_label", None),
+        visibility="private" if getattr(job, "visibility", "shared") == "private" else "shared",
         posted_at=job.posted_at,
         deadline=job.deadline,
         deadline_source=job.deadline_source,
@@ -323,7 +324,7 @@ class MatchService:
                         user_id=user_id
                     )
                     assert user is not None and profile is not None
-                    active_jobs = await ro_repo.list_active_jobs()
+                    active_jobs = await ro_repo.list_active_jobs(user_id=user_id)
                     status_map = await ro_repo.list_user_job_statuses_map(user_id=user_id)
                     cached_map = await ro_repo.get_cached_reranks_for_profile(
                         user_id=user_id, profile_id=profile.id
@@ -382,7 +383,7 @@ class MatchService:
                 eligible_for_scoring: list[tuple[Job, FilterDecision]] = []
                 if hybrid_mode:
                     for job, dec in passing:
-                        if job.embedding is None:
+                        if job.embedding is None and job.origin != "user_capture":
                             unembedded_isolated += 1
                         else:
                             eligible_for_scoring.append((job, dec))
@@ -889,3 +890,82 @@ class MatchService:
             user_status=user_status,
             match=_to_match_item(match, job, user_status) if match is not None else None,
         )
+
+    async def score_single_captured_job_in_session(
+        self,
+        *,
+        db: AsyncSession,
+        user_id: UUID,
+        job: Job,
+    ) -> bool:
+        """Deterministically filter and score one owner-captured job inside an open session."""
+        repo = MatchRepository(db)
+        user, profile, profile_skills, pref = await repo.load_user_matching_context(user_id=user_id)
+        if user is None or profile is None or not job.is_active:
+            return False
+
+        ist_tz = ZoneInfo(self.settings.default_timezone)
+        today_ist = datetime.now(UTC).astimezone(ist_tz).date()
+        status_map = await repo.list_user_job_statuses_map(user_id=user_id)
+        dec = evaluate_job_filters(
+            job,
+            profile_json=profile.profile_json or {},
+            preference=pref,
+            today_ist=today_ist,
+            user_status=status_map.get(job.id),
+        )
+        if not dec.passed:
+            return False
+
+        profile_skill_names = [
+            (ps.normalized_name or ps.raw_name or "").strip()
+            for ps in profile_skills
+            if (ps.normalized_name or ps.raw_name)
+        ]
+        graduation_year = (pref.graduation_year if pref is not None else None) or (
+            profile.profile_json or {}
+        ).get("graduation_year")
+        if not isinstance(graduation_year, int):
+            graduation_year = None
+
+        hybrid_mode = is_hybrid_scoring_active(profile.embedding, [job])
+        bd = score_candidate_job(
+            job=job,
+            profile_skills=profile_skills,
+            profile_skill_names=profile_skill_names,
+            profile_embedding=profile.embedding,
+            preference=pref,
+            experience=dec.experience,
+            settings=self.settings,
+            today_ist=today_ist,
+            hybrid_mode=hybrid_mode,
+            graduation_year=graduation_year,
+        )
+        if bd.candidate_score < self.settings.match_min_candidate_score:
+            return False
+
+        rec = MatchWriteRecord(
+            job_id=job.id,
+            skill_overlap_score=bd.skill_overlap_score,
+            semantic_score=bd.semantic_score,
+            candidate_score=bd.candidate_score,
+            llm_fit_score=None,
+            final_score=bd.candidate_score,
+            llm_reranked=False,
+            llm_unavailable_reason=None,
+            matched_skills=bd.matched_skills,
+            missing_skills=bd.missing_skills,
+            reasons=bd.reasons,
+            red_flags=bd.red_flags,
+            priority=bd.priority,
+            rerank_cache_key=None,
+            rerank_provider=None,
+            rerank_model=None,
+        )
+        await repo.upsert_single_match(
+            user_id=user_id,
+            profile_id=profile.id,
+            rec=rec,
+            run_id=None,
+        )
+        return True

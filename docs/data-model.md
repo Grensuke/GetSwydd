@@ -43,10 +43,10 @@
 ### `audit_events`
 - `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
 - `user_id` `UUID NULL REFERENCES users(id) ON DELETE SET NULL`
-- `event` `VARCHAR(64) NOT NULL` (`signup`, `login`, `login_failed`, `refresh_replay`, `verify_email`, `resend_verification`, `forgot_password`, `reset_password`, `logout`, `profile_update`)
-- `meta_json` `JSONB NOT NULL DEFAULT '{}'::jsonb` (IDs/counts only, never PII)
+- `event` `VARCHAR(64) NOT NULL` (`signup`, `login`, `login_failed`, `refresh_replay`, `verify_email`, `resend_verification`, `forgot_password`, `reset_password`, `logout`, `profile_update`, `capture_preview`, `capture_confirm`, `capture_delete`, `account_deleted`)
+- `meta_json` `JSONB NOT NULL DEFAULT '{}'::jsonb` (IDs/counts only, never PII or pasted text)
 - `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
-- Indexes: `ix_audit_events_user_created (user_id, created_at DESC)`, `ix_audit_events_event (event, created_at DESC)`
+- Indexes: `ix_audit_events_user_created (user_id, created_at DESC)`, `ix_audit_events_event (event, created_at DESC)`, `ix_audit_events_user_event_created (user_id, event, created_at)` *(`0014_p2_m2_student_capture`)*
 
 ---
 
@@ -190,7 +190,7 @@
 
 ---
 
-## Milestone M5 Job Ingestion & P2-M1 Source Policy Origin Tables (`0008_jobs_ingestion`, `0013_p2_m1_source_policy_origin`)
+## Milestone M5 Job Ingestion, P2-M1 Source Policy & P2-M2 Student Capture Tables (`0008_jobs_ingestion`, `0013_p2_m1_source_policy_origin`, `0014_p2_m2_student_capture`)
 
 ### `job_sources`
 *(One row per board/feed/capture channel, e.g. `greenhouse:stripe`, `lever:paytm`, `adzuna_in`, `manual_csv`, `user_capture`; `kind` identifies the adapter/channel.)*
@@ -222,13 +222,15 @@
 - `opportunity_type` `VARCHAR(16) NOT NULL CHECK (opportunity_type IN ('internship', 'job'))`
 - `description_text` `TEXT NOT NULL` *(safely HTML-stripped plain text, cleanly capped at `JOB_MAX_DESCRIPTION_CHARS`)*
 - `description_truncated` `BOOLEAN NOT NULL DEFAULT FALSE` *(`0009_jobs_m5_review_fixes`)*
-- `apply_url` `VARCHAR(1000) NOT NULL` *(`http`/`https` validated across all sources)*
+- `apply_url` `VARCHAR(1000) NULL` *(`http`/`https` SSRF-validated across all sources; nullable as of `0014_p2_m2_student_capture` for student-captured postings without a link)*
 - `source_attribution` `VARCHAR(255) NULL` *(legacy attribution field, e.g. `"Jobs by Adzuna"`)*
 - `origin` `VARCHAR(32) NOT NULL DEFAULT 'official_api' CHECK (origin IN ('official_api', 'user_capture', 'manual_csv'))` *(`0013_p2_m1_source_policy_origin`)*
 - `source_label` `VARCHAR(120) NULL` *(`0013_p2_m1_source_policy_origin`; UI attribution for Adzuna and `user_capture` platforms such as `"Source: Unstop"` or `"Added by you"`)*
+- `visibility` `VARCHAR(16) NOT NULL DEFAULT 'shared'` (`ck_jobs_visibility`: `CHECK (visibility IN ('shared', 'private'))`, *`0014_p2_m2_student_capture`*)
+- `owner_user_id` `UUID NULL REFERENCES users(id) ON DELETE CASCADE` (`ck_jobs_private_owner`: `CHECK (visibility <> 'private' OR owner_user_id IS NOT NULL)`, *`0014_p2_m2_student_capture`*)
 - `posted_at` `TIMESTAMPTZ NULL` *(strictly original publish date; never Greenhouse `updated_at`)*
 - `deadline` `DATE NULL`
-- `deadline_source` `VARCHAR(16) NOT NULL DEFAULT 'none' CHECK (deadline_source IN ('source_field', 'llm_extracted', 'none'))`
+- `deadline_source` `VARCHAR(16) NOT NULL DEFAULT 'none' CHECK (deadline_source IN ('source_field', 'llm_extracted', 'user_provided', 'none'))` *(`'user_provided'` added in `0014_p2_m2_student_capture`)*
 - `deadline_confidence` `DOUBLE PRECISION NULL CHECK (deadline_confidence IS NULL OR (deadline_confidence >= 0.0 AND deadline_confidence <= 1.0))`
 - `stipend_min` `INTEGER NULL CHECK (stipend_min IS NULL OR stipend_min >= 0)`
 - `stipend_max` `INTEGER NULL CHECK (stipend_max IS NULL OR stipend_max >= 0)`
@@ -265,6 +267,8 @@
   - `ix_jobs_deadline` on `(deadline)`
   - `ix_jobs_active_last_seen` on `(is_active, last_seen_at)`
   - `ix_jobs_active_enrichment` on `(is_active, enrichment_content_hash, enrichment_attempts)` *(`0010_jobs_enrichment`)*
+  - `ix_jobs_visibility_active` on `(visibility, is_active)` *(`0014_p2_m2_student_capture`)*
+  - `ix_jobs_owner_active` partial index on `(owner_user_id, is_active) WHERE owner_user_id IS NOT NULL` *(`0014_p2_m2_student_capture`)*
   - HNSW `ix_jobs_embedding_hnsw` `USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)`
 - *Planned M7/M8 FK compatibility:* `matches.job_id` and `user_job_status.job_id` will reference `jobs(id) ON DELETE CASCADE`, and `notifications.job_id` `ON DELETE SET NULL`, enabling clean `purge-source` cleanup.
 

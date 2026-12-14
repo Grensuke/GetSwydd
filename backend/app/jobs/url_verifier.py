@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.db.models.job import Job, JobSource
+from app.db.repositories.job_scope import visible_jobs_filter
 from app.jobs.http import HostRateLimiterRegistry, redact_sensitive_text
 
 logger = get_logger(__name__)
@@ -195,7 +196,12 @@ async def verify_active_apply_urls(
         stmt = (
             select(Job)
             .join(JobSource, JobSource.id == Job.source_id)
-            .where(Job.is_active.is_(True))
+            .where(
+                visible_jobs_filter(None),
+                Job.origin != "user_capture",
+                Job.apply_url.is_not(None),
+                Job.is_active.is_(True),
+            )
             .order_by(Job.last_seen_at.asc())
             .limit(max(1, limit))
         )
@@ -214,6 +220,8 @@ async def verify_active_apply_urls(
 
     try:
         for job in jobs:
+            if not job.apply_url:
+                continue
             try:
                 res = await check_single_apply_url(
                     job_id=job.id,

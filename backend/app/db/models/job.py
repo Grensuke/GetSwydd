@@ -28,8 +28,12 @@ from app.db.base import Base, TimestampMixin, UUIDMixin
 
 JOB_SOURCE_KIND_CHECK = "kind IN ('adzuna', 'greenhouse', 'lever', 'manual_csv', 'user_capture')"
 JOB_ORIGIN_CHECK = "origin IN ('official_api', 'user_capture', 'manual_csv')"
+JOB_VISIBILITY_CHECK = "visibility IN ('shared', 'private')"
+JOB_PRIVATE_OWNER_CHECK = "(visibility <> 'private' OR owner_user_id IS NOT NULL)"
 OPPORTUNITY_TYPE_CHECK = "opportunity_type IN ('internship', 'job')"
-DEADLINE_SOURCE_CHECK = "deadline_source IN ('source_field', 'llm_extracted', 'none')"
+DEADLINE_SOURCE_CHECK = (
+    "deadline_source IN ('source_field', 'llm_extracted', 'user_provided', 'none')"
+)
 COMPENSATION_PERIOD_CHECK = "compensation_period IN ('monthly', 'annual', 'hourly', 'unknown')"
 DEACTIVATION_REASON_CHECK = (
     "deactivation_reason IS NULL OR deactivation_reason IN ('stale', 'expired', 'superseded')"
@@ -76,6 +80,8 @@ class Job(UUIDMixin, TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("source_id", "external_id", name="uq_jobs_source_external"),
         CheckConstraint(JOB_ORIGIN_CHECK, name="ck_jobs_origin"),
+        CheckConstraint(JOB_VISIBILITY_CHECK, name="ck_jobs_visibility"),
+        CheckConstraint(JOB_PRIVATE_OWNER_CHECK, name="ck_jobs_private_owner"),
         CheckConstraint(OPPORTUNITY_TYPE_CHECK, name="ck_jobs_opportunity_type"),
         CheckConstraint(DEADLINE_SOURCE_CHECK, name="ck_jobs_deadline_source"),
         CheckConstraint(
@@ -107,6 +113,13 @@ class Job(UUIDMixin, TimestampMixin, Base):
         Index("ix_jobs_canonical_key", "canonical_key"),
         Index("ix_jobs_deadline", "deadline"),
         Index("ix_jobs_active_last_seen", "is_active", "last_seen_at"),
+        Index("ix_jobs_visibility_active", "visibility", "is_active"),
+        Index(
+            "ix_jobs_owner_active",
+            "owner_user_id",
+            "is_active",
+            postgresql_where=text("owner_user_id IS NOT NULL"),
+        ),
         Index(
             "ix_jobs_active_enrichment",
             "is_active",
@@ -144,10 +157,18 @@ class Job(UUIDMixin, TimestampMixin, Base):
     description_truncated: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("FALSE")
     )
-    apply_url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    apply_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     source_attribution: Mapped[str | None] = mapped_column(String(255), nullable=True)
     origin: Mapped[str] = mapped_column(
         String(32), nullable=False, default="official_api", server_default=text("'official_api'")
+    )
+    visibility: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="shared", server_default=text("'shared'")
+    )
+    owner_user_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
     )
     source_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

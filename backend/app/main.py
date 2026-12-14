@@ -10,6 +10,7 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.auth import router as auth_router
+from app.api.captures import router as captures_router
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
 from app.api.matches import router as matches_router
@@ -121,6 +122,7 @@ def create_app() -> FastAPI:
     app.include_router(preferences_router, prefix="/api/v1")
     app.include_router(matches_router, prefix="/api/v1")
     app.include_router(jobs_router, prefix="/api/v1")
+    app.include_router(captures_router, prefix="/api/v1")
     app.include_router(notifications_router, prefix="/api/v1")
     return app
 

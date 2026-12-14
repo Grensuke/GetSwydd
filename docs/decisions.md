@@ -468,3 +468,37 @@
   4. **Declarative sharing & minimal UI attribution:** The policy `sharing` field is declarative only in `P2-M1` (zero behavior change for `manual_csv`). Across card/detail/saved views (`SourceAttribution`), display `"Jobs by Adzuna"` (`https://www.adzuna.in`) and non-official `user_capture` labels (`"Source: Unstop"`, `"Added by you"`) without adding Greenhouse, Lever, or manual labels onto existing cards.
 - **Why:** Separates platform-level compliance rules (`unstop`, `internshala`, `linkedin`, `naukri`) from DB source rows (`user_capture`), protects student-captured data from automated sweep pipelines, and preserves calm UI density without visual noise.
 - **Alternatives rejected:** Creating `job_sources.kind='unstop'` and `origin='unstop_fetch'` (implies server fetching); adding `'Greenhouse'`/`'Lever'` badges onto every card; enforcing sharing rules prematurely on existing `manual_csv` rows.
+
+---
+
+## ADR-047 — P2-M2 Student Capture Privacy Model, Groq 20K Allocation, `user_provided` Deadlines & Optional Sharing Future Boundary (`2026-12-14`)
+
+- **Date:** 2026-12-14
+- **Amends / Extends:** `ADR-023`, `ADR-027`, `ADR-032`, `ADR-033`, `ADR-035`, `ADR-045`, `ADR-046`
+- **Decision:**
+  1. **Strict Private Visibility & Single `visible_jobs_filter` Scoping (`0014_p2_m2_student_capture`):**
+     - All `user_capture` openings enter `jobs` with `visibility = 'private'` and `owner_user_id = <student_id>` under the single `user_capture` `job_sources` row, enforced by `ck_jobs_visibility` (`'shared' | 'private'`) and `ck_jobs_private_owner` (`visibility <> 'private' OR owner_user_id IS NOT NULL`).
+     - Every job query path (matching candidate loading, feed, detail, saved/applied status, export, search/dedupe, URL verification, and notification matching) MUST pass through [visible_jobs_filter](file:///c:/Users/STARK/Documents/GetSwydd/backend/app/db/repositories/job_scope.py) (`visibility = 'shared' OR (visibility = 'private' AND owner_user_id = :user_id)`, or `visibility = 'shared'` when `user_id IS NULL`).
+     - Deduplication (`find_shared_duplicate` / `find_owner_private_duplicate`) restricts cross-user deduplication strictly to active `visibility = 'shared'` rows so private rows never reveal other users' openings and never supersede or deactivate shared listings. Duplicate submission against the same owner's active private row returns a friendly `"You already added this opening."` response (`duplicate_kind="private"`) with the existing `job_id` instead of raising a DB conflict error. Matching an active shared listing returns `"This opening is already in GetSwydd."` (`duplicate_kind="shared"`).
+  2. **Zero Link Fetching, Platform Job-Page Gate & Scrubbed Capture Extraction:**
+     - GetSwydd never fetches pasted links server-side. Optional `apply_url` is strictly validated for HTTP/HTTPS, length, absence of credentials, and SSRF protection (blocking `localhost`, `.local`, private/loopback/reserved/link-local IPs) and stored nullable (`jobs.apply_url NULL`).
+     - Known blocked platforms (`internshala`, `naukri`, `linkedin`) are rejected strictly on `apply_url` host and ONLY for job-posting URL shapes inside pasted text (`linkedin.com/jobs/`, `internshala.com/internship/` or `/job/`, `naukri.com/job-listings`); incidental company social links inside pasted descriptions do not trigger false refusals.
+     - Preview (`30/day` tracked in `audit_events` with `event = 'capture_preview'` — storing zero pasted text) runs SSRF/policy validation, HTML-to-plain-text normalization, contact/phone scrubbing, deterministic extraction, and single-shot untrusted-delimiter LLM extraction (`capture_extract_v1.py`). Confirm (`10/day` saved limit) re-validates student-edited fields and persists without a second chat LLM extraction call.
+  3. **Groq 20,000 TPD Allocation Within Shared Free-Tier Budget (`200,000 TPD`):**
+     - Dedicated capture ceiling: **`CAPTURE_DAILY_LLM_TOKENS = 20_000`** (`10%` of the `200K TPD` Groq free ceiling, checked over a rolling 24h window for `purpose = 'capture_extract'`). Full free-tier split:
+       - M3 Resume Parsing: `~25,000 TPD`
+       - M6 Job Enrichment (`JOB_ENRICH_MAX_LLM_TOKENS_PER_RUN`): `50,000 TPD`
+       - M7 Match Re-ranking (`MATCH_RERANK_TOP_N=10`): `~95,000 TPD`
+       - **P2-M2 Student Capture (`CAPTURE_DAILY_LLM_TOKENS`): `20,000 TPD`**
+       - Operational Safety Buffer: `>= 10,000 TPD` (`25K + 50K + 95K + 20K + 10K = 200K TPD`)
+     - On Groq Developer Tier (`250K TPM / 1,000 RPM` and `$0.075/$0.30` per 1M `gpt-oss-20b` tokens), `CAPTURE_DAILY_LLM_TOKENS` can be scaled alongside `JOB_ENRICH_MAX_LLM_TOKENS_PER_RUN` without starving background ingestion or rerank budgets.
+  4. **Embeddings Privacy Context & `ADR-035` Unembedded Feed Visibility:**
+     - Pasted job-posting text is scrubbed third-party opportunity content (containing no student PII), so when embeddings are enabled (`GEMINI_TIER=paid`, or owner-dev mode under `ADR-033`), captured jobs are embedded under `JOB_PUBLIC_PRIVACY_CTX`.
+     - Regardless of whether an embedding exists (`GEMINI_TIER=free`, rate limit, or immediate synchronous confirm-and-score), **`origin == 'user_capture'` rows MUST NOT be hidden or isolated by `ADR-035`**: `match_service.py` bypasses `unembedded_isolated_count` isolation for `user_capture` openings so the owner immediately sees deterministic + preference-scored cards in their feed and `/jobs/[id]`.
+  5. **Trusted `user_provided` Deadlines & Notification Policy (`ADR-027` / `ADR-036`):**
+     - Confirming a student-reviewed deadline sets `deadline_source = 'user_provided'` (added to `ck_jobs_deadline_source`). `rules.py` treats `user_provided` as high-confidence for `deadline_reminder` and `daily_digest` alerts, and `job_ingestion_service.py` enforces verified-deadline expiry (`deactivate_expired_captured_jobs`) even though stale sweeps never deactivate `user_capture`.
+     - `new_strong_match` alerts and emails strictly skip `origin == 'user_capture'` / `visibility == 'private'` rows so adding one's own opening never alerts the owner as a brand-new discovery.
+  6. **Decision-Only Future Boundary — Optional Sharing Later:**
+     - No `shared_by_user_id` or community moderation workflow is built in P2-M2. If optional sharing is added later, only listings from explicitly permitted origins (`origin != 'user_capture'` or `policy.sharing != 'none'`, stripped to minimal factual metadata + link without third-party copywritten JD prose) may opt into community review.
+- **Why:** Keeps student-captured opportunities completely isolated per user without breaking existing matching, reminders, or Groq quotas, while cleanly preserving zero server scraping.
+- **Alternatives rejected:** Storing captured postings in a separate table (would duplicate matching/status/notification pipelines); auto-publishing user-pasted text to shared feeds; hitting `capture_extract` a second time on confirm; isolating unembedded captured jobs out of the owner's feed on `GEMINI_TIER=free`.

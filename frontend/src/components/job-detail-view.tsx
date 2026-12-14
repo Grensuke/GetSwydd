@@ -2,6 +2,7 @@
 
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -15,8 +16,26 @@ import {
 } from "@/lib/api-client";
 
 export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPublic }) {
+  const router = useRouter();
   const [detail, setDetail] = useState<MatchDetailPublic>(initialDetail);
   const [busyStatus, setBusyStatus] = useState(false);
+
+  async function handleDeleteCaptured(jobId: string) {
+    setBusyStatus(true);
+    const { error, response } = await apiClient.DELETE("/api/v1/captures/{job_id}", {
+      params: { path: { job_id: jobId } },
+    });
+    setBusyStatus(false);
+
+    if (error || !response.ok) {
+      toast.error(extractApiError(error, response.status).message);
+      return;
+    }
+
+    toast.success("Captured opening deleted.");
+    router.push("/dashboard");
+    router.refresh();
+  }
 
   async function handleStatusChange(jobId: string, nextStatus: UserJobStatus) {
     setBusyStatus(true);
@@ -62,6 +81,7 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
         detail={detail}
         busyStatus={busyStatus}
         onStatusChange={handleStatusChange}
+        onDeleteCaptured={handleDeleteCaptured}
       />
     </div>
   );

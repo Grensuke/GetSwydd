@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
+  FilePlus2,
   FileText,
   Filter,
   Loader2,
@@ -338,6 +339,39 @@ export function MatchesDashboard({
     else toast.success("Removed from saved list.");
   }
 
+  async function handleDeleteCaptured(jobId: string) {
+    setBusyJobIds((prev) => ({ ...prev, [jobId]: true }));
+    const { error, response } = await apiClient.DELETE("/api/v1/captures/{job_id}", {
+      params: { path: { job_id: jobId } },
+    });
+    if (!isMountedRef.current) return;
+    setBusyJobIds((prev) => ({ ...prev, [jobId]: false }));
+
+    if (error || !response.ok) {
+      toast.error(extractApiError(error, response.status).message);
+      return;
+    }
+
+    setFeed((prev) => {
+      if (!prev) return prev;
+      const remaining = prev.items.filter((x) => x.job_id !== jobId);
+      if (selectedJobId === jobId) {
+        setSelectedJobId(remaining[0]?.job_id ?? null);
+      }
+      return {
+        ...prev,
+        items: remaining,
+        total: Math.max(0, prev.total - 1),
+      };
+    });
+    setDetailByJobId((prev) => {
+      const next = { ...prev };
+      delete next[jobId];
+      return next;
+    });
+    toast.success("Captured opening deleted.");
+  }
+
   function applyFilterUpdate(next: {
     opp?: "all" | "internship" | "job";
     pri?: "all" | ApplyPriority;
@@ -402,6 +436,12 @@ export function MatchesDashboard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button asChild variant="outline" className="min-h-[44px]">
+            <Link href="/capture">
+              <FilePlus2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              <span>Add opening</span>
+            </Link>
+          </Button>
           {hasConfirmedProfile ? (
             <Button
               type="button"
@@ -798,6 +838,7 @@ export function MatchesDashboard({
               busyStatus={Boolean(selectedItem && busyJobIds[selectedItem.job_id])}
               showOpenFullLink
               onStatusChange={handleStatusChange}
+              onDeleteCaptured={handleDeleteCaptured}
             />
           </aside>
         </div>

@@ -13,6 +13,7 @@ from app.db.models.preference import Preference
 from app.db.models.profile import Profile, ProfileSkill
 from app.db.models.resume import Resume
 from app.db.models.user import AuditEvent, AuthToken, User
+from app.db.repositories.job_scope import visible_jobs_filter
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +28,7 @@ class ExportedAccountRows:
     job_statuses: list[tuple[UserJobStatus, Job]]
     matches: list[tuple[Match, Job]]
     notifications: list[Notification]
+    captured_jobs: list[Job]
 
 
 class AccountRepository:
@@ -96,7 +98,7 @@ class AccountRepository:
                 await self.session.execute(
                     select(UserJobStatus, Job)
                     .join(Job, Job.id == UserJobStatus.job_id)
-                    .where(UserJobStatus.user_id == user_id)
+                    .where(UserJobStatus.user_id == user_id, visible_jobs_filter(user_id))
                     .order_by(UserJobStatus.updated_at.desc())
                 )
             ).all()
@@ -108,11 +110,23 @@ class AccountRepository:
                 await self.session.execute(
                     select(Match, Job)
                     .join(Job, Job.id == Match.job_id)
-                    .where(Match.user_id == user_id)
+                    .where(Match.user_id == user_id, visible_jobs_filter(user_id))
                     .order_by(Match.final_score.desc(), Match.created_at.desc())
                 )
             ).all()
         ]
+
+        captured_jobs = list(
+            (
+                await self.session.execute(
+                    select(Job)
+                    .where(Job.visibility == "private", Job.owner_user_id == user_id)
+                    .order_by(Job.created_at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
 
         notifications = list(
             (
@@ -135,6 +149,7 @@ class AccountRepository:
             job_statuses=status_rows,
             matches=match_rows,
             notifications=notifications,
+            captured_jobs=captured_jobs,
         )
 
     async def list_resume_storage_keys(self, user_id: UUID) -> list[str]:
@@ -160,6 +175,7 @@ class AccountRepository:
         await self.session.execute(delete(UserJobStatus).where(UserJobStatus.user_id == user_id))
         await self.session.execute(delete(Match).where(Match.user_id == user_id))
         await self.session.execute(delete(MatchRun).where(MatchRun.user_id == user_id))
+        await self.session.execute(delete(Job).where(Job.owner_user_id == user_id))
         await self.session.execute(delete(Preference).where(Preference.user_id == user_id))
         await self.session.execute(
             delete(ProfileSkill).where(ProfileSkill.profile_id.in_(profile_ids_sq))

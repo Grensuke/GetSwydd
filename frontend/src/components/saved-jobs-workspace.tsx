@@ -7,9 +7,11 @@ import {
   Briefcase,
   CheckCheck,
   ExternalLink,
+  FilePlus2,
   GraduationCap,
   MapPin,
   RotateCcw,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -100,6 +102,22 @@ export function SavedJobsWorkspace({
     );
   }
 
+  async function handleDeleteCaptured(jobId: string) {
+    setBusyJobIds((prev) => ({ ...prev, [jobId]: true }));
+    const { error, response } = await apiClient.DELETE("/api/v1/captures/{job_id}", {
+      params: { path: { job_id: jobId } },
+    });
+    setBusyJobIds((prev) => ({ ...prev, [jobId]: false }));
+
+    if (error || !response.ok) {
+      toast.error(extractApiError(error, response.status).message);
+      return;
+    }
+
+    setItems((prev) => prev.filter((x) => x.job.id !== jobId));
+    toast.success("Captured opening deleted.");
+  }
+
   const counts = useMemo(() => {
     let saved = 0;
     let applied = 0;
@@ -121,14 +139,23 @@ export function SavedJobsWorkspace({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
-          Saved &amp; applied
-        </h1>
-        <p className="mt-1 text-[16px] text-text-muted">
-          Track bookmarked internships and submitted applications, even if a match drops out of
-          today&apos;s feed.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
+            Saved &amp; applied
+          </h1>
+          <p className="mt-1 text-[16px] text-text-muted">
+            Track bookmarked internships and submitted applications, even if a match drops out of
+            today&apos;s feed.
+          </p>
+        </div>
+
+        <Button asChild variant="outline" className="min-h-[44px] shrink-0">
+          <Link href="/capture">
+            <FilePlus2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            <span>Add opening</span>
+          </Link>
+        </Button>
       </div>
 
       {errorMessage ? (
@@ -367,6 +394,21 @@ export function SavedJobsWorkspace({
                                       aria-hidden="true"
                                     />
                                   </a>
+                                </Button>
+                              ) : null}
+
+                              {job.visibility === "private" && job.origin === "user_capture" ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={busy}
+                                  aria-label={`Delete ${job.title}`}
+                                  onClick={() => void handleDeleteCaptured(job.id)}
+                                  className="min-h-[44px] text-danger-text hover:bg-danger-soft sm:min-h-[36px]"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                                  <span>Delete</span>
                                 </Button>
                               ) : null}
                             </div>

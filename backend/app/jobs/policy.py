@@ -35,6 +35,8 @@ class SourcePolicyEntry(BaseModel):
     sharing: SharingPolicy
     origin: PolicyOrigin | None = None
     default_source_label: str | None = None
+    domains: list[str] = Field(default_factory=list)
+    job_url_path_prefixes: list[str] = Field(default_factory=list)
     terms_url: str
     terms_reviewed_on: str
     kill_switch: bool = False
@@ -115,6 +117,28 @@ class SourcePolicy:
             return self._entries[cleaned]
         canon = canonicalize_policy_key(cleaned)
         return self._entries.get(canon)
+
+    def match_host(self, host: str) -> tuple[str, SourcePolicyEntry] | None:
+        """Resolve a URL hostname (case-insensitive) to a matching platform policy entry."""
+        clean = (host or "").strip().lower().rstrip(".")
+        if not clean:
+            return None
+        for key, entry in self._entries.items():
+            for domain in entry.domains:
+                d = domain.strip().lower().rstrip(".")
+                if d and (clean == d or clean.endswith(f".{d}")):
+                    return key, entry
+        return None
+
+    def all_entries(self) -> dict[str, SourcePolicyEntry]:
+        """Return shallow copy of configured policy entries."""
+        return dict(self._entries)
+
+    def is_kill_switched(self, source: str) -> bool:
+        """Return True when source's kill_switch is True or overridden in env."""
+        canon = canonicalize_policy_key(source)
+        entry = self._entries.get(canon)
+        return bool((entry is not None and entry.kill_switch) or (canon in self._disabled_sources))
 
     def require(self, source: str, method: str) -> SourcePolicyEntry:
         """Verify that `source` is permitted to run `method`, failing closed otherwise."""

@@ -808,8 +808,13 @@ class JobIngestionService:
                     policy_violations=policy_violations,
                 )
                 if not dry_run and run_id is not None:
+                    ist_today = now_utc.astimezone(ZoneInfo(self.settings.default_timezone)).date()
                     async with self.session_factory() as fin_session, fin_session.begin():
                         fin_repo = JobRepository(fin_session)
+                        await fin_repo.deactivate_expired_captured_jobs(
+                            today_ist=ist_today,
+                            high_conf_threshold=self.settings.deadline_high_confidence_threshold,
+                        )
                         await fin_repo.finish_pipeline_run(
                             run_id=run_id,
                             status=final_status,
