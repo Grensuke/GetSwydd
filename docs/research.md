@@ -251,12 +251,16 @@ Verified Date: **2026-12-03** *(checked against official developer docs and live
 Total organization-wide ceiling on Groq free plan: **200,000 TPD** (`8,000 TPM` sliding 60s window).
 - **M6 per-job target:** compact head+tail+anchor-sentence excerpt (`JOB_ENRICH_MAX_INPUT_CHARS = 3_600`, `~1,030` input tokens) + system prompt (`~220` tokens) + output/low-reasoning (`~250` tokens actual avg) = **~1,500 tokens/job average** (max reserve capped at `max_output_tokens=900` + `estimated_reasoning_tokens=500` -> `<= 2,700` tokens/call worst-case, fitting cleanly inside `8,000 TPM`).
 - **Deterministic pre-filter:** taxonomy exact/alias/fuzzy skill extraction + regex deadline/compensation scan skips LLM calls completely (`0` tokens) for postings that already carry `source_field` deadlines or zero deadline/comp cues with deterministic skills.
-- **Shared Daily Allocation (`200,000 TPD` free ceiling with explicit `30,000 TPD` buffer):**
-  - **M3 Resume Parsing:** `~25,000 TPD` reserve (~6 new/reparsed student resumes/day × ~4,000 tokens).
-  - **M6 Job Enrichment (`JOB_ENRICH_MAX_LLM_TOKENS_PER_RUN = 50_000`, `JOB_ENRICH_MAX_JOBS_PER_RUN = 50`):** Typical `~35,000–48,000 TPD`; **hard-capped worst case `50,000 TPD`** even if 100% of jobs need LLM calls.
-  - **M7 Match Re-Ranking (`MATCH_RERANK_TOP_N = 10`, ADR-011):** `~95,000 TPD` budget (~75–80 candidate re-ranks/day).
-  - **Unallocated Safety Buffer:** **`30,000 TPD`** (`15%`) reserved against retries, error-feedback loops, and traffic spikes (`25K + 50K + 95K + 30K = 200K`).
-- **Paid-Tier Upgrade Plan (Groq Developer Tier):** Removes the `200K TPD` ceiling cleanly (`1,000 RPM / 250,000 TPM`, `$0.075/$0.30` per 1M `gpt-oss-20b` tokens ≈ `$0.15` per 1,000 enriched jobs), enabling raising `GROQ_RPM_LIMIT`, `GROQ_TPM_LIMIT`, `JOB_ENRICH_MAX_JOBS_PER_RUN=250+`, `JOB_ENRICH_MAX_LLM_TOKENS_PER_RUN=500000`, `JOB_ENRICH_CONCURRENCY=4`, and `MATCH_RERANK_TOP_N=30`.
+- **Shared Daily Allocation (`200,000 TPD` free ceiling across M3 + M6 + M7 + P2-M2, `ADR-047`):**
+  | Workload | Daily Budget / Cap | Notes |
+  |---|---|---|
+  | **M3 Resume Parsing** | `~25,000 TPD` reserve | ~6 new/reparsed student resumes/day × ~4,000 tokens. |
+  | **M6 Job Enrichment** (`JOB_ENRICH_MAX_LLM_TOKENS_PER_RUN=50_000`) | `50,000 TPD` hard cap | Max 50 jobs/run; typical `~35,000–48,000 TPD`. |
+  | **M7 Match Re-Ranking** (`MATCH_RERANK_TOP_N=10`, ADR-011) | `~95,000 TPD` budget | ~75–80 candidate re-ranks/day. |
+  | **P2-M2 Student Capture** (`CAPTURE_DAILY_LLM_TOKENS=20_000`) | **`20,000 TPD` hard cap** | Rolling 24h cap for `purpose='capture_extract'`; preview consumes tokens, confirm makes **0** chat LLM calls (falls back to deterministic extraction when exhausted). |
+  | **Safety Buffer** | **`>= 10,000 TPD`** | Reserved for retries, validation repairs, and traffic spikes. |
+  | **Total Free-Tier Ceiling** | **`200,000 TPD`** | `25K + 50K + 95K + 20K + 10K = 200K TPD`. |
+- **Paid-Tier Upgrade Plan (Groq Developer Tier):** Removes the `200K TPD` ceiling cleanly (`1,000 RPM / 250,000 TPM`, `$0.075/$0.30` per 1M `gpt-oss-20b` tokens ≈ `$0.15` per 1,000 enriched jobs), enabling raising `GROQ_RPM_LIMIT`, `GROQ_TPM_LIMIT`, `JOB_ENRICH_MAX_JOBS_PER_RUN=250+`, `JOB_ENRICH_MAX_LLM_TOKENS_PER_RUN=500000`, `CAPTURE_DAILY_LLM_TOKENS=150000+`, `JOB_ENRICH_CONCURRENCY=4`, and `MATCH_RERANK_TOP_N=30`.
 
 ---
 
