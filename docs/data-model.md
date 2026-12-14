@@ -43,10 +43,23 @@
 ### `audit_events`
 - `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
 - `user_id` `UUID NULL REFERENCES users(id) ON DELETE SET NULL`
-- `event` `VARCHAR(64) NOT NULL` (`signup`, `login`, `login_failed`, `refresh_replay`, `verify_email`, `resend_verification`, `forgot_password`, `reset_password`, `logout`, `profile_update`, `capture_preview`, `capture_confirm`, `capture_delete`, `account_deleted`)
+- `event` `VARCHAR(64) NOT NULL` (`signup`, `login`, `login_failed`, `refresh_replay`, `verify_email`, `resend_verification`, `forgot_password`, `reset_password`, `logout`, `profile_update`, `capture_preview`, `capture_confirm`, `capture_delete`, `extension_token_created`, `extension_token_revoked`, `account_deleted`)
 - `meta_json` `JSONB NOT NULL DEFAULT '{}'::jsonb` (IDs/counts only, never PII or pasted text)
 - `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
 - Indexes: `ix_audit_events_user_created (user_id, created_at DESC)`, `ix_audit_events_event (event, created_at DESC)`, `ix_audit_events_user_event_created (user_id, event, created_at)` *(`0014_p2_m2_student_capture`)*
+
+### `extension_tokens` (`0015_p2_m3_extension_tokens`)
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `user_id` `UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`
+- `name` `VARCHAR(80) NOT NULL DEFAULT 'Chrome Extension'`
+- `token_prefix` `VARCHAR(16) NOT NULL` *(non-secret display prefix `gsw_ext_...`)*
+- `token_hash` `VARCHAR(64) NOT NULL` *(SHA-256 hex digest; unique index `uq_extension_tokens_hash`)*
+- `scopes` `TEXT[] NOT NULL DEFAULT '{capture:write}'::text[]` (`ck_extension_tokens_scopes`: `CHECK (cardinality(scopes) >= 1 AND scopes <@ ARRAY['capture:write']::text[])`)
+- `expires_at` `TIMESTAMPTZ NOT NULL`
+- `last_used_at` `TIMESTAMPTZ NULL`
+- `revoked_at` `TIMESTAMPTZ NULL`
+- `created_at` `TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+- Indexes: `uq_extension_tokens_hash` (`UNIQUE` on `token_hash`), `ix_extension_tokens_user_active (user_id, revoked_at, expires_at)`
 
 ---
 

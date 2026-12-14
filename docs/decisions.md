@@ -502,3 +502,27 @@
      - No `shared_by_user_id` or community moderation workflow is built in P2-M2. If optional sharing is added later, only listings from explicitly permitted origins (`origin != 'user_capture'` or `policy.sharing != 'none'`, stripped to minimal factual metadata + link without third-party copywritten JD prose) may opt into community review.
 - **Why:** Keeps student-captured opportunities completely isolated per user without breaking existing matching, reminders, or Groq quotas, while cleanly preserving zero server scraping.
 - **Alternatives rejected:** Storing captured postings in a separate table (would duplicate matching/status/notification pipelines); auto-publishing user-pasted text to shared feeds; hitting `capture_extract` a second time on confirm; isolating unembedded captured jobs out of the owner's feed on `GEMINI_TIER=free`.
+
+---
+
+## ADR-048 — P2-M3 Chrome MV3 Extension Framework (`WXT`), Scoped `extension_tokens`, Pinned Dev ID & Exact Origin/CSRF Boundary (`2026-12-14`)
+
+- **Date:** 2026-12-14
+- **Extends / Relates to:** `ADR-005`, `ADR-043`, `ADR-045`, `ADR-046`, `ADR-047`
+- **Decision:**
+  1. **Extension Framework (`WXT 0.21.5` + React + TypeScript):** Build the Chrome MV3 extension in `extension/` using `wxt@0.21.5` and `@wxt-dev/module-react` (strictly excluding `plasmo@0.90.5` due to stalled npm release cadence and plain JS boilerplate lacking type checking and `fakeBrowser` tooling).
+  2. **Minimal Permissions & Strict Pre-Send Two-Step Scan:**
+     - `manifest.json` requests **only** `["activeTab", "scripting", "storage"]`, with **zero `host_permissions`**, **zero persistent `content_scripts`**, zero `"tabs"` permission, and strict CSP (`script-src 'self'; object-src 'self'`; zero `eval`/remote scripts).
+     - Clicking **"Scan this page"** injects a self-contained read-only DOM extractor (`readTabDomSelfContained`) strictly on demand via `chrome.scripting.executeScript`, preferring `window.getSelection()` (`>= 20` chars) then `<main>`/`article`/`[role='main']`/`body.innerText`, capped at `15,000` chars. **Zero network requests fire on scan**; the popup shows site domain, capture source, character count, and a plain-text excerpt before a separate **"Send for preview"** button calls the backend. Refused sites (`internshala`, `naukri`, `linkedin`, `chrome://`) are blocked locally before any script injection.
+  3. **Server URL Hardening (Localhost-Only Dev vs Locked Prod):**
+     - Dev builds allow overriding the API URL **strictly** to `http(s)://localhost:<port>` or `http(s)://127.0.0.1:<port>` (rejecting arbitrary `https://` or LAN/private IPs to prevent token phishing).
+     - Production builds (`VITE_EXTENSION_BUILD_TARGET=production`) hide the server URL field and lock `apiBaseUrl` / `appBaseUrl` at build time to official `HTTPS` origins (`VITE_GETSWYDD_API_URL`, `VITE_GETSWYDD_APP_URL`).
+  4. **Dedicated Scoped Auth (`extension_tokens`, `0015_p2_m3_extension_tokens`) & Zero Overlap with Session Cookies:**
+     - Store `SHA-256` token hashes (`gsw_ext_...` prefix, `capture:write` scope only, `90d` TTL, max `5` active tokens per user, `last_used_at`, instant `revoked_at`) in `extension_tokens`. Plaintext tokens live **only** in `chrome.storage.local` on the browser side.
+     - Dedicated routes under `/api/v1/extension/captures/*` (`status`, `preview`, confirm) authenticate strictly via `Authorization: Bearer <token>` (`get_extension_capture_auth`, completely ignoring cookies, with bookmark `auto_save` forced `False` to stay within `capture:write` scope). All web routes (`/api/v1/captures/*`, `/api/v1/extension-tokens/*`, `/api/v1/matches`, `/api/v1/jobs/*`, `/api/v1/me/*`) accept session cookies only and reject extension Bearer tokens with `401`.
+  5. **Pinned Dev ID & Exact Origin Allowlist (`EXTENSION_ALLOWED_ORIGINS`) + `ADR-005` CSRF:**
+     - Dev/local unpacked builds pin a deterministic non-secret SPKI `"key"` in `extension/wxt.config.ts` (`lihlbakgodeimfinabijgafiidaiafgl`), omitted when packaging for Chrome Web Store (`GETSWYDD_CHROME_WEBSTORE_BUILD=true`) where Chrome assigns the production store ID.
+     - `Settings.extension_allowed_origins` enforces **exact `chrome-extension://<32-char-id>` allowlist matching** (zero wildcards): defaulting outside production only to the pinned dev extension origin and failing closed (`[]`) in production until `EXTENSION_ALLOWED_ORIGINS` is configured.
+     - Extension `fetch()` sets `credentials: "omit"`, `Authorization: Bearer ...`, and `X-Requested-With: GetSwydd`. `require_extension_csrf_and_origin` validates `X-Requested-With` and rejects web `http(s)://` origins (`403 EXTENSION_ORIGIN_REJECTED`), while `require_csrf` on web cookie routes rejects `chrome-extension://` origins (`403 CSRF_ORIGIN_REJECTED`).
+- **Why:** Prevents token exfiltration via phishing server URLs or cross-origin cookie abuse, gives students an explicit preview of local text before network transmission, and ensures the Chrome extension never scrapes or contacts third-party listing backends.
+- **Alternatives rejected:** Reusing session cookies in the extension; allowing arbitrary `https://` backend URLs in popup settings; wildcard `chrome-extension://*` regex CORS allowlisting; adding bookmark toggles in extension preview without separate saved-status scope.

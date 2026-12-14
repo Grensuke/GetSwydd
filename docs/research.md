@@ -298,3 +298,15 @@ Total organization-wide ceiling on Groq free plan: **200,000 TPD** (`8,000 TPM` 
 - **`ogl` (`^1.0.11`, verified on npm `2026-12-07`):** Lightweight WebGL2 helper used by React Bits `WarpText` (`frontend/src/app/(marketing)/WarpText.tsx`).
 - **`lenis` (`^1.3.30`, verified on npm `2026-12-09`, replaces deprecated `@studio-freight/lenis`):** Official `lenis/react` bindings (`ReactLenis`, `useLenis`, `lenis/dist/lenis.css`) with `options={{ autoRaf: true, lerp, smoothWheel }}` for smooth wheel scrolling and scroll-linked triggers (`frontend/src/app/(marketing)/SmoothScroll.tsx`).
 - **`gsap` (`^3.15.1`, verified on npm `2026-12-09`):** `gsap` + `gsap/ScrollTrigger` (`gsap.registerPlugin(ScrollTrigger)`, `gsap.matchMedia()`, `gsap.context()`, `gsap.quickTo()`) synced with Lenis via `useLenis(() => ScrollTrigger.update())` in `SmoothScroll.tsx` to drive the sticky card/backdrop showcase (`StickyProjectShowcaseSection.tsx`), scrubbed typography reveals, rule line animations, velocity-coupled marquees (`StatementCapabilitiesSection.tsx`), the vertical progress timeline (`StudentTimelineSection.tsx`), the reactive job discovery orbit (`JobOrbitSection.tsx`), feature accordion reveals (`FeaturesFaqSection.tsx`), and the closing footer reveal (`FooterSection.tsx`).
+
+---
+
+## 11. P2-M3 Chrome MV3 Extension Framework & Permissions (`2026-12-14`)
+
+- **Framework Verification (`2026-12-14` via npm registry & `https://wxt.dev/`):**
+  - **`wxt` (`0.21.5`, pinned `wxt@0.21.5` with `@wxt-dev/module-react` + React `19.1.0` + `vite@^6.3.4`):** Actively maintained Vite-based Web Extension framework outputting clean offline-bundled Chrome Manifest V3 builds (`.output/chrome-mv3/`), `wxt/testing/fake-browser` (`@webext-core/fake-browser`) in-memory extension API mocks for Vitest, and full compatibility with Playwright persistent Chromium contexts (`channel: "chromium"`). Note: on Windows npm, `vite@8` can trigger `npm/cli#4828` optional native `@rolldown/binding` lookup failures, resolved cleanly by aligning `extension/` to `vite@^6.3.4` + `@vitejs/plugin-react@^4.5.0`.
+  - **Rejected alternative (`plasmo` `0.90.5`):** Stalled npm release cadence and heavier wrapper coupling compared with `wxt@0.21.5`.
+- **Chrome MV3 Minimal Permissions Docs (`developer.chrome.com`, verified `2026-12-14`):**
+  - `activeTab` + `scripting`: Grants temporary tab access strictly when the student clicks the extension toolbar action, permitting `chrome.scripting.executeScript({ target: { tabId }, func: ... })` without `"tabs"` permission, persistent `content_scripts`, or `<all_urls>` / site-specific `host_permissions`.
+  - `storage`: Required for `chrome.storage.local` (scoped extension bearer token stored client-side only).
+  - Unpacked Playwright MV3 loading (`Chromium 14x`): Requires `chromium.launchPersistentContext(..., { channel: "chromium", headless: true, ignoreDefaultArgs: ["--disable-extensions"], args: ["--disable-extensions-except=...", "--load-extension=..."] })` against built `.output/chrome-mv3/` including static `public/icon/{16,32,48,128}.png` assets.
