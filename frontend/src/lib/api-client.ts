@@ -37,6 +37,12 @@ export type NotificationKind = NotificationPublic["kind"];
 export type NotificationListResponse = components["schemas"]["NotificationListResponse"];
 export type NotificationReadResponse = components["schemas"]["NotificationReadResponse"];
 export type NotificationReadAllResponse = components["schemas"]["NotificationReadAllResponse"];
+export type CaptureDuplicateMatch = components["schemas"]["CaptureDuplicateMatch"];
+export type CapturePreviewRequest = components["schemas"]["CapturePreviewRequest"];
+export type CapturePreviewResponse = components["schemas"]["CapturePreviewResponse"];
+export type CaptureConfirmRequest = components["schemas"]["CaptureConfirmRequest"];
+export type CaptureConfirmResponse = components["schemas"]["CaptureConfirmResponse"];
+export type CaptureDeleteResponse = components["schemas"]["CaptureDeleteResponse"];
 
 export interface ApiErrorBody {
   error?: {

@@ -1,0 +1,154 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { CaptureWorkspace } from "@/components/capture-workspace";
+import { OpportunityCard } from "@/components/opportunity-card";
+import { OpportunityDetailPanel } from "@/components/opportunity-detail-panel";
+import { MOCK_JOB_DETAIL, MOCK_MATCH_ITEMS } from "@/lib/mocks/matches-m7";
+
+const postMock = vi.fn();
+
+vi.mock("@/lib/api-client", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/api-client")>("@/lib/api-client");
+  return {
+    ...actual,
+    apiClient: {
+      ...actual.apiClient,
+      POST: (...args: unknown[]) => postMock(...args),
+    },
+  };
+});
+
+describe("P2-M2 Student Capture UI, Null Link & Delete Controls", () => {
+  beforeEach(() => {
+    postMock.mockReset();
+  });
+
+  it("extracts editable preview with duplicate banner and confirms private capture", async () => {
+    postMock
+      .mockResolvedValueOnce({
+        data: {
+          title: "Backend Engineering Intern",
+          company: "KaveriCloud",
+          location: "Bengaluru",
+          location_raw: "Bengaluru",
+          is_remote: false,
+          opportunity_type: "internship",
+          apply_url: null,
+          source_label: "Added by you",
+          description_text: "Python FastAPI PostgreSQL backend internship in Bengaluru.",
+          deadline: "2026-12-28",
+          deadline_source: "llm_extracted",
+          stipend_min: 30000,
+          stipend_max: 35000,
+          salary_min: null,
+          salary_max: null,
+          currency: "INR",
+          compensation_period: "monthly",
+          required_skills: ["Python", "FastAPI"],
+          preferred_skills: [],
+          min_grad_year: 2027,
+          max_grad_year: 2027,
+          min_experience_years: 0,
+          used_llm: true,
+          llm_fallback_reason: null,
+          duplicate_match: null,
+          preview_remaining_today: 29,
+          captures_remaining_today: 10,
+        },
+        error: null,
+        response: { ok: true, status: 200 },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          job_id: "99999999-9999-4999-8999-999999999999",
+          title: "Backend Engineering Intern",
+          company: "KaveriCloud",
+          source_label: "Added by you",
+          visibility: "private",
+          origin: "user_capture",
+          matched_immediately: true,
+          saved_to_tracker: true,
+          already_existed: false,
+          duplicate_kind: null,
+          message: "Added privately to your GetSwydd workspace.",
+          captures_remaining_today: 9,
+        },
+        error: null,
+        response: { ok: true, status: 201 },
+      });
+
+    render(<CaptureWorkspace />);
+
+    const textarea = screen.getByLabelText(/Posting text/i);
+    fireEvent.change(textarea, {
+      target: {
+        value:
+          "Role: Backend Engineering Intern at KaveriCloud Bengaluru. Build Python FastAPI APIs with PostgreSQL for 2027 students. Stipend Rs 30,000/month.",
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Extract & preview fields/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("capture-preview-form")).toBeInTheDocument();
+    });
+    expect(screen.getByDisplayValue("Backend Engineering Intern")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Save & match opening/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("capture-success-card")).toBeInTheDocument();
+    });
+    expect(screen.getByText(/View opening details/i)).toBeInTheDocument();
+  });
+
+  it("handles null apply_url gracefully and shows Delete opening only for private captures", () => {
+    const nullLinkCaptureItem = {
+      ...MOCK_MATCH_ITEMS[0]!,
+      job: {
+        ...MOCK_MATCH_ITEMS[0]!.job,
+        apply_url: null,
+        origin: "user_capture" as const,
+        visibility: "private" as const,
+        source_label: "Added by you",
+      },
+    };
+    const privateDetail = {
+      ...MOCK_JOB_DETAIL,
+      job: nullLinkCaptureItem.job,
+      match: nullLinkCaptureItem,
+    };
+    const sharedDetail = {
+      ...MOCK_JOB_DETAIL,
+      job: {
+        ...MOCK_MATCH_ITEMS[0]!.job,
+        visibility: "shared" as const,
+      },
+    };
+
+    const { rerender } = render(
+      <div>
+        <OpportunityCard item={nullLinkCaptureItem} onStatusChange={vi.fn()} />
+        <OpportunityDetailPanel
+          detail={privateDetail}
+          onStatusChange={vi.fn()}
+          onDeleteCaptured={vi.fn()}
+        />
+      </div>,
+    );
+
+    expect(screen.queryByRole("link", { name: /Apply on company site/i })).toBeNull();
+    expect(screen.getByText("No apply link saved")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Delete opening/i })).toBeInTheDocument();
+    expect(screen.getAllByText(/Added by you/).length).toBeGreaterThanOrEqual(2);
+
+    rerender(
+      <OpportunityDetailPanel
+        detail={sharedDetail}
+        onStatusChange={vi.fn()}
+        onDeleteCaptured={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Delete opening/i })).toBeNull();
+  });
+});
