@@ -152,6 +152,38 @@ class AccountService:
             for n in bundle.notifications
         ]
 
+        captured_jobs_out = [
+            {
+                "id": str(j.id),
+                "title": j.title,
+                "company": j.company,
+                "location": j.location,
+                "location_raw": j.location_raw,
+                "country": j.country,
+                "is_remote": j.is_remote,
+                "opportunity_type": j.opportunity_type,
+                "apply_url": j.apply_url,
+                "origin": j.origin,
+                "source_label": j.source_label,
+                "visibility": j.visibility,
+                "deadline": j.deadline.isoformat() if j.deadline else None,
+                "deadline_source": j.deadline_source,
+                "stipend_min": j.stipend_min,
+                "stipend_max": j.stipend_max,
+                "salary_min": j.salary_min,
+                "salary_max": j.salary_max,
+                "currency": j.currency,
+                "compensation_period": j.compensation_period,
+                "required_skills": list(j.required_skills),
+                "preferred_skills": list(j.preferred_skills),
+                "description_text": j.description_text,
+                "is_active": j.is_active,
+                "created_at": j.created_at.isoformat(),
+                "updated_at": j.updated_at.isoformat(),
+            }
+            for j in bundle.captured_jobs
+        ]
+
         await self.repo.add_audit_event(
             user_id=user_id,
             event="account_exported",
@@ -159,6 +191,7 @@ class AccountService:
                 "resumes": len(resumes_out),
                 "profiles": len(profiles_out),
                 "matches": len(matches_out),
+                "captured_jobs": len(captured_jobs_out),
             },
         )
         await self.repo.session.commit()
@@ -183,6 +216,7 @@ class AccountService:
             job_statuses=statuses_out,
             matches=matches_out,
             notifications=notifications_out,
+            captured_jobs=captured_jobs_out,
         )
 
     async def delete_account(

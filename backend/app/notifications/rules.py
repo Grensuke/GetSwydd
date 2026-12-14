@@ -132,7 +132,7 @@ def _is_high_confidence_deadline(job: Job, settings: Settings) -> bool:
     if job.deadline is None:
         return False
     source = (job.deadline_source or "none").lower()
-    if source == "source_field":
+    if source in {"source_field", "user_provided"}:
         return True
     if source == "llm_extracted":
         return (job.deadline_confidence or 0.0) >= settings.deadline_high_confidence_threshold
@@ -308,6 +308,8 @@ async def evaluate_user_notifications(
     strong_matches: list[tuple[Match, Job]] = []
     for match, job in matches:
         if _is_suppressed(job):
+            continue
+        if job.origin == "user_capture" or job.visibility == "private":
             continue
         if is_sparse_job_listing(job, settings):
             continue
