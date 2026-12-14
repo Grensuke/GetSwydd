@@ -43,6 +43,10 @@ export type CapturePreviewResponse = components["schemas"]["CapturePreviewRespon
 export type CaptureConfirmRequest = components["schemas"]["CaptureConfirmRequest"];
 export type CaptureConfirmResponse = components["schemas"]["CaptureConfirmResponse"];
 export type CaptureDeleteResponse = components["schemas"]["CaptureDeleteResponse"];
+export type ExtensionTokenPublic = components["schemas"]["ExtensionTokenPublic"];
+export type ExtensionTokenCreateRequest = components["schemas"]["ExtensionTokenCreateRequest"];
+export type ExtensionTokenCreateResponse = components["schemas"]["ExtensionTokenCreateResponse"];
+export type ExtensionTokenListResponse = components["schemas"]["ExtensionTokenListResponse"];
 
 export interface ApiErrorBody {
   error?: {

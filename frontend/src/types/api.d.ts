@@ -708,6 +708,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/extension-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Extension Tokens
+         * @description List the current user's browser extension tokens (prefixes & metadata only).
+         */
+        get: operations["list_extension_tokens_api_v1_extension_tokens_get"];
+        put?: never;
+        /**
+         * Create Extension Token
+         * @description Create a scoped capture:write extension token; plaintext raw_token returned once.
+         */
+        post: operations["create_extension_token_api_v1_extension_tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/extension-tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke Extension Token
+         * @description Revoke one owner extension token immediately (404 for unknown/other-user IDs).
+         */
+        delete: operations["revoke_extension_token_api_v1_extension_tokens__token_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/extension/captures/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Extension Capture Status
+         * @description Verify extension token and return user label + daily capture quotas.
+         */
+        get: operations["extension_capture_status_api_v1_extension_captures_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/extension/captures/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extension Preview Capture
+         * @description Extract editable job fields from extension-captured text without DB persistence.
+         */
+        post: operations["extension_preview_capture_api_v1_extension_captures_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/extension/captures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extension Confirm Capture
+         * @description Persist private captured listing from extension (without separate saved-status call).
+         */
+        post: operations["extension_confirm_capture_api_v1_extension_captures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/unsubscribe": {
         parameters: {
             query?: never;
@@ -1138,6 +1242,95 @@ export interface components {
             summary?: string[];
             /** Skills Used */
             skills_used?: string[];
+        };
+        /**
+         * ExtensionStatusResponse
+         * @description Minimal status and daily quota response for the connected Chrome extension.
+         */
+        ExtensionStatusResponse: {
+            /**
+             * Connected
+             * @default true
+             */
+            connected: boolean;
+            /** User Display Name */
+            user_display_name: string;
+            /** Scopes */
+            scopes: string[];
+            /** Token Prefix */
+            token_prefix: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Preview Remaining Today */
+            preview_remaining_today: number;
+            /** Captures Remaining Today */
+            captures_remaining_today: number;
+        };
+        /**
+         * ExtensionTokenCreateRequest
+         * @description Create a scoped browser extension bearer token.
+         */
+        ExtensionTokenCreateRequest: {
+            /**
+             * Name
+             * @default Chrome Extension
+             */
+            name: string;
+        };
+        /**
+         * ExtensionTokenCreateResponse
+         * @description Returned once on token creation with plaintext token shown only once.
+         */
+        ExtensionTokenCreateResponse: {
+            token: components["schemas"]["ExtensionTokenPublic"];
+            /** Raw Token */
+            raw_token: string;
+        };
+        /**
+         * ExtensionTokenListResponse
+         * @description List of user's extension tokens plus policy cap.
+         */
+        ExtensionTokenListResponse: {
+            /** Items */
+            items: components["schemas"]["ExtensionTokenPublic"][];
+            /** Max Active Tokens */
+            max_active_tokens: number;
+        };
+        /**
+         * ExtensionTokenPublic
+         * @description Non-secret metadata for a browser extension token.
+         */
+        ExtensionTokenPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Token Prefix */
+            token_prefix: string;
+            /** Scopes */
+            scopes: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Last Used At */
+            last_used_at?: string | null;
+            /** Revoked At */
+            revoked_at?: string | null;
+            /** Is Active */
+            is_active: boolean;
         };
         /**
          * ExtractedLink
@@ -3389,6 +3582,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaptureDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_extension_tokens_api_v1_extension_tokens_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionTokenListResponse"];
+                };
+            };
+        };
+    };
+    create_extension_token_api_v1_extension_tokens_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtensionTokenCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionTokenCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_extension_token_api_v1_extension_tokens__token_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionTokenPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extension_capture_status_api_v1_extension_captures_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionStatusResponse"];
+                };
+            };
+        };
+    };
+    extension_preview_capture_api_v1_extension_captures_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapturePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapturePreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extension_confirm_capture_api_v1_extension_captures_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureConfirmResponse"];
                 };
             };
             /** @description Validation Error */

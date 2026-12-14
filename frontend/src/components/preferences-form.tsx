@@ -193,7 +193,7 @@ export function PreferencesForm({
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <CardTitle className="flex items-center gap-2 text-[18px]">
+              <CardTitle as="h2" className="flex items-center gap-2 text-[18px]">
                 <Briefcase className="h-5 w-5 text-accent" strokeWidth={1.75} />
                 Job matching &amp; digest preferences
               </CardTitle>

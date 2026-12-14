@@ -142,7 +142,7 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle className="text-[18px]">Profile details</CardTitle>
+          <CardTitle as="h2" className="text-[18px]">Profile details</CardTitle>
           <CardDescription>
             Keep your name and preferred digest timezone up to date.
           </CardDescription>
@@ -222,7 +222,7 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-[18px]">Your data &amp; privacy</CardTitle>
+          <CardTitle as="h2" className="text-[18px]">Your data &amp; privacy</CardTitle>
           <CardDescription>
             Consent version <span className="font-mono">{initialUser.consent_version}</span> recorded on{" "}
             {new Date(initialUser.consent_at).toLocaleDateString("en-IN", {
@@ -259,7 +259,7 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
 
       <Card className="border-danger/40">
         <CardHeader>
-          <CardTitle className="text-[18px] text-danger-text">Danger zone</CardTitle>
+          <CardTitle as="h2" className="text-[18px] text-danger-text">Danger zone</CardTitle>
           <CardDescription>
             Permanently delete your account, uploaded resume binaries, extracted profiles, matches,
             saved job tracking, and notification records. This action cannot be undone.
