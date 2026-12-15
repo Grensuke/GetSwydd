@@ -310,3 +310,23 @@ Total organization-wide ceiling on Groq free plan: **200,000 TPD** (`8,000 TPM` 
   - `activeTab` + `scripting`: Grants temporary tab access strictly when the student clicks the extension toolbar action, permitting `chrome.scripting.executeScript({ target: { tabId }, func: ... })` without `"tabs"` permission, persistent `content_scripts`, or `<all_urls>` / site-specific `host_permissions`.
   - `storage`: Required for `chrome.storage.local` (scoped extension bearer token stored client-side only).
   - Unpacked Playwright MV3 loading (`Chromium 14x`): Requires `chromium.launchPersistentContext(..., { channel: "chromium", headless: true, ignoreDefaultArgs: ["--disable-extensions"], args: ["--disable-extensions-except=...", "--load-extension=..."] })` against built `.output/chrome-mv3/` including static `public/icon/{16,32,48,128}.png` assets.
+
+---
+
+## 12. P2-M4 Local CPU ONNX Embeddings & Encryption Verification (`2026-12-15`)
+
+- **Host Verification Environment (`2026-12-15`):** Windows 11, `12th Gen Intel(R) Core(TM) i5-12450H` (`8` cores / `12` logical processors), `23.7 GB` RAM, Python `3.13.7`.
+- **FastEmbed (`fastembed==0.10.0` via `uv add fastembed`, installed with `onnxruntime==1.32.0`, `huggingface-hub==2.7.0`, `tokenizers==0.23.3`, `numpy==2.5.5`):**
+  - Lightweight ONNX Runtime CPU embedding library with pre-built Windows Python `3.13` wheels and zero PyTorch dependency (`https://pypi.org/project/fastembed/`, `https://github.com/qdrant/fastembed`).
+  - Verified `TextEmbedding.__init__` signature: `(model_name="BAAI/bge-small-en-v1.5", cache_dir=None, threads=None, providers=None, cuda=Device.AUTO, device_ids=None, lazy_load=False, **kwargs)` — supports `specific_model_path=<pinned_local_dir>` and `local_files_only=True` (`https://qdrant.github.io/fastembed/`).
+  - Inspected `OnnxTextEmbedding` and `PooledEmbedding` in `fastembed==0.10.0`: `query_embed()` and `passage_embed()` forward directly to `embed()` **without adding query/document instruction prefixes automatically**; GetSwydd's adapter MUST prepend model-specific prefixes explicitly (`RETRIEVAL_QUERY` vs `RETRIEVAL_DOCUMENT`).
+- **Candidate Models Inspected via `TextEmbedding.list_supported_models()` & `HfApi` (`2026-12-15`):**
+  1. **`BAAI/bge-small-en-v1.5` (`Qdrant/bge-small-en-v1.5-onnx-Q`):**
+     - **License:** `MIT` | **Dim:** `384` | **Max Input:** `512` tokens | **ONNX Disk Size:** `0.067 GB` (`model_optimized.onnx`)
+     - **Pinned Hugging Face Commit SHA:** `aa8f8b060edb00e03bfdd08813a2949946c8ba55` (`2026-09-24`)
+     - **Asymmetric Prefixes:** Query (`RETRIEVAL_QUERY`): `"Represent this sentence for searching relevant passages: "` + text; Document (`RETRIEVAL_DOCUMENT`): raw text.
+  2. **`nomic-ai/nomic-embed-text-v1.5-Q` (`nomic-ai/nomic-embed-text-v1.5`):**
+     - **License:** `Apache-2.0` | **Dim:** `768` (MRL down-scalable) | **Max Input:** `8,192` tokens | **ONNX Disk Size:** `0.13 GB` (`onnx/model_quantized.onnx`)
+     - **Pinned Hugging Face Commit SHA:** `e9b6763023c676ca8431644204f50c2b100d9aab` (`2026-04-07`)
+     - **Asymmetric Prefixes (required by Nomic BERT v1.5):** Query: `"search_query: "` + text; Document: `"search_document: "` + text.
+- **Python Cryptography (`cryptography`, latest verified `51.0.1`, `Apache-2.0 OR BSD-3-Clause`, `https://pypi.org/project/cryptography/`):** Planned for `P2-M4b` `AESGCM` (`256`-bit AEAD with per-user `associated_data`) encryption at rest on sensitive `application_answers` fields (`phone`, `mailing_address`, custom Q&A templates).

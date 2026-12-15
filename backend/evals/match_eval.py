@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -14,16 +15,20 @@ from app.jobs.embedder import EMBEDDING_TASK_TYPE, build_job_embedding_text
 from app.llm.base import LLMCallContext
 from app.llm.fake_client import FakeLLMClient
 from app.llm.gemini_client import GeminiClient
+from app.llm.local_embedder import (
+    PINNED_LOCAL_EMBEDDING_MODELS,
+    LocalEmbeddingClient,
+)
 from app.llm.privacy import LLMPrivacyContext
 from app.llm.rate_limit import llm_run_scope
 from app.llm.router import LLMRouter, build_default_clients
 from app.matching.filters import evaluate_job_filters
 from app.matching.rerank import rerank_candidate_job
-from app.matching.scoring import score_candidate_job
+from app.matching.scoring import cosine_similarity, score_candidate_job
 
 from evals.gold_set.match_cases import MatchEvalItem, MatchEvalProfile, build_match_eval_profiles
 
-EvalMode = Literal["fake", "embed_live", "live"]
+EvalMode = Literal["fake", "embed_live", "local", "live"]
 TaskMode = Literal["RETRIEVAL_QUERY", "RETRIEVAL_DOCUMENT"]
 
 _JOB_PUBLIC_PRIVACY = LLMPrivacyContext(is_real_user_data=False, is_owner_dev=False)
@@ -120,6 +125,7 @@ async def _embed_eval_profiles_and_jobs(
     router: LLMRouter,
     settings: Settings,
     profile_task_type: TaskMode,
+    job_max_chars: int = 2500,
     existing_job_vecs: dict[str, list[float]] | None = None,
 ) -> tuple[dict[str, list[float]], dict[str, list[float]]]:
     """Generate L2-normalized profile and job vectors for one embedding A/B configuration."""
@@ -147,7 +153,7 @@ async def _embed_eval_profiles_and_jobs(
         return prof_vecs, job_vecs
 
     all_items = [it for prof in profiles for it in prof.items]
-    job_texts = [build_job_embedding_text(it.job, max_chars=2500) for it in all_items]
+    job_texts = [build_job_embedding_text(it.job, max_chars=job_max_chars) for it in all_items]
     for start in range(0, len(all_items), 20):
         chunk_items = all_items[start : start + 20]
         chunk_texts = job_texts[start : start + 20]
@@ -294,10 +300,14 @@ async def run_leave_one_profile_out_eval(
     mode: EvalMode = "fake",
     max_cost_usd: Decimal = Decimal("0.20"),
     out_report: Path | None = None,
+    local_model_name: str = "BAAI/bge-small-en-v1.5",
+    force_rerank: bool = True,
+    job_max_chars: int | None = None,
 ) -> dict[str, VariantEvalResult]:
     """Run 3-fold LOPO CV with zero leakage plus RETRIEVAL_QUERY vs RETRIEVAL_DOCUMENT A/B."""
     del max_cost_usd
     base_settings = get_settings()
+    effective_job_max_chars = job_max_chars or 2500
     if mode == "fake":
         settings = base_settings.model_copy(
             update={"llm_primary_provider": "fake", "llm_fallback_provider": ""}
@@ -309,6 +319,24 @@ async def run_leave_one_profile_out_eval(
             update={"llm_primary_provider": "fake", "llm_fallback_provider": ""}
         )
         embed_router = LLMRouter(base_settings, primary=GeminiClient(base_settings))
+        rerank_router = LLMRouter(settings, primary=FakeLLMClient(settings))
+    elif mode == "local":
+        local_client = LocalEmbeddingClient(base_settings, model_name=local_model_name)
+        effective_job_max_chars = job_max_chars or local_client.spec.recommended_max_chars
+        settings = base_settings.model_copy(
+            update={
+                "llm_primary_provider": "fake",
+                "llm_fallback_provider": "",
+                "embedding_provider": "local",
+                "local_embedding_model": local_client.spec.model_name,
+                "embedding_dim": local_client.spec.dimension,
+            }
+        )
+        embed_router = LLMRouter(
+            settings,
+            primary=FakeLLMClient(settings),
+            embed_client=local_client,
+        )
         rerank_router = LLMRouter(settings, primary=FakeLLMClient(settings))
     else:
         settings = base_settings
@@ -340,6 +368,7 @@ async def run_leave_one_profile_out_eval(
                 router=embed_router,
                 settings=settings,
                 profile_task_type=task_mode,  # type: ignore[arg-type]
+                job_max_chars=effective_job_max_chars,
                 existing_job_vecs=shared_job_vecs,
             )
             if shared_job_vecs is None:
@@ -370,7 +399,7 @@ async def run_leave_one_profile_out_eval(
                                 router=rerank_router,
                                 settings=settings,
                                 llm_cache=llm_cache,
-                                force_rerank=True,
+                                force_rerank=force_rerank,
                             )
                             c, t, _, m = _compute_pairwise_agreement(scored_tr)
                             tr_conc += c
@@ -391,7 +420,7 @@ async def run_leave_one_profile_out_eval(
                     router=rerank_router,
                     settings=settings,
                     llm_cache=llm_cache,
-                    force_rerank=True,
+                    force_rerank=force_rerank,
                 )
                 c, t, pct, margin = _compute_pairwise_agreement(scored_test)
                 h_cnt = sum(1 for sc in scored_test if sc.hallucinated)
@@ -469,10 +498,45 @@ async def run_leave_one_profile_out_eval(
     return variant_results
 
 
+def compute_cosine_separation_stats(
+    prof_vecs: dict[str, list[float]],
+    job_vecs: dict[str, list[float]],
+    profiles: Sequence[MatchEvalProfile],
+) -> dict[str, float]:
+    """Summarize raw cosine similarity distribution by relevance grade (0/1/2)."""
+    by_grade: dict[int, list[float]] = {0: [], 1: [], 2: []}
+    for prof in profiles:
+        pvec = prof_vecs[prof.profile_id_slug]
+        for item in prof.items:
+            jvec = job_vecs[item.case_id]
+            by_grade.setdefault(item.expected_grade, []).append(cosine_similarity(pvec, jvec))
+
+    def _mean(vals: list[float]) -> float:
+        return round(sum(vals) / len(vals), 4) if vals else 0.0
+
+    g2 = _mean(by_grade[2])
+    g1 = _mean(by_grade[1])
+    g0 = _mean(by_grade[0])
+    all_sims = [v for vals in by_grade.values() for v in vals]
+    return {
+        "cos_min": round(min(all_sims), 4) if all_sims else 0.0,
+        "cos_max": round(max(all_sims), 4) if all_sims else 0.0,
+        "g2_mean": g2,
+        "g1_mean": g1,
+        "g0_mean": g0,
+        "g2_g0_gap": round(g2 - g0, 4),
+    }
+
+
 def main() -> None:
     """CLI entrypoint for running the M7 3-profile LOPO CV + embedding A/B evaluation."""
     parser = argparse.ArgumentParser(description="Run M7 matching leave-one-profile-out eval.")
-    parser.add_argument("--mode", choices=["fake", "embed_live", "live"], default="fake")
+    parser.add_argument("--mode", choices=["fake", "embed_live", "local", "live"], default="fake")
+    parser.add_argument(
+        "--local-model",
+        default="all",
+        help="Local model (`all`, `BAAI/bge-small-en-v1.5`, `nomic-ai/nomic-embed-text-v1.5-Q`)",
+    )
     parser.add_argument("--max-cost-usd", type=str, default="0.20")
     parser.add_argument(
         "--out-report",
@@ -480,6 +544,72 @@ def main() -> None:
         default=Path("evals/m7/match_eval_results.md"),
     )
     args = parser.parse_args()
+    if args.mode == "local":
+        model_names = (
+            list(PINNED_LOCAL_EMBEDDING_MODELS) if args.local_model == "all" else [args.local_model]
+        )
+
+        async def _run_local_suite() -> None:
+            import time
+
+            for model_name in model_names:
+                settings = get_settings()
+                client = LocalEmbeddingClient(settings, model_name=model_name)
+                t0 = time.monotonic()
+                client.warmup_sync()
+                init_ms = round((time.monotonic() - t0) * 1000.0, 1)
+                router = LLMRouter(
+                    settings.model_copy(
+                        update={
+                            "llm_primary_provider": "fake",
+                            "llm_fallback_provider": "",
+                            "embedding_provider": "local",
+                        }
+                    ),
+                    primary=FakeLLMClient(settings),
+                    embed_client=client,
+                )
+                profiles = build_match_eval_profiles()
+                t1 = time.monotonic()
+                p_vecs, j_vecs = await _embed_eval_profiles_and_jobs(
+                    profiles,
+                    router=router,
+                    settings=settings,
+                    profile_task_type="RETRIEVAL_QUERY",
+                    job_max_chars=client.spec.recommended_max_chars,
+                )
+                embed_ms = round((time.monotonic() - t1) * 1000.0, 1)
+                cos_stats = compute_cosine_separation_stats(p_vecs, j_vecs, profiles)
+
+                blended = await run_leave_one_profile_out_eval(
+                    mode="local",
+                    local_model_name=model_name,
+                    force_rerank=True,
+                    out_report=None,
+                )
+                det_only = await run_leave_one_profile_out_eval(
+                    mode="local",
+                    local_model_name=model_name,
+                    force_rerank=False,
+                    out_report=None,
+                )
+                b_prim = blended["RETRIEVAL_QUERY + LOPO Calibrated"]
+                d_prim = det_only["RETRIEVAL_QUERY + LOPO Calibrated"]
+                b_raw = blended["RETRIEVAL_QUERY + Uncalibrated Raw Cosine*100"]
+                print(
+                    f"[LOCAL:{model_name}] dim={client.spec.dimension} "
+                    f"license={client.spec.license_id} init_ms={init_ms} "
+                    f"embed_39_texts_ms={embed_ms} "
+                    f"blended={b_prim.concordant}/{b_prim.total} ({b_prim.agreement_pct}%) "
+                    f"margin={b_prim.mean_margin} raw_cos_blended={b_raw.agreement_pct}% | "
+                    f"det_only={d_prim.concordant}/{d_prim.total} ({d_prim.agreement_pct}%) "
+                    f"det_margin={d_prim.mean_margin} tuned={d_prim.folds[0].tuned_params} | "
+                    f"cos={cos_stats}"
+                )
+
+        asyncio.run(_run_local_suite(), loop_factory=selector_loop_factory)
+        return
+
     results = asyncio.run(
         run_leave_one_profile_out_eval(
             mode=args.mode,
