@@ -18,8 +18,9 @@ def test_settings_defaults_match_architecture() -> None:
     assert settings.llm_primary_model_strong == "openai/gpt-oss-120b"
     assert settings.llm_primary_reasoning_effort == "low"
     assert settings.llm_fallback_model_fast == "gemini-3.5-flash-lite"
-    assert settings.embedding_model == "gemini-embedding-001"
-    assert settings.embedding_dim == 1536
+    assert settings.embedding_provider == "local"
+    assert settings.embedding_model == "BAAI/bge-small-en-v1.5"
+    assert settings.embedding_dim == 384
     assert settings.gemini_tier == "free"
     assert settings.match_rerank_top_n == 10
     assert settings.allowed_origins == ["http://localhost:3000"]

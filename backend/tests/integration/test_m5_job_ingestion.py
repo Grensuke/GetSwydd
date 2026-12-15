@@ -249,8 +249,8 @@ async def test_idempotent_refetch_same_source_multi_req_cross_dedupe_no_flipflop
         assert by_ext["az-acme-1"].deactivation_reason == "superseded"
 
         # Seed fake embedding on 1001 to verify timestamp-only refetch preserves embedding
-        by_ext["1001"].embedding = [0.1] * 1536
-        by_ext["1001"].embedding_model = "gemini-embedding-001"
+        by_ext["1001"].embedding = [0.1] * 384
+        by_ext["1001"].embedding_model = "BAAI/bge-small-en-v1.5"
         await check_sess.commit()
 
     # Re-run Adzuna -> superseded row MUST stay inactive (no flip-flop!)

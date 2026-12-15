@@ -95,8 +95,12 @@ async def test_draft_profile_versioning_pgvector_deletion_guard_and_idor(
     assert prof1_json["confirmed_by_user"] is False
     assert prof1_json["is_active"] is False
     assert prof1_json["has_embedding"] is True
-    assert prof1_json["embedding_dim"] == 1536
-    assert prof1_json["embedding_model"] in {"fake-embedding-v1", "gemini-embedding-001"}
+    assert prof1_json["embedding_dim"] == 384
+    assert prof1_json["embedding_model"] in {
+        "fake-embedding-v1",
+        "BAAI/bge-small-en-v1.5",
+        "gemini-embedding-001",
+    }
     assert len(prof1_json["skills"]) >= 3
     for sk in prof1_json["skills"]:
         assert len(sk["evidence"]) <= 200

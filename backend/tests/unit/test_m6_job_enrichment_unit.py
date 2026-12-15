@@ -398,15 +398,15 @@ class _Strict429QuotaClient(FakeLLMClient):
             self._window.append((now, len(texts), est_toks))
             self.calls += 1
             self.items_embedded += len(texts)
-            vecs = [l2_normalize_vector([0.1] * 1536) for _ in texts]
+            vecs = [l2_normalize_vector([0.1] * 384) for _ in texts]
             await self._limiter.commit_lease(
                 lease, actual_tokens=est_toks, actual_cost_usd=Decimal("0.001")
             )
             return EmbeddingResult(
                 vectors=vecs,
-                provider="gemini",
-                model="gemini-embedding-001",
-                dimension=1536,
+                provider="local",
+                model="BAAI/bge-small-en-v1.5",
+                dimension=384,
                 usage=LLMUsage(input_tokens=est_toks, latency_ms=1),
             )
         except Exception:
@@ -478,7 +478,7 @@ async def test_200_job_token_spaced_embedding_completes_without_429(
             settings=settings,
         )
         assert len(out.vectors) == len(batch)
-        assert out.dimension == 1536
+        assert out.dimension == 384
         total_embedded += len(out.vectors)
 
     assert total_embedded == 200
@@ -611,7 +611,7 @@ async def test_literal_deadline_uncertain_eligibility_privacy_and_matching_embed
     assert PROFILE_EMBEDDING_TASK_TYPE == "RETRIEVAL_QUERY"
     assert EMBEDDING_TASK_TYPE == "RETRIEVAL_DOCUMENT"
     assert recorded_task_types == ["RETRIEVAL_QUERY", "RETRIEVAL_DOCUMENT"]
-    assert prof_out.dim == job_out.dimension == 1536
+    assert prof_out.dim == job_out.dimension == 384
     assert prof_out.vector is not None
     assert abs(sum(x * x for x in prof_out.vector) - 1.0) < 1e-6
     assert abs(sum(x * x for x in job_out.vectors[0]) - 1.0) < 1e-6

@@ -306,7 +306,7 @@ async def test_enrichment_idempotency_retry_cap_reversible_expiry_and_cli_dry_ru
             assert ambig2.deadline_source == "none"
             assert ambig2.eligibility_json.get("deadline_review_required") is True
             assert ambig2.eligibility_json.get("unverified_deadline_candidate") == "01/12/2026"
-            assert ambig2.embedding is not None and ambig2.embedding_dim == 1536
+            assert ambig2.embedding is not None and ambig2.embedding_dim == 384
 
             assert flaky3.enrichment_attempts == 1
             assert flaky3.enrichment_error is not None
@@ -415,7 +415,7 @@ class _Strict429IntegrationEmbedder(FakeLLMClient):
                 raise AssertionError(f"429 quota exceeded: reqs={reqs}, toks={toks}")
             self._window.append((now, len(texts), est))
             self.batches_seen += 1
-            vecs = [l2_normalize_vector([0.2] * 1536) for _ in texts]
+            vecs = [l2_normalize_vector([0.2] * 384) for _ in texts]
             await self._limiter.commit_lease(
                 lease, actual_tokens=est, actual_cost_usd=Decimal("0.001")
             )
@@ -423,7 +423,7 @@ class _Strict429IntegrationEmbedder(FakeLLMClient):
                 vectors=vecs,
                 provider="gemini",
                 model="gemini-embedding-001",
-                dimension=1536,
+                dimension=384,
                 usage=LLMUsage(input_tokens=est, latency_ms=1),
             )
         except Exception:
@@ -456,8 +456,9 @@ async def test_200_job_postgres_embedding_run_without_429(
             update={
                 "llm_primary_provider": "gemini",
                 "llm_fallback_provider": "",
+                "embedding_provider": "gemini",
                 "embedding_model": "gemini-embedding-001",
-                "embedding_dim": 1536,
+                "embedding_dim": 384,
                 "job_embed_batch_size": 20,
                 "job_embed_batch_max_tokens": 10_000,
                 "job_embed_max_jobs_per_run": 200,
@@ -523,7 +524,7 @@ async def test_200_job_postgres_embedding_run_without_429(
                     .where(
                         Job.embedding.is_not(None),
                         Job.embedding_model == "gemini-embedding-001",
-                        Job.embedding_dim == 1536,
+                        Job.embedding_dim == 384,
                     )
                 )
             ).scalar_one()

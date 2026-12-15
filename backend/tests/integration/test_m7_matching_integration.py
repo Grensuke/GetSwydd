@@ -46,7 +46,7 @@ async def _register_and_login(
     return email
 
 
-def _unit_vec(index: int, dim: int = 1536) -> list[float]:
+def _unit_vec(index: int, dim: int = 384) -> list[float]:
     vec = [0.0] * dim
     vec[index] = 1.0
     return vec
@@ -87,8 +87,8 @@ async def _seed_confirmed_student(
         },
         profile_text=f"Seniority: student\nSkills: {', '.join(skills)}",
         embedding=embedding,
-        embedding_model="gemini-embedding-001" if embedding is not None else None,
-        embedding_dim=1536 if embedding is not None else None,
+        embedding_model="BAAI/bge-small-en-v1.5" if embedding is not None else None,
+        embedding_dim=384 if embedding is not None else None,
         confirmed_by_user=True,
         confirmed_at=datetime.now(UTC),
         is_active=True,
@@ -249,8 +249,8 @@ async def test_m7_api_lifecycle_hybrid_isolation_saved_idor_and_cap_fallback(
         raw_json={},
         content_hash="h-good",
         embedding=_unit_vec(0),  # cosine = 1.0 -> calibrated 100
-        embedding_model="gemini-embedding-001",
-        embedding_dim=1536,
+        embedding_model="BAAI/bge-small-en-v1.5",
+        embedding_dim=384,
         is_active=True,
     )
     isolated_no_emb = Job(
@@ -299,8 +299,8 @@ async def test_m7_api_lifecycle_hybrid_isolation_saved_idor_and_cap_fallback(
         raw_json={},
         content_hash="h-3yr",
         embedding=_unit_vec(0),
-        embedding_model="gemini-embedding-001",
-        embedding_dim=1536,
+        embedding_model="BAAI/bge-small-en-v1.5",
+        embedding_dim=384,
         is_active=True,
     )
     db_session.add_all([good_emb_job, isolated_no_emb, excluded_3yr])
@@ -380,8 +380,8 @@ async def test_m7_api_lifecycle_hybrid_isolation_saved_idor_and_cap_fallback(
         raw_json={},
         content_hash="h-sec",
         embedding=_unit_vec(1),
-        embedding_model="gemini-embedding-001",
-        embedding_dim=1536,
+        embedding_model="BAAI/bge-small-en-v1.5",
+        embedding_dim=384,
         is_active=True,
     )
     db_session.add(second_job)

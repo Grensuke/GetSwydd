@@ -54,8 +54,10 @@ async def rebuild_profile_embeddings(
     if dry_run or not rows:
         for _, email in rows:
             p_ctx = resolve_privacy_context(user_email=email, settings=settings)
-            if settings.gemini_tier == "free" and not (
-                p_ctx.is_owner_dev or not p_ctx.is_real_user_data
+            if (
+                settings.embedding_provider == "gemini"
+                and settings.gemini_tier == "free"
+                and not (p_ctx.is_owner_dev or not p_ctx.is_real_user_data)
             ):
                 summary.skipped_privacy += 1
         return summary

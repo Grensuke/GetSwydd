@@ -549,7 +549,7 @@ class _StubClient:
     ) -> EmbeddingResult:
         del texts, ctx, task_type
         return EmbeddingResult(
-            vectors=[], provider=self.provider_name, model="stub", dimension=1536, usage=LLMUsage()
+            vectors=[], provider=self.provider_name, model="stub", dimension=384, usage=LLMUsage()
         )
 
     async def extract_multimodal(

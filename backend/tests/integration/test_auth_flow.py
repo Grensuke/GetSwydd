@@ -56,7 +56,7 @@ async def test_signup_consent_cookies_and_duplicate_409(
     data = res.json()
     assert data["user"]["email"] == "aarav@pesu.edu"
     assert data["user"]["email_verified"] is False
-    assert data["user"]["consent_version"] == "2026-12-01-v2"
+    assert data["user"]["consent_version"] == "2026-12-15-v3"
 
     cookies = _parse_set_cookies(res)
     assert "HttpOnly" in cookies["access_token"]

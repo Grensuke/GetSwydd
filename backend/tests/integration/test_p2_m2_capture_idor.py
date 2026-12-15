@@ -401,7 +401,7 @@ async def test_capture_budget_caps_and_unembedded_free_tier_feed_visibility(
             await fake_llm.embed(texts=["Python FastAPI profile"], ctx=...) if False else None
         ),
     )
-    # Give profile_a a real 1536-dim vector so hybrid_mode=True during matching!
+    # Give profile_a a real 384-dim vector so hybrid_mode=True during matching!
     from app.llm.base import LLMCallContext
     from app.llm.privacy import LLMPrivacyContext
 
@@ -460,6 +460,7 @@ async def test_capture_budget_caps_and_unembedded_free_tier_feed_visibility(
         update={
             "app_env": "production",
             "gemini_tier": "free",
+            "embedding_provider": "gemini",
             "llm_primary_provider": "groq",
             "llm_fallback_provider": "gemini",
             "groq_api_key": SecretStr(""),

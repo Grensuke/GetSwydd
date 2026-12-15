@@ -347,7 +347,13 @@ async def run_leave_one_profile_out_eval(
     profiles = build_match_eval_profiles()
     grid = [
         HyperParams(floor, ceil, sw, ep)
-        for floor, ceil in ((0.0, 1.0), (0.35, 0.85), (0.45, 0.85), (0.50, 0.88))
+        for floor, ceil in (
+            (0.0, 1.0),
+            (0.35, 0.85),
+            (0.45, 0.80),
+            (0.50, 0.80),
+            (0.50, 0.88),
+        )
         for sw in (0.40, 0.50, 0.65)
         for ep in (15.0, 20.0, 25.0)
     ]

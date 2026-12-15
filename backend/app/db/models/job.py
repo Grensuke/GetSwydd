@@ -209,7 +209,7 @@ class Job(UUIDMixin, TimestampMixin, Base):
         Integer, nullable=False, default=0, server_default=text("0")
     )
     enrichment_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    embedding: Mapped[list[float] | None] = mapped_column(Vector(1536), nullable=True)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(384), nullable=True)
     embedding_model: Mapped[str | None] = mapped_column(String(96), nullable=True)
     embedding_content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     embedding_dim: Mapped[int | None] = mapped_column(Integer, nullable=True)

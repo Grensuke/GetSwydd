@@ -143,11 +143,12 @@ async def test_alembic_0015_upgrade_and_downgrade_reversible(
     _run_alembic("upgrade", "0014_p2_m2_student_capture")
     _run_alembic("upgrade", "0015_p2_m3_extension_tokens")
     _run_alembic("downgrade", "0014_p2_m2_student_capture")
-    _run_alembic("upgrade", "head")
+    _run_alembic("upgrade", "0015_p2_m3_extension_tokens")
 
     async with bind.connect() as conn:
         rev = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one()
     assert rev == "0015_p2_m3_extension_tokens"
+    _run_alembic("upgrade", "head")
 
 
 @pytest.mark.asyncio

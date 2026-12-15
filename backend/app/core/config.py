@@ -50,7 +50,13 @@ class Settings(BaseSettings):
     resend_cooldown_seconds: int = 60
     resend_window_minutes: int = 15
     resend_max_per_window: int = 3
-    consent_version: str = "2026-12-01-v2"
+    consent_version: str = "2026-12-15-v3"
+    apply_kit_consent_version: str = "2026-12-15-v3"
+    application_data_encryption_key: SecretStr = SecretStr("")
+    application_data_encryption_previous_keys_raw: str = Field(
+        default="", alias="APPLICATION_DATA_ENCRYPTION_PREVIOUS_KEYS"
+    )
+    application_approval_hmac_key: SecretStr = SecretStr("")
     allowed_origins_raw: str = Field(default="http://localhost:3000", alias="ALLOWED_ORIGINS")
     trusted_proxy_ips_raw: str = Field(default="", alias="TRUSTED_PROXY_IPS")
 
@@ -76,9 +82,9 @@ class Settings(BaseSettings):
     llm_fallback_model_strong: str = "gemini-3.8-flash"
     gemini_thinking_level: Literal["minimal", "low", "medium", "high"] = "low"
 
-    embedding_provider: Literal["gemini", "local", "fake"] = "gemini"
-    embedding_model: str = "gemini-embedding-001"
-    embedding_dim: int = 1536
+    embedding_provider: Literal["gemini", "local", "fake"] = "local"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_dim: int = 384
     local_embedding_model: str = "BAAI/bge-small-en-v1.5"
     local_embedding_revision: str = "aa8f8b060edb00e03bfdd08813a2949946c8ba55"
     local_embedding_cache_dir: str = "./model_cache/embeddings"
@@ -170,16 +176,16 @@ class Settings(BaseSettings):
     job_enrich_enable_skill_llm_fallback: bool = False
     job_embed_batch_size: int = 20
     job_embed_batch_max_tokens: int = 10_000
-    job_embed_max_jobs_per_run: int = 200
-    job_embed_text_max_chars: int = 2_500
+    job_embed_max_jobs_per_run: int = 800
+    job_embed_text_max_chars: int = 1_800
     job_embed_rate_limit_wait_seconds: float = 180.0
     daily_run_cron: str = "0 6 * * *"
     strong_match_threshold: int = 55
     match_rerank_top_n: int = 10
     match_skill_weight: float = 0.65
     match_semantic_weight: float = 0.35
-    match_semantic_floor: float = 0.35
-    match_semantic_ceil: float = 0.85
+    match_semantic_floor: float = 0.45
+    match_semantic_ceil: float = 0.80
     match_candidate_weight: float = 0.40
     match_llm_weight: float = 0.60
     match_exp_1_to_2yr_penalty: float = 15.0

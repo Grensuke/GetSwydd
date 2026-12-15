@@ -32,6 +32,9 @@ _MODEL_PRICING_PER_1M: dict[str, tuple[Decimal, Decimal]] = {
     "gemini-3.5-flash-lite": (Decimal("0.10"), Decimal("0.40")),
     "gemini-3.8-flash": (Decimal("0.30"), Decimal("1.20")),
     "gemini-embedding-001": (Decimal("0.15"), Decimal("0.00")),
+    "BAAI/bge-small-en-v1.5": (Decimal("0.00"), Decimal("0.00")),
+    "nomic-ai/nomic-embed-text-v1.5-Q": (Decimal("0.00"), Decimal("0.00")),
+    "fake-embedding-v1": (Decimal("0.00"), Decimal("0.00")),
 }
 
 

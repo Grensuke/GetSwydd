@@ -87,6 +87,8 @@ PINNED_LOCAL_EMBEDDING_MODELS: dict[str, LocalEmbeddingSpec] = {
 
 _REQUIRED_COMMON_FILES: tuple[str, ...] = ("config.json", "tokenizer.json")
 _REVISION_MARKER = ".pinned_revision"
+_BACKEND_CACHE_LOCK = threading.Lock()
+_BACKEND_CACHE: dict[tuple[str, str, int], SyncTextEmbedderProtocol] = {}
 
 
 class SyncTextEmbedderProtocol(Protocol):
@@ -275,11 +277,18 @@ class LocalEmbeddingClient:
                 local_files_only=self._settings.local_embedding_local_files_only,
             )
             self._model_dir = model_dir
-            self._backend = _build_fastembed_backend(
-                self._spec,
-                model_dir=model_dir,
-                threads=self._settings.local_embedding_threads,
-            )
+            threads = max(1, self._settings.local_embedding_threads)
+            cache_key = (self._spec.model_name, str(model_dir), threads)
+            with _BACKEND_CACHE_LOCK:
+                cached = _BACKEND_CACHE.get(cache_key)
+                if cached is None:
+                    cached = _build_fastembed_backend(
+                        self._spec,
+                        model_dir=model_dir,
+                        threads=threads,
+                    )
+                    _BACKEND_CACHE[cache_key] = cached
+            self._backend = cached
             return self._backend
 
     def warmup_sync(self) -> Path | None:

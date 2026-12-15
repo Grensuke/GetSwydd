@@ -115,7 +115,7 @@ class Profile(Base):
     generation_key: Mapped[str] = mapped_column(String(128), nullable=False)
     profile_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     profile_text: Mapped[str] = mapped_column(Text, nullable=False)
-    embedding: Mapped[list[float] | None] = mapped_column(Vector(1536), nullable=True)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(384), nullable=True)
     embedding_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
     embedding_dim: Mapped[int | None] = mapped_column(Integer, nullable=True)
     confirmed_by_user: Mapped[bool] = mapped_column(
