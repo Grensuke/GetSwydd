@@ -22,6 +22,8 @@ export function ExtensionConnectionCard() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [label, setLabel] = useState("Chrome Extension");
+  const [enableApplyKit, setEnableApplyKit] = useState(false);
+  const [expiresDays, setExpiresDays] = useState<30 | 90>(90);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
@@ -64,8 +66,13 @@ export function ExtensionConnectionCard() {
     setCreating(true);
     setCreateError(null);
 
+    const scopes: ("capture:write" | "apply:read" | "apply:confirm")[] = enableApplyKit
+      ? ["capture:write", "apply:read", "apply:confirm"]
+      : ["capture:write"];
+    const chosenExpiry: 30 | 90 = enableApplyKit ? expiresDays : 90;
+
     const { data, error, response } = await apiClient.POST("/api/v1/extension-tokens", {
-      body: { name: cleaned },
+      body: { name: cleaned, scopes, expires_days: chosenExpiry },
     });
     setCreating(false);
 
@@ -123,37 +130,86 @@ export function ExtensionConnectionCard() {
           </Badge>
         </div>
         <CardDescription>
-          Generate a dedicated capture-only bearer token (<span className="font-mono">capture:write</span>)
-          for the GetSwydd Chrome extension. Tokens never grant access to your full account or
-          profile and are stored only in Chrome local storage.
+          Generate a scoped bearer token for the GetSwydd Chrome extension. Defaults to capture-only (
+          <span className="font-mono">capture:write</span>, 90 days); optionally enable{" "}
+          <span className="font-mono">apply:read</span> &amp;{" "}
+          <span className="font-mono">apply:confirm</span> (30 days default) for Apply Kit autofill.
         </CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-5">
-        <form onSubmit={handleCreateToken} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="flex-1 space-y-1.5">
-            <label htmlFor="ext-token-label" className="block text-[14px] font-medium text-text">
-              Device label
-            </label>
-            <Input
-              id="ext-token-label"
-              name="token_name"
-              type="text"
-              minLength={2}
-              maxLength={80}
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="Chrome Extension"
-            />
+        <form onSubmit={handleCreateToken} className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex-1 space-y-1.5">
+              <label htmlFor="ext-token-label" className="block text-[14px] font-medium text-text">
+                Device label
+              </label>
+              <Input
+                id="ext-token-label"
+                name="token_name"
+                type="text"
+                minLength={2}
+                maxLength={80}
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="Chrome Extension"
+              />
+            </div>
+            <Button
+              type="submit"
+              disabled={creating || activeCount >= maxTokens}
+              className="min-h-[44px] shrink-0"
+            >
+              <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              {creating ? "Creating..." : "Create extension token"}
+            </Button>
           </div>
-          <Button
-            type="submit"
-            disabled={creating || activeCount >= maxTokens}
-            className="min-h-[44px] shrink-0"
-          >
-            <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-            {creating ? "Creating..." : "Create extension token"}
-          </Button>
+
+          <div className="min-w-0 rounded-[8px] border border-border bg-surface-muted/60 p-3 space-y-2.5">
+            <label className="flex min-w-0 items-start gap-2.5 text-[13px] text-text cursor-pointer">
+              <input
+                type="checkbox"
+                checked={enableApplyKit}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setEnableApplyKit(checked);
+                  setExpiresDays(checked ? 30 : 90);
+                }}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-border"
+                data-testid="toggle-apply-kit-scopes"
+              />
+              <span className="min-w-0 break-words">
+                <span className="font-medium">Enable Apply Kit autofill scopes</span>{" "}
+                <span className="text-text-muted">
+                  (<span className="font-mono">apply:read</span> &amp;{" "}
+                  <span className="font-mono">apply:confirm</span>) — allows filling approved
+                  Greenhouse, Lever &amp; Unstop application forms into volatile extension RAM.
+                </span>
+              </span>
+            </label>
+
+            {enableApplyKit ? (
+              <div className="flex min-w-0 flex-wrap items-center gap-2 sm:pl-6 text-[12px] text-text-muted">
+                <label htmlFor="ext-token-expiry" className="font-medium text-text">
+                  Token lifetime:
+                </label>
+                <select
+                  id="ext-token-expiry"
+                  data-testid="apply-kit-expiry-select"
+                  value={expiresDays}
+                  onChange={(e) => setExpiresDays(Number(e.target.value) === 90 ? 90 : 30)}
+                  className="h-9 w-full max-w-full sm:w-auto rounded-[8px] border border-border bg-surface px-2.5 text-[13px] text-text"
+                >
+                  <option value={30}>30 days (Apply Kit default)</option>
+                  <option value={90}>90 days (extended)</option>
+                </select>
+              </div>
+            ) : (
+              <p className="sm:pl-6 text-[12px] text-text-muted">
+                Capture-only tokens default to <span className="font-mono">capture:write</span> (90 days).
+              </p>
+            )}
+          </div>
         </form>
 
         {activeCount >= maxTokens ? (

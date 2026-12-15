@@ -89,6 +89,9 @@ describe("ExtensionConnectionCard in Settings", () => {
         "gsw_ext_secret_once_only_token_value",
       );
     });
+    expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/extension-tokens", {
+      body: { name: "Laptop Chrome", scopes: ["capture:write"], expires_days: 90 },
+    });
     expect(screen.getByText(/Laptop Chrome/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Disconnect & revoke Laptop Chrome/i }));
@@ -97,5 +100,49 @@ describe("ExtensionConnectionCard in Settings", () => {
       expect(screen.getByText("Revoked")).toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: /Disconnect & revoke Laptop Chrome/i })).toBeNull();
+  });
+
+  it("allows opting into Apply Kit scopes with 30-day default and optional 90-day lifetime", async () => {
+    mockApi.GET.mockResolvedValueOnce({
+      data: { items: [], max_active_tokens: 5 },
+      error: undefined,
+      response: new Response(null, { status: 200 }),
+    });
+    mockApi.POST.mockResolvedValueOnce({
+      data: {
+        token: {
+          ...ACTIVE_TOKEN,
+          scopes: ["capture:write", "apply:read", "apply:confirm"],
+        },
+        raw_token: "gsw_ext_applykit_secret_token_value",
+      },
+      error: undefined,
+      response: new Response(null, { status: 201 }),
+    });
+
+    render(<ExtensionConnectionCard />);
+    await waitFor(() => {
+      expect(screen.getByTestId("toggle-apply-kit-scopes")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("toggle-apply-kit-scopes"));
+    const expirySelect = screen.getByTestId("apply-kit-expiry-select") as HTMLSelectElement;
+    expect(expirySelect.value).toBe("30");
+
+    fireEvent.change(expirySelect, { target: { value: "90" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create extension token/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("extension-token-reveal")).toHaveTextContent(
+        "gsw_ext_applykit_secret_token_value",
+      );
+    });
+    expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/extension-tokens", {
+      body: {
+        name: "Chrome Extension",
+        scopes: ["capture:write", "apply:read", "apply:confirm"],
+        expires_days: 90,
+      },
+    });
   });
 });

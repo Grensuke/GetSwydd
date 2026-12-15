@@ -812,6 +812,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/extension/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Extension Token Status
+         * @description Verify any active extension token and return granted scopes cleanly.
+         */
+        get: operations["extension_token_status_api_v1_extension_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/extension/apply-kit/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Extension Resolve Tab
+         * @description Check site eligibility & saved job status cleanly without returning decrypted PII.
+         */
+        get: operations["extension_resolve_tab_api_v1_extension_apply_kit_resolve_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/extension/apply-kit/payload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extension Apply Payload
+         * @description Return allowlisted Apply Kit answers strictly into volatile popup RAM.
+         */
+        post: operations["extension_apply_payload_api_v1_extension_apply_kit_payload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/extension/apply-kit/semantic-match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extension Semantic Match
+         * @description Classify unmatched form labels cleanly without sending student PII values to any AI.
+         */
+        post: operations["extension_semantic_match_api_v1_extension_apply_kit_semantic_match_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/extension/apply-kit/confirm-submitted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extension Confirm Submitted
+         * @description Append extension_autofill_confirmed HMAC approval log for an already-saved job.
+         */
+        post: operations["extension_confirm_submitted_api_v1_extension_apply_kit_confirm_submitted_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/unsubscribe": {
         parameters: {
             query?: never;
@@ -1679,6 +1779,188 @@ export interface components {
             skills_used?: string[];
         };
         /**
+         * ExtensionApplyPayloadRequest
+         * @description POST /api/v1/extension/apply-kit/payload request gated by supported host policy.
+         */
+        ExtensionApplyPayloadRequest: {
+            /** Target Url */
+            target_url: string;
+            /** Frame Origins */
+            frame_origins?: string[];
+            /**
+             * Include Sensitive Contact
+             * @default false
+             */
+            include_sensitive_contact: boolean;
+        };
+        /**
+         * ExtensionApplyPayloadResponse
+         * @description Scoped Apply Kit answers delivered to volatile extension RAM (Cache-Control: no-store).
+         */
+        ExtensionApplyPayloadResponse: {
+            /**
+             * Site Family
+             * @enum {string}
+             */
+            site_family: "greenhouse" | "lever" | "unstop" | "local_fixture";
+            /** Normalized Host */
+            normalized_host: string;
+            /** Full Name */
+            full_name?: string | null;
+            /** First Name */
+            first_name?: string | null;
+            /** Last Name */
+            last_name?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Education Summary */
+            education_summary?: string | null;
+            /** Skills Summary */
+            skills_summary?: string | null;
+            /** City */
+            city?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** Work Authorization */
+            work_authorization?: ("india_authorized" | "requires_sponsorship" | "other_note") | null;
+            /** Work Authorization Note */
+            work_authorization_note?: string | null;
+            /** Notice Period Days */
+            notice_period_days?: number | null;
+            /** Earliest Join Date */
+            earliest_join_date?: string | null;
+            /** Willing To Relocate */
+            willing_to_relocate?: boolean | null;
+            /** Cgpa Scale 10 */
+            cgpa_scale_10?: string | null;
+            /** Linkedin Url */
+            linkedin_url?: string | null;
+            /** Github Url */
+            github_url?: string | null;
+            /** Portfolio Url */
+            portfolio_url?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Mailing Address */
+            mailing_address?: string | null;
+            /** Custom Answers */
+            custom_answers?: components["schemas"]["CustomAnswerItem"][];
+            /**
+             * Sensitive Included
+             * @default false
+             */
+            sensitive_included: boolean;
+            /** Required Consent Version */
+            required_consent_version: string;
+            /** Undecipherable Fields */
+            undecipherable_fields?: string[];
+        };
+        /**
+         * ExtensionApplyResolveResponse
+         * @description GET /api/v1/extension/apply-kit/resolve non-PII readiness response.
+         */
+        ExtensionApplyResolveResponse: {
+            /** Supported */
+            supported: boolean;
+            /** Site Family */
+            site_family?: ("greenhouse" | "lever" | "unstop" | "local_fixture") | null;
+            /** Blocked Reason */
+            blocked_reason?: string | null;
+            /**
+             * Job Matched
+             * @default false
+             */
+            job_matched: boolean;
+            /** Job Id */
+            job_id?: string | null;
+            /** Job Title */
+            job_title?: string | null;
+            /** Company */
+            company?: string | null;
+            /** Apply Url */
+            apply_url?: string | null;
+            /** Application Status */
+            application_status?: string | null;
+            /**
+             * Has Confirmed Profile
+             * @default false
+             */
+            has_confirmed_profile: boolean;
+            /**
+             * Answers Configured
+             * @default false
+             */
+            answers_configured: boolean;
+            /**
+             * Has Phone
+             * @default false
+             */
+            has_phone: boolean;
+            /**
+             * Has Mailing Address
+             * @default false
+             */
+            has_mailing_address: boolean;
+            /**
+             * Custom Qa Count
+             * @default 0
+             */
+            custom_qa_count: number;
+            /** Undecipherable Fields */
+            undecipherable_fields?: string[];
+            /** Required Consent Version */
+            required_consent_version: string;
+        };
+        /**
+         * ExtensionConfirmSubmittedRequest
+         * @description POST /api/v1/extension/apply-kit/confirm-submitted HITL confirmation payload.
+         */
+        ExtensionConfirmSubmittedRequest: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Target Url */
+            target_url: string;
+            /** Frame Origins */
+            frame_origins?: string[];
+            /** Confirmed Review */
+            confirmed_review: boolean;
+            /** Explicit Consent Version */
+            explicit_consent_version: string;
+            /** Checked Keys */
+            checked_keys?: string[];
+            /** Ai Approved Keys */
+            ai_approved_keys?: string[];
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * ExtensionConfirmSubmittedResponse
+         * @description Confirmation summary after logging extension_autofill_confirmed in PostgreSQL.
+         */
+        ExtensionConfirmSubmittedResponse: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /** Status */
+            status: string;
+            /**
+             * User Job Status
+             * @default applied
+             */
+            user_job_status: string;
+            approval_log: components["schemas"]["ApprovalLogPublic"];
+        };
+        /**
          * ExtensionStatusResponse
          * @description Minimal status and daily quota response for the connected Chrome extension.
          */
@@ -1706,7 +1988,7 @@ export interface components {
         };
         /**
          * ExtensionTokenCreateRequest
-         * @description Create a scoped browser extension bearer token.
+         * @description Create a scoped browser extension bearer token with least-privilege defaults.
          */
         ExtensionTokenCreateRequest: {
             /**
@@ -1714,6 +1996,15 @@ export interface components {
              * @default Chrome Extension
              */
             name: string;
+            /**
+             * Scopes
+             * @default [
+             *       "capture:write"
+             *     ]
+             */
+            scopes: ("capture:write" | "apply:read" | "apply:confirm")[];
+            /** Expires Days */
+            expires_days?: (30 | 90) | null;
         };
         /**
          * ExtensionTokenCreateResponse
@@ -2822,6 +3113,121 @@ export interface components {
             items: components["schemas"]["SavedJobItemPublic"][];
             /** Total */
             total: number;
+        };
+        /**
+         * SemanticFieldCandidate
+         * @description One unmatched/low-confidence DOM field sent to semantic matcher (zero user PII).
+         */
+        SemanticFieldCandidate: {
+            /** Field Id */
+            field_id: string;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /**
+             * Surrounding Question Text
+             * @default
+             */
+            surrounding_question_text: string;
+            /**
+             * Placeholder
+             * @default
+             */
+            placeholder: string;
+            /**
+             * Input Type
+             * @default text
+             * @enum {string}
+             */
+            input_type: "text" | "email" | "tel" | "url" | "number" | "date" | "textarea" | "select" | "radio" | "checkbox" | "file" | "unknown";
+            /**
+             * Tag Name
+             * @default input
+             * @enum {string}
+             */
+            tag_name: "input" | "textarea" | "select" | "unknown";
+            /** Options */
+            options?: string[];
+            /**
+             * Required
+             * @default false
+             */
+            required: boolean;
+        };
+        /**
+         * SemanticFieldMatchRequest
+         * @description POST /api/v1/extension/apply-kit/semantic-match zero-PII classification payload.
+         */
+        SemanticFieldMatchRequest: {
+            /** Target Url */
+            target_url: string;
+            /** Frame Origins */
+            frame_origins?: string[];
+            /** Fields */
+            fields: components["schemas"]["SemanticFieldCandidate"][];
+        };
+        /**
+         * SemanticFieldMatchResponse
+         * @description Structured suggestions from Layer 3 semantic field matching.
+         */
+        SemanticFieldMatchResponse: {
+            /**
+             * Site Family
+             * @enum {string}
+             */
+            site_family: "greenhouse" | "lever" | "unstop" | "local_fixture";
+            /** Provider Used */
+            provider_used: string;
+            /**
+             * Cached
+             * @default false
+             */
+            cached: boolean;
+            /** Degraded Reason */
+            degraded_reason?: string | null;
+            /** Suggestions */
+            suggestions: components["schemas"]["SemanticFieldMatchSuggestion"][];
+        };
+        /**
+         * SemanticFieldMatchSuggestion
+         * @description Structured semantic field mapping suggestion enforcing mandatory review.
+         */
+        SemanticFieldMatchSuggestion: {
+            /** Field Id */
+            field_id: string;
+            /** Suggested Key */
+            suggested_key?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "matched" | "unmatched" | "manual_only";
+            /**
+             * Match Source
+             * @enum {string}
+             */
+            match_source: "ai_semantic" | "local_bge" | "policy_guard" | "none";
+            /** Confidence */
+            confidence: number;
+            /** Explanation */
+            explanation: string;
+            /**
+             * Requires Review
+             * @default true
+             */
+            requires_review: boolean;
+            /**
+             * Is Sensitive
+             * @default false
+             */
+            is_sensitive: boolean;
+            /**
+             * Is High Risk
+             * @default false
+             */
+            is_high_risk: boolean;
         };
         /**
          * SignupRequest
@@ -4215,6 +4621,157 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaptureConfirmResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extension_token_status_api_v1_extension_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionStatusResponse"];
+                };
+            };
+        };
+    };
+    extension_resolve_tab_api_v1_extension_apply_kit_resolve_get: {
+        parameters: {
+            query: {
+                tab_url: string;
+                frame_origins?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionApplyResolveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extension_apply_payload_api_v1_extension_apply_kit_payload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtensionApplyPayloadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionApplyPayloadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extension_semantic_match_api_v1_extension_apply_kit_semantic_match_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SemanticFieldMatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SemanticFieldMatchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extension_confirm_submitted_api_v1_extension_apply_kit_confirm_submitted_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtensionConfirmSubmittedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionConfirmSubmittedResponse"];
                 };
             };
             /** @description Validation Error */

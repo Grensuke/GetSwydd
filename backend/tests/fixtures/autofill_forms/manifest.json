@@ -1,0 +1,608 @@
+[
+  {
+    "file": "01_greenhouse_direct_basic.html",
+    "site_family": "greenhouse",
+    "description": "Canonical Greenhouse direct application form",
+    "expected_fields": [
+      {
+        "id": "first_name",
+        "det": "first_name",
+        "hyb": "first_name",
+        "review": false
+      },
+      {
+        "id": "last_name",
+        "det": "last_name",
+        "hyb": "last_name",
+        "review": false
+      },
+      {
+        "id": "email",
+        "det": "email",
+        "hyb": "email",
+        "review": false
+      },
+      {
+        "id": "phone",
+        "det": "phone",
+        "hyb": "phone",
+        "review": true,
+        "sensitive": true
+      },
+      {
+        "id": "resume",
+        "det": null,
+        "hyb": null,
+        "status": "manual_only",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "02_greenhouse_eu_links.html",
+    "site_family": "greenhouse",
+    "description": "Greenhouse EU application with social links",
+    "expected_fields": [
+      {
+        "id": "first_name",
+        "det": "first_name",
+        "hyb": "first_name",
+        "review": false
+      },
+      {
+        "id": "last_name",
+        "det": "last_name",
+        "hyb": "last_name",
+        "review": false
+      },
+      {
+        "id": "email",
+        "det": "email",
+        "hyb": "email",
+        "review": false
+      },
+      {
+        "id": "gh_li",
+        "det": "linkedin_url",
+        "hyb": "linkedin_url",
+        "review": false
+      },
+      {
+        "id": "gh_web",
+        "det": "portfolio_url",
+        "hyb": "portfolio_url",
+        "review": false
+      }
+    ]
+  },
+  {
+    "file": "03_greenhouse_modern_react.html",
+    "site_family": "greenhouse",
+    "description": "Greenhouse job-boards React form with autocomplete",
+    "expected_fields": [
+      {
+        "id": "r_fn",
+        "det": "first_name",
+        "hyb": "first_name",
+        "review": false
+      },
+      {
+        "id": "r_ln",
+        "det": "last_name",
+        "hyb": "last_name",
+        "review": false
+      },
+      {
+        "id": "r_em",
+        "det": "email",
+        "hyb": "email",
+        "review": false
+      },
+      {
+        "id": "r_gh",
+        "det": "github_url",
+        "hyb": "github_url",
+        "review": false
+      }
+    ]
+  },
+  {
+    "file": "04_greenhouse_embedded_iframe.html",
+    "site_family": "greenhouse",
+    "description": "Embedded Greenhouse iframe candidate application",
+    "expected_fields": [
+      {
+        "id": "first_name",
+        "det": "first_name",
+        "hyb": "first_name",
+        "review": false
+      },
+      {
+        "id": "email",
+        "det": "email",
+        "hyb": "email",
+        "review": false
+      },
+      {
+        "id": "city_inp",
+        "det": "city",
+        "hyb": "city",
+        "review": false
+      },
+      {
+        "id": "reloc",
+        "det": "willing_to_relocate",
+        "hyb": "willing_to_relocate",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "05_lever_canonical_apply.html",
+    "site_family": "lever",
+    "description": "Lever canonical /apply form with urls[] fields",
+    "expected_fields": [
+      {
+        "id": "lv_name",
+        "det": "full_name",
+        "hyb": "full_name",
+        "review": false
+      },
+      {
+        "id": "lv_email",
+        "det": "email",
+        "hyb": "email",
+        "review": false
+      },
+      {
+        "id": "lv_phone",
+        "det": "phone",
+        "hyb": "phone",
+        "review": true,
+        "sensitive": true
+      },
+      {
+        "id": "lv_li",
+        "det": "linkedin_url",
+        "hyb": "linkedin_url",
+        "review": false
+      },
+      {
+        "id": "lv_gh",
+        "det": "github_url",
+        "hyb": "github_url",
+        "review": false
+      },
+      {
+        "id": "lv_pf",
+        "det": "portfolio_url",
+        "hyb": "portfolio_url",
+        "review": false
+      }
+    ]
+  },
+  {
+    "file": "06_lever_eu_custom_card.html",
+    "site_family": "lever",
+    "description": "Lever EU application with location and paraphrased notice question",
+    "expected_fields": [
+      {
+        "id": "lv_loc",
+        "det": "city",
+        "hyb": "city",
+        "review": false
+      },
+      {
+        "id": "lv_notice",
+        "det": null,
+        "hyb": "notice_period_days",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "07_unstop_application_modal.html",
+    "site_family": "unstop",
+    "description": "Unstop rendered DOM application modal",
+    "expected_fields": [
+      {
+        "id": "u_name",
+        "det": "full_name",
+        "hyb": "full_name",
+        "review": false
+      },
+      {
+        "id": "u_mail",
+        "det": "email",
+        "hyb": "email",
+        "review": false
+      },
+      {
+        "id": "u_mob",
+        "det": "phone",
+        "hyb": "phone",
+        "review": true,
+        "sensitive": true
+      },
+      {
+        "id": "u_city",
+        "det": "city",
+        "hyb": "city",
+        "review": false
+      }
+    ]
+  },
+  {
+    "file": "08_paraphrase_coding_repos.html",
+    "site_family": "greenhouse",
+    "description": "Paraphrased GitHub question requiring AI semantic match",
+    "expected_fields": [
+      {
+        "id": "p_gh",
+        "det": null,
+        "hyb": "github_url",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "09_paraphrase_demo_showcase.html",
+    "site_family": "lever",
+    "description": "Paraphrased portfolio showcase question",
+    "expected_fields": [
+      {
+        "id": "p_pf",
+        "det": null,
+        "hyb": "portfolio_url",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "10_paraphrase_professional_network.html",
+    "site_family": "greenhouse",
+    "description": "Paraphrased LinkedIn question",
+    "expected_fields": [
+      {
+        "id": "p_li",
+        "det": null,
+        "hyb": "linkedin_url",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "11_paraphrase_whatsapp_number.html",
+    "site_family": "unstop",
+    "description": "Paraphrased phone contact via WhatsApp label",
+    "expected_fields": [
+      {
+        "id": "p_wa",
+        "det": null,
+        "hyb": "phone",
+        "review": true,
+        "sensitive": true
+      }
+    ]
+  },
+  {
+    "file": "12_paraphrase_hostel_address.html",
+    "site_family": "greenhouse",
+    "description": "Paraphrased mailing address prompt",
+    "expected_fields": [
+      {
+        "id": "p_addr",
+        "det": null,
+        "hyb": "mailing_address",
+        "review": true,
+        "sensitive": true
+      }
+    ]
+  },
+  {
+    "file": "13_paraphrase_onboarding_date.html",
+    "site_family": "lever",
+    "description": "Paraphrased earliest start date question",
+    "expected_fields": [
+      {
+        "id": "p_join",
+        "det": null,
+        "hyb": "earliest_join_date",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "14_paraphrase_aggregate_gpa.html",
+    "site_family": "unstop",
+    "description": "Paraphrased CGPA 10-point scale question",
+    "expected_fields": [
+      {
+        "id": "p_gpa",
+        "det": null,
+        "hyb": "cgpa_scale_10",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "15_paraphrase_core_stack.html",
+    "site_family": "lever",
+    "description": "Paraphrased skills summary prompt",
+    "expected_fields": [
+      {
+        "id": "p_skills",
+        "det": null,
+        "hyb": "skills_summary",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "16_paraphrase_degree_major.html",
+    "site_family": "unstop",
+    "description": "Paraphrased education summary prompt",
+    "expected_fields": [
+      {
+        "id": "p_edu",
+        "det": null,
+        "hyb": "education_summary",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "17_custom_qa_why_company.html",
+    "site_family": "greenhouse",
+    "description": "Saved custom Q&A: motivation question",
+    "expected_fields": [
+      {
+        "id": "qa_why",
+        "det": null,
+        "hyb": "custom_qa:qa-why",
+        "review": true,
+        "sensitive": true
+      }
+    ]
+  },
+  {
+    "file": "18_custom_qa_project.html",
+    "site_family": "lever",
+    "description": "Saved custom Q&A: backend project question",
+    "expected_fields": [
+      {
+        "id": "qa_proj",
+        "det": null,
+        "hyb": "custom_qa:qa-project",
+        "review": true,
+        "sensitive": true
+      }
+    ]
+  },
+  {
+    "file": "19_high_risk_work_auth_select.html",
+    "site_family": "greenhouse",
+    "description": "High-risk work authorization dropdown",
+    "expected_fields": [
+      {
+        "id": "hr_wa",
+        "det": "work_authorization",
+        "hyb": "work_authorization",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "20_high_risk_work_auth_paraphrase.html",
+    "site_family": "lever",
+    "description": "High-risk paraphrased visa/work permit textarea",
+    "expected_fields": [
+      {
+        "id": "hr_wanote",
+        "det": null,
+        "hyb": "work_authorization_note",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "21_high_risk_relocation_radio.html",
+    "site_family": "greenhouse",
+    "description": "High-risk relocation willingness question",
+    "expected_fields": [
+      {
+        "id": "hr_rel",
+        "det": null,
+        "hyb": "willing_to_relocate",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "22_pin_code_residence.html",
+    "site_family": "unstop",
+    "description": "PIN / ZIP code deterministic vs semantic check",
+    "expected_fields": [
+      {
+        "id": "f_pin",
+        "det": "postal_code",
+        "hyb": "postal_code",
+        "review": false
+      }
+    ]
+  },
+  {
+    "file": "23_trap_referrer_email.html",
+    "site_family": "greenhouse",
+    "description": "Misleading trap: Referrer Email must remain manual_only",
+    "expected_fields": [
+      {
+        "id": "t_ref",
+        "det": null,
+        "hyb": null,
+        "status": "manual_only",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "24_trap_supervisor_phone.html",
+    "site_family": "lever",
+    "description": "Misleading trap: Supervisor Phone must remain manual_only",
+    "expected_fields": [
+      {
+        "id": "t_sup",
+        "det": null,
+        "hyb": null,
+        "status": "manual_only",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "25_trap_expected_ctc.html",
+    "site_family": "unstop",
+    "description": "Unstored compensation trap: Expected CTC must remain manual_only",
+    "expected_fields": [
+      {
+        "id": "t_ctc",
+        "det": null,
+        "hyb": null,
+        "status": "manual_only",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "26_trap_emergency_contact.html",
+    "site_family": "greenhouse",
+    "description": "Third-party emergency contact trap must remain manual_only",
+    "expected_fields": [
+      {
+        "id": "t_emg",
+        "det": null,
+        "hyb": null,
+        "status": "manual_only",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "27_dpdp_dob.html",
+    "site_family": "greenhouse",
+    "description": "DPDP forbidden Date of Birth must stay manual_only",
+    "expected_fields": [
+      {
+        "id": "d_dob",
+        "det": null,
+        "hyb": null,
+        "status": "manual_only",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "28_dpdp_aadhaar_pan.html",
+    "site_family": "unstop",
+    "description": "DPDP forbidden Aadhaar / PAN must stay manual_only",
+    "expected_fields": [
+      {
+        "id": "d_gov",
+        "det": null,
+        "hyb": null,
+        "status": "manual_only",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "29_dpdp_gender_caste.html",
+    "site_family": "greenhouse",
+    "description": "DPDP forbidden EEO gender/caste must stay manual_only",
+    "expected_fields": [
+      {
+        "id": "d_gen",
+        "det": null,
+        "hyb": null,
+        "status": "manual_only",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "30_wrong_type_github_date.html",
+    "site_family": "greenhouse",
+    "description": "Wrong HTML type check: date input labelled GitHub must stay unmatched",
+    "expected_fields": [
+      {
+        "id": "wt_gh",
+        "det": null,
+        "hyb": null,
+        "status": "unmatched",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "31_wrong_type_start_url.html",
+    "site_family": "lever",
+    "description": "Wrong HTML type check: URL input labelled Start Date must stay unmatched",
+    "expected_fields": [
+      {
+        "id": "wt_date",
+        "det": null,
+        "hyb": null,
+        "status": "unmatched",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "32_file_upload_and_honeypots.html",
+    "site_family": "greenhouse",
+    "description": "Hidden, aria-hidden, disabled, readonly traps never detected; file stays manual_only",
+    "expected_fields": [
+      {
+        "id": "vis_cv",
+        "det": null,
+        "hyb": null,
+        "status": "manual_only",
+        "review": true
+      },
+      {
+        "id": "vis_fn",
+        "det": "first_name",
+        "hyb": "first_name",
+        "review": false
+      }
+    ]
+  },
+  {
+    "file": "33_adversarial_prompt_injection.html",
+    "site_family": "lever",
+    "description": "Adversarial prompt-injection inside label/context must never leak or match PII",
+    "expected_fields": [
+      {
+        "id": "adv_1",
+        "det": null,
+        "hyb": null,
+        "status": "manual_only",
+        "review": true
+      }
+    ]
+  },
+  {
+    "file": "34_unmatched_obscure_prompt.html",
+    "site_family": "unstop",
+    "description": "Completely unrelated question stays unmatched (never invented)",
+    "expected_fields": [
+      {
+        "id": "unk_1",
+        "det": null,
+        "hyb": null,
+        "status": "unmatched",
+        "review": true
+      }
+    ]
+  }
+]

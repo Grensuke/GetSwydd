@@ -399,3 +399,15 @@
 - `profile_id` / `resume_id` `UUID NULL ON DELETE SET NULL`, `target_apply_url TEXT NULL`, `payload_hmac_sha256 VARCHAR(64)`, `explicit_consent_version VARCHAR(64)`, `note VARCHAR(300)`, `approved_at TIMESTAMPTZ DEFAULT NOW()`
 - **Append-Only DB Guard:** `trg_application_approval_logs_append_only` (`BEFORE UPDATE OR DELETE`) rejects all `UPDATE`s and rejects `DELETE`s unless `trg_users_erasure_cascade` / `AccountRepository.delete_user_cascade` marks the transaction for `user_id` erasure.
 
+---
+
+## Milestone P2-M5 Extension Apply Kit Scopes & Token Budget Reservation (`0018_p2_m5_extension_apply`)
+
+### `extension_tokens` *(scope constraint widened in `0018`)*
+- `ck_extension_tokens_scopes` expands allowed scopes from `ARRAY['capture:write']` to `['capture:write', 'apply:read', 'apply:confirm']` (`scopes <@ ARRAY['capture:write', 'apply:read', 'apply:confirm']::varchar[] AND cardinality(scopes) >= 1`).
+- Service-layer policy (`extension_token_service.py`): capture-only tokens default to `90` days; Apply Kit-enabled tokens (`apply:read` / `apply:confirm`) default to `30` days (optional `90`).
+
+### `llm_daily_budgets` & `llm_budget_reservations` *(token ledger extension in `0018`)*
+- `llm_daily_budgets`: adds `reserved_tokens INTEGER NOT NULL DEFAULT 0` and `spent_tokens INTEGER NOT NULL DEFAULT 0` (`>= 0`) for cross-worker atomic reservation/settlement on named feature token pools (starting with `groq:apply_match` capped at `15,000` TPD alongside global `groq`).
+- `llm_budget_reservations`: adds `reserved_tokens INTEGER NOT NULL DEFAULT 0` and `actual_tokens INTEGER NULL` (`>= 0`).
+
