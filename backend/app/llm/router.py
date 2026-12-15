@@ -54,13 +54,16 @@ class LLMRouter:
         *,
         primary: LLMClient | None = None,
         fallback: LLMClient | None = None,
+        disable_fallback: bool = False,
         profile_repo: ProfileRepository | None = None,
         embed_client: LLMClient | LocalEmbeddingClient | None = None,
     ) -> None:
         self._settings = settings
         default_primary, default_fallback = build_default_clients(settings)
         self._primary = primary or default_primary
-        self._fallback = fallback if fallback is not None else default_fallback
+        self._fallback = (
+            None if disable_fallback else (fallback if fallback is not None else default_fallback)
+        )
         self._profile_repo = profile_repo
         self._embed_client = embed_client
 

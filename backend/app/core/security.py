@@ -24,6 +24,13 @@ CSRF_HEADER_NAME = "X-Requested-With"
 CSRF_HEADER_VALUE = "GetSwydd"
 EXTENSION_TOKEN_PREFIX = "gsw_ext_"
 EXTENSION_CAPTURE_SCOPE = "capture:write"
+EXTENSION_APPLY_READ_SCOPE = "apply:read"
+EXTENSION_APPLY_CONFIRM_SCOPE = "apply:confirm"
+EXTENSION_ALL_SCOPES: tuple[str, ...] = (
+    EXTENSION_CAPTURE_SCOPE,
+    EXTENSION_APPLY_READ_SCOPE,
+    EXTENSION_APPLY_CONFIRM_SCOPE,
+)
 
 
 def hash_password(plain_password: str) -> str:

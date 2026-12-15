@@ -141,7 +141,8 @@ class ExtensionToken(UUIDMixin, Base):
 
     __table_args__ = (
         CheckConstraint(
-            "cardinality(scopes) >= 1 AND scopes <@ ARRAY['capture:write']::text[]",
+            "cardinality(scopes) >= 1 AND "
+            "scopes <@ ARRAY['capture:write', 'apply:read', 'apply:confirm']::text[]",
             name="ck_extension_tokens_scopes",
         ),
         Index("uq_extension_tokens_hash", "token_hash", unique=True),

@@ -234,12 +234,14 @@ class LLMCall(Base):
 
 
 class LLMDailyBudget(Base):
-    """Shared atomic daily spend + active reservation counter per (utc_day, provider)."""
+    """Shared atomic daily spend + token reservation counter per (utc_day, provider)."""
 
     __tablename__ = "llm_daily_budgets"
     __table_args__ = (
         CheckConstraint("reserved_usd >= 0", name="ck_llm_daily_budgets_reserved_nonneg"),
         CheckConstraint("spent_usd >= 0", name="ck_llm_daily_budgets_spent_nonneg"),
+        CheckConstraint("reserved_tokens >= 0", name="ck_llm_daily_budgets_res_tok_nonneg"),
+        CheckConstraint("spent_tokens >= 0", name="ck_llm_daily_budgets_spent_tok_nonneg"),
     )
 
     utc_day: Mapped[date] = mapped_column(Date, primary_key=True)
@@ -249,6 +251,12 @@ class LLMDailyBudget(Base):
     )
     spent_usd: Mapped[Decimal] = mapped_column(
         Numeric(12, 6), nullable=False, default=Decimal("0"), server_default=text("0")
+    )
+    reserved_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    spent_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -267,6 +275,11 @@ class LLMBudgetReservation(Base):
         CheckConstraint(
             "actual_usd IS NULL OR actual_usd >= 0",
             name="ck_llm_resv_actual_nonneg",
+        ),
+        CheckConstraint("reserved_tokens >= 0", name="ck_llm_resv_tokens_nonneg"),
+        CheckConstraint(
+            "actual_tokens IS NULL OR actual_tokens >= 0",
+            name="ck_llm_resv_actual_tokens_nonneg",
         ),
         CheckConstraint(
             "status IN ('reserved', 'settled', 'released')",
@@ -290,6 +303,10 @@ class LLMBudgetReservation(Base):
     provider: Mapped[str] = mapped_column(String(32), nullable=False)
     reserved_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
     actual_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
+    reserved_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    actual_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

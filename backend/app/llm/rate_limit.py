@@ -205,6 +205,16 @@ class BudgetReservation:
     estimated_cost_usd: Decimal
 
 
+@dataclass(frozen=True)
+class TokenBudgetReservation:
+    """Handle to a shared daily token reservation row for a rate-limited feature pool."""
+
+    reservation_id: UUID
+    pool_key: str
+    utc_day: date
+    estimated_tokens: int
+
+
 @dataclass
 class _WindowEntry:
     timestamp: float
@@ -521,6 +531,186 @@ class PostgresDailyBudgetStore:
             if row is None:
                 return Decimal("0"), Decimal("0")
             return Decimal(row.reserved_usd), Decimal(row.spent_usd)
+
+    async def reserve_tokens(
+        self,
+        *,
+        pool_key: str,
+        estimated_tokens: int,
+        daily_token_cap: int,
+        ttl_seconds: int = 300,
+    ) -> TokenBudgetReservation:
+        """Atomically lock (utc_day, pool_key), reclaim expired leases, and reserve tokens."""
+        now = datetime.now(UTC)
+        utc_day = now.date()
+        est = max(0, int(estimated_tokens))
+        cap = max(0, int(daily_token_cap))
+
+        try:
+            factory = self._session_factory_provider()
+            async with factory() as session:
+                await session.execute(
+                    pg_insert(LLMDailyBudget)
+                    .values(
+                        utc_day=utc_day,
+                        provider=pool_key,
+                        reserved_usd=Decimal("0"),
+                        spent_usd=Decimal("0"),
+                        reserved_tokens=0,
+                        spent_tokens=0,
+                    )
+                    .on_conflict_do_nothing(
+                        index_elements=[LLMDailyBudget.utc_day, LLMDailyBudget.provider]
+                    )
+                )
+                budget = (
+                    await session.execute(
+                        select(LLMDailyBudget)
+                        .where(
+                            LLMDailyBudget.utc_day == utc_day,
+                            LLMDailyBudget.provider == pool_key,
+                        )
+                        .with_for_update()
+                    )
+                ).scalar_one()
+
+                expired_stmt = (
+                    update(LLMBudgetReservation)
+                    .where(
+                        LLMBudgetReservation.utc_day == utc_day,
+                        LLMBudgetReservation.provider == pool_key,
+                        LLMBudgetReservation.status == "reserved",
+                        LLMBudgetReservation.expires_at < now,
+                    )
+                    .values(status="released", settled_at=now)
+                    .returning(LLMBudgetReservation.reserved_tokens)
+                )
+                expired_rows = list((await session.execute(expired_stmt)).scalars().all())
+                if expired_rows:
+                    reclaimed = sum(int(v) for v in expired_rows)
+                    budget.reserved_tokens = max(0, int(budget.reserved_tokens) - reclaimed)
+
+                projected = int(budget.spent_tokens) + int(budget.reserved_tokens) + est
+                if projected > cap:
+                    await session.rollback()
+                    raise LLMBudgetExceededError(
+                        f"{pool_key} daily token budget ({cap}) exceeded "
+                        f"(spent={budget.spent_tokens}, reserved={budget.reserved_tokens})."
+                    )
+
+                res_row = LLMBudgetReservation(
+                    utc_day=utc_day,
+                    provider=pool_key,
+                    reserved_usd=Decimal("0"),
+                    reserved_tokens=est,
+                    status="reserved",
+                    expires_at=now + timedelta(seconds=ttl_seconds),
+                )
+                session.add(res_row)
+                budget.reserved_tokens = int(budget.reserved_tokens) + est
+                await session.commit()
+                return TokenBudgetReservation(
+                    reservation_id=res_row.id,
+                    pool_key=pool_key,
+                    utc_day=utc_day,
+                    estimated_tokens=est,
+                )
+        except LLMBudgetExceededError:
+            raise
+        except SQLAlchemyError as exc:
+            raise LLMBudgetExceededError(
+                f"{pool_key} daily token budget storage is unavailable; failing closed."
+            ) from exc
+
+    async def _finalize_tokens(
+        self,
+        reservation: TokenBudgetReservation,
+        *,
+        new_status: str,
+        actual_tokens: int | None,
+    ) -> None:
+        now = datetime.now(UTC)
+        actual_val = max(0, int(actual_tokens)) if actual_tokens is not None else None
+        try:
+            factory = self._session_factory_provider()
+            async with factory() as session:
+                budget = (
+                    await session.execute(
+                        select(LLMDailyBudget)
+                        .where(
+                            LLMDailyBudget.utc_day == reservation.utc_day,
+                            LLMDailyBudget.provider == reservation.pool_key,
+                        )
+                        .with_for_update()
+                    )
+                ).scalar_one_or_none()
+
+                upd_stmt = (
+                    update(LLMBudgetReservation)
+                    .where(
+                        LLMBudgetReservation.id == reservation.reservation_id,
+                        LLMBudgetReservation.status == "reserved",
+                    )
+                    .values(
+                        status=new_status,
+                        actual_tokens=actual_val,
+                        settled_at=now,
+                    )
+                    .returning(LLMBudgetReservation.reserved_tokens)
+                )
+                orig_reserved = (await session.execute(upd_stmt)).scalar_one_or_none()
+                if orig_reserved is None:
+                    await session.rollback()
+                    return
+                if budget is not None:
+                    budget.reserved_tokens = max(
+                        0,
+                        int(budget.reserved_tokens) - int(orig_reserved),
+                    )
+                    if new_status == "settled" and actual_val is not None:
+                        budget.spent_tokens = int(budget.spent_tokens) + actual_val
+                await session.commit()
+        except SQLAlchemyError as exc:
+            raise LLMBudgetExceededError(
+                f"{reservation.pool_key} token reconciliation failed against database storage."
+            ) from exc
+
+    async def settle_tokens(
+        self, reservation: TokenBudgetReservation, *, actual_tokens: int
+    ) -> None:
+        """Reconcile a token reservation into finalized spent_tokens cleanly (idempotent)."""
+        await self._finalize_tokens(
+            reservation,
+            new_status="settled",
+            actual_tokens=actual_tokens,
+        )
+
+    async def release_tokens(self, reservation: TokenBudgetReservation) -> None:
+        """Release an unused token reservation cleanly back to daily pool (idempotent)."""
+        await self._finalize_tokens(
+            reservation,
+            new_status="released",
+            actual_tokens=None,
+        )
+
+    async def inspect_token_day(
+        self, pool_key: str, *, utc_day: date | None = None
+    ) -> tuple[int, int]:
+        """Inspect shared persisted (reserved_tokens, spent_tokens) for pool_key."""
+        target_day = utc_day or datetime.now(UTC).date()
+        factory = self._session_factory_provider()
+        async with factory() as session:
+            row = (
+                await session.execute(
+                    select(LLMDailyBudget).where(
+                        LLMDailyBudget.utc_day == target_day,
+                        LLMDailyBudget.provider == pool_key,
+                    )
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                return 0, 0
+            return int(row.reserved_tokens), int(row.spent_tokens)
 
 
 _BUDGET_SESSION_FACTORY_OVERRIDE: async_sessionmaker[AsyncSession] | None = None

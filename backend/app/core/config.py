@@ -234,8 +234,17 @@ class Settings(BaseSettings):
     next_public_app_url: str = "http://localhost:3000"
     api_public_url: str = "http://localhost:8000"
     extension_token_days: int = 90
+    extension_apply_token_days: int = 30
     extension_max_active_tokens: int = 5
     extension_allowed_origins_raw: str = Field(default="", alias="EXTENSION_ALLOWED_ORIGINS")
+
+    # Apply Kit Extension Autofill & Zero-PII Semantic Field Matching (P2-M5)
+    apply_semantic_match_provider: Literal["groq", "local", "disabled"] = "groq"
+    apply_semantic_daily_llm_tokens: int = 15_000
+    apply_semantic_user_daily_limit: int = 25
+    apply_semantic_max_fields_per_call: int = 25
+    apply_semantic_review_threshold: float = 0.85
+    apply_semantic_min_confidence: float = 0.55
 
     @computed_field  # type: ignore[prop-decorator]
     @property
