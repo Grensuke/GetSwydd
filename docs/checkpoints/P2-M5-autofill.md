@@ -1,7 +1,7 @@
 # Milestone P2-M5 Checkpoint — Chrome MV3 Extension Autofill (`5b`/`5c`) with Deterministic-First + Zero-PII AI Semantic Field Matching
 
 **Branch:** `p2/m5-extension-autofill` (branched from `main` `518421f`)  
-**Status:** **AWAITING HERO REVIEW** — Stop gate before tagging `p2-m5-approved` or merging to `main`. `P2-M4c` (AI answer drafting) remains deferred.
+**Status:** **APPROVED (`p2-m5-approved`)** — Verified manually by Hero in Chrome on live **Greenhouse**, **Lever**, and **Unstop** application pages (Scan, AI-assisted suggestions, student-approved filling, and application confirmation) and fast-forward merged into `main`. `P2-M4c` (AI answer drafting) remains deferred.
 
 ---
 
@@ -68,7 +68,7 @@ Evaluated across **34 local HTML fixtures** (`58` labeled visible controls + hid
 - `backend\.venv\Scripts\python.exe -m ruff check app tests evals`: **`All checks passed!`**
 - `backend\.venv\Scripts\python.exe -m ruff format --check app tests evals`: **`211 files already formatted`**
 - `backend\.venv\Scripts\python.exe -m mypy app tests evals`: **`Success: no issues found in 203 source files`**
-- `backend\.venv\Scripts\python.exe -m pytest -v`: **`251 passed, 4 warnings in 485.91s (0:08:05)`** (`0` failed, `0` skipped), including:
+- `backend\.venv\Scripts\python.exe -m pytest -v` (full baseline at `8be4399`): **`251 passed, 4 warnings in 485.91s (0:08:05)`** (`0` failed, `0` skipped); followed after final hardening commit `435128c` by `13 passed in 15.83s` across `test_p2_m4a_local_embedder.py` + `test_p2_m5_extension_apply_unit.py` + `test_p2_m5_extension_apply.py`, including:
   - [test_p2_m5_extension_apply_unit.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/unit/test_p2_m5_extension_apply_unit.py) (`4` unit tests: host allowlist + dev localhost vs prod block, zero-PII prompt leak guard & adversarial prompt injection & mandatory `requires_review`, `GEMINI_TIER=free` block + atomic budget exhaustion/429 graceful degradation, zero-egress local `BAAI/bge-small-en-v1.5` alternative).
   - [test_p2_m5_extension_apply.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/integration/test_p2_m5_extension_apply.py) (`3` Postgres integration tests: reversible `0018` upgrade/downgrade, strict `capture:write` / `apply:read` / `apply:confirm` scope matrix + `30d`/`90d` defaults + cookie/bearer isolation + `Cache-Control: no-store`, atomic `15,000` Postgres token reservation, and full cross-user IDOR + `JOB_NOT_SAVED_REQUIRED` `404` gate + `confirm-submitted` HITL HMAC log).
 - `backend\.venv\Scripts\python.exe -m evals.run_eval --mode synthetic --split all`: **`16/16` cases**, Post-filter P/R `0.988 / 1.000`, `0` leaks.
@@ -100,16 +100,27 @@ All captured in [artifacts](file:///C:/Users/STARK/.gemini/antigravity/brain/3f1
 
 ---
 
-## 5. Pre-Manual-Test Live & Security Verification (Hero Checklist)
+## 5. Pre-Manual-Test Verification & Hero Manual Chrome Results
 1. **Live Groq Non-PII Synthetic Semantic-Match Run:** Ran 1 live `openai/gpt-oss-20b` call via `ApplySemanticMatcher` (`fields`: repo paraphrase `url`, incompatible `GitHub profile URL` `date`, unrelated `text`; strictly synthetic metadata, zero student PII):
    - Returned `f_repo -> github_url` (`confidence=0.95`, `requires_review=True`), rejected `f_wrong_type` via `policy_guard` (`input type 'date' is incompatible`), left `f_unrelated` `unmatched`, and settled Postgres `llm_daily_budgets` + `llm_budget_reservations` (`groq:apply_match`: `2,687 -> 4,793`, `groq`: `13,689 -> 15,795`, `+2,106` actual tokens on `reserved=2,318`).
-   - Confirmed org-level Groq ZDR was previously confirmed ON by Hero; `LLMRouter(..., disable_fallback=True)` blocks `GEMINI_TIER=free`.
+   - Org-level Groq ZDR was previously confirmed ON by Hero; `LLMRouter(..., disable_fallback=True)` blocks `GEMINI_TIER=free`.
 2. **Offline Local BGE-Small Verification:** Changed `local_embedding_local_files_only` default to **`True`** in [config.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/app/core/config.py) and [.env.example](file:///c:/Users/STARK/Documents/GetSwydd/.env.example) so runtime fails closed (`LLMUpstreamError`) instead of attempting silent HuggingFace downloads if the pinned snapshot is absent. Verified pinned snapshot `Qdrant/bge-small-en-v1.5-onnx-Q@aa8f8b060edb00e03bfdd08813a2949946c8ba55` runs end-to-end with `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, and non-localhost `socket.create_connection` blocked (`f_repo -> github_url`, `confidence=0.827`, `requires_review=True`, `0` network calls).
-3. **Greenhouse Cross-Origin Iframe Audit & Fix:** Direct `boards.greenhouse.io` / `job-boards.greenhouse.io` / `.eu.` pages (and same-origin subframes) are scannable & fillable under `activeTab`. Cross-origin `#grnhse_iframe` embeds hosted on third-party employer domains cannot be scripted without `host_permissions` and stay **Manual only**. Hardened `collectTabFormFrames` in [PopupApp.tsx](file:///c:/Users/STARK/Documents/GetSwydd/extension/src/entrypoints/popup/PopupApp.tsx) with a top-frame fallback if `allFrames: true` raises, and added explicit user guidance when `0` top-frame fields exist alongside inaccessible cross-origin frames.
-4. **Expanded Scope & Cookie Isolation Matrix:** Expanded `test_extension_apply_scopes_expiry_isolation_payload_and_confirm_flow` in [test_p2_m5_extension_apply.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/integration/test_p2_m5_extension_apply.py) (`13/13` focused tests passed) covering capture-only token `403` across all 4 Apply Kit endpoints and Apply Kit token `401` across 6 web routes.
+3. **Greenhouse Cross-Origin Iframe Limitations & Audit Fix:**
+   - **Scannable & Fillable (`activeTab`):** Direct Greenhouse pages (`boards.greenhouse.io`, `job-boards.greenhouse.io`, `.eu.` hosts, and same-origin subframes), Lever (`jobs.lever.co`, `jobs.eu.lever.co`), Unstop (`/jobs/*`, `/internships/*`, `/competitions/*` rendered DOM), and dev localhost fixtures (`app_env != "production"`).
+   - **Manual-Only:** Cross-origin `#grnhse_iframe` embeds hosted on third-party employer career domains (e.g., `careers.employer.example`) and third-party widget/CAPTCHA iframes cannot be scripted without `host_permissions` and stay **Manual only**. Hardened `collectTabFormFrames` in [PopupApp.tsx](file:///c:/Users/STARK/Documents/GetSwydd/extension/src/entrypoints/popup/PopupApp.tsx) with a top-frame fallback if `allFrames: true` raises, and added explicit user guidance when `0` top-frame fields exist alongside inaccessible cross-origin frames.
+4. **Expanded Scope & Cookie Isolation Matrix:** Expanded `test_extension_apply_scopes_expiry_isolation_payload_and_confirm_flow` in [test_p2_m5_extension_apply.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/integration/test_p2_m5_extension_apply.py) (`13/13` focused tests passed after hardening: `6` in `test_p2_m4a_local_embedder.py`, `4` in `test_p2_m5_extension_apply_unit.py`, `3` in `test_p2_m5_extension_apply.py`) covering capture-only token `403` across all 4 Apply Kit endpoints and Apply Kit token `401` across 6 web routes (`GET /apply-answers`, `GET /me`, `GET /jobs/{id}`, `GET /matches`, `GET /extension-tokens`, `POST /captures`).
+5. **Hero Manual Chrome Verification (Approved):** Tested the unpacked build (`extension/.output/chrome-mv3`, `permissions: ["activeTab", "scripting", "storage"]`) on real **Greenhouse**, **Lever**, and **Unstop** application pages in Chrome. Verified form scanning, AI-assisted semantic suggestions with mandatory human review checkboxes, approved DOM autofill without auto-submission, and `Confirm I submitted` writing to `application_approval_logs`.
 
 ---
 
-## 6. Known Notes & Next Milestone Dependencies
-- **Deferred Scope Respected:** `P2-M4c` (AI answer drafting), automatic application submission, background scraping, and Chrome Web Store publishing remain out of scope for P2-M5.
-- **Stop Gate:** Awaiting Hero's manual browser verification on a real Greenhouse/Lever/Unstop form and explicit approval before tagging `p2-m5-approved` and merging `p2/m5-extension-autofill` into `main` (next: `P2-M6` optional Gmail integration or `P2-M7` hardening).
+## 6. Commits & Next Milestone Dependencies
+- **Included Commits on `p2/m5-extension-autofill`:**
+  - `4bfa739` — `docs(p2-m5): lock approved P2-M5 autofill & AI semantic matching plan`
+  - `b43d6e2` — `feat(db): add 0018 migration for apply extension scopes and token budget ledger`
+  - `ddf3657` — `feat(api): add zero-PII semantic matcher, host policy, and extension Apply Kit endpoints`
+  - `e8edc99` — `feat(extension): add Greenhouse/Lever/Unstop DOM autofill with mandatory AI review`
+  - `8be4399` — `feat(frontend,evals,docs): add Apply Kit token scopes UI, 34-fixture eval, E2E QA, and P2-M5 checkpoint`
+  - `435128c` — `fix(p2-m5): fail closed on offline BGE cache, harden cross-origin iframe UX, and expand scope tests`
+  - Final checkpoint approval documentation commit (`docs(p2-m5): record manual Chrome verification and mark approved`) tagged `p2-m5-approved`.
+- **Deferred Scope Respected:** `P2-M4c` (AI answer drafting), automatic application submission, background scraping, cross-origin host permissions, and Chrome Web Store publishing remain out of scope for `P2-M5`.
+- **Next Milestone:** `P2-M6` (optional Gmail send with explicit per-email approval) or `P2-M7` (hardening & release readiness).
