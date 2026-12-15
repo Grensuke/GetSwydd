@@ -8,6 +8,7 @@ import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from app.apply_kit.semantic_matcher import APPLY_SEMANTIC_POOL_KEY, clear_semantic_match_cache
@@ -330,16 +331,60 @@ async def test_extension_apply_scopes_expiry_isolation_payload_and_confirm_flow(
     # Clear web session cookies: all extension calls run purely on Bearer tokens
     pg_client.cookies.clear()
 
-    # capture:write-only token CANNOT read apply-kit endpoints (403)
-    cap_denied = await pg_client.get(
-        "/api/v1/extension/apply-kit/resolve",
-        params={"tab_url": "https://jobs.lever.co/paytm/99887766/apply"},
-        headers={**EXT_ORIGIN_HEADER, "Authorization": f"Bearer {cap_tok}"},
-    )
-    assert cap_denied.status_code == 403
+    # capture:write-only token CANNOT access ANY Apply Kit endpoint (403)
+    apply_kit_checks: list[tuple[str, str, dict[str, str] | None, dict[str, Any] | None]] = [
+        (
+            "GET",
+            "/api/v1/extension/apply-kit/resolve",
+            {"tab_url": "https://jobs.lever.co/paytm/99887766/apply"},
+            None,
+        ),
+        (
+            "POST",
+            "/api/v1/extension/apply-kit/payload",
+            None,
+            {"target_url": "https://jobs.lever.co/paytm/99887766/apply"},
+        ),
+        (
+            "POST",
+            "/api/v1/extension/apply-kit/semantic-match",
+            None,
+            {
+                "target_url": "https://jobs.lever.co/paytm/99887766/apply",
+                "fields": [
+                    {
+                        "field_id": "f1",
+                        "label": "GitHub",
+                        "input_type": "url",
+                        "tag_name": "input",
+                    }
+                ],
+            },
+        ),
+        (
+            "POST",
+            "/api/v1/extension/apply-kit/confirm-submitted",
+            None,
+            {
+                "job_id": str(lever_job.id),
+                "target_url": "https://jobs.lever.co/paytm/99887766/apply",
+                "confirmed_review": True,
+                "explicit_consent_version": "2026-12-15-v3",
+            },
+        ),
+    ]
+    for method, ep, params, body in apply_kit_checks:
+        cap_denied = await pg_client.request(
+            method,
+            ep,
+            headers={**EXT_ORIGIN_HEADER, "Authorization": f"Bearer {cap_tok}"},
+            params=params,
+            json=body,
+        )
+        assert cap_denied.status_code == 403, f"Expected 403 for capture token on {ep}"
 
-    # apply:read+confirm token (without capture:write) works on /extension/status (200)
-    # and CANNOT call capture endpoints (403) or web routes (401)
+    # apply:read+confirm token (without capture:write) works on /extension/status (200),
+    # CANNOT call capture endpoints (403), and CANNOT access ANY normal web route (401)
     status_ok = await pg_client.get(
         "/api/v1/extension/status",
         headers={**EXT_ORIGIN_HEADER, "Authorization": f"Bearer {apply_tok}"},
@@ -354,11 +399,22 @@ async def test_extension_apply_scopes_expiry_isolation_payload_and_confirm_flow(
     )
     assert cap_scope_denied.status_code == 403
 
-    web_denied = await pg_client.get(
-        "/api/v1/apply-answers",
-        headers={"Authorization": f"Bearer {apply_tok}"},
-    )
-    assert web_denied.status_code == 401
+    web_checks: list[tuple[str, str, dict[str, Any] | None]] = [
+        ("GET", "/api/v1/apply-answers", None),
+        ("GET", "/api/v1/me", None),
+        ("GET", f"/api/v1/jobs/{lever_job.id}", None),
+        ("GET", "/api/v1/matches", None),
+        ("GET", "/api/v1/extension-tokens", None),
+        ("POST", "/api/v1/captures", {"title": "X", "company": "Y", "description_text": "Z" * 90}),
+    ]
+    for method, web_ep, body in web_checks:
+        web_denied = await pg_client.request(
+            method,
+            web_ep,
+            headers={"Authorization": f"Bearer {apply_tok}", **CSRF_HEADER},
+            json=body,
+        )
+        assert web_denied.status_code == 401, f"Expected 401 for extension token on {web_ep}"
 
     # Missing X-Requested-With fails on POST
     csrf_denied = await pg_client.post(

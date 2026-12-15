@@ -97,10 +97,19 @@ export interface PopupAppProps {
 type PopupMode = "capture" | "autofill";
 
 async function collectTabFormFrames(tabId: number): Promise<FormScanSnapshot> {
-  const results = await chrome.scripting.executeScript({
-    target: { tabId, allFrames: true },
-    func: detectFormFieldsSelfContained,
-  });
+  let results;
+  try {
+    results = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: detectFormFieldsSelfContained,
+    });
+  } catch {
+    // Fallback to top frame alone if Chrome rejects allFrames injection across sandboxed iframes.
+    results = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: detectFormFieldsSelfContained,
+    });
+  }
 
   const frames: ScannedFormFrame[] = [];
   const originSet = new Set<string>();
@@ -914,7 +923,10 @@ export function PopupApp({
                   {formScan && formScan.inaccessibleFrameOrigins.length > 0 ? (
                     <div className="gs-alert gs-alert-warn" data-testid="cross-origin-warning">
                       Cross-origin frame(s) ({formScan.inaccessibleFrameOrigins.join(", ")}) could not
-                      be inspected directly and remain <strong>Manual only</strong>.
+                      be inspected directly under minimal permissions and remain <strong>Manual only</strong>.
+                      {allDetectedFieldsCount === 0
+                        ? " Open any embedded Greenhouse form in its own tab to autofill, or copy answers from GetSwydd."
+                        : ""}
                     </div>
                   ) : null}
 

@@ -618,4 +618,67 @@ describe("P2-M5 Popup UI Mandatory Approval, Storage Hygiene, Scope & Job-Exists
     expect(reqBody.checked_keys).toEqual(["first_name", "github_url"]);
     expect(reqBody.ai_approved_keys).toEqual(["github_url"]);
   });
+
+  it("keeps embedded cross-origin Greenhouse iframe manual-only and instructs opening direct tab when 0 top-frame fields exist", async () => {
+    await saveExtensionConnection({
+      apiBaseUrl: "http://localhost:8000",
+      appBaseUrl: "http://localhost:3000",
+      token: "gsw_ext_embedscope_1234567890",
+      tokenPrefix: "gsw_ext_embedsco",
+      userDisplayName: "Hero",
+      scopes: ["capture:write", "apply:read", "apply:confirm"],
+    });
+
+    const tab: ActiveTabSnapshot = {
+      tabId: 11,
+      url: "https://careers.employer.example/apply",
+      scanLocally: async () => normalizeCapturedText("x".repeat(120), "Careers", "page"),
+      scanFormFrames: async () => ({
+        frameOrigins: ["https://careers.employer.example", "https://boards.greenhouse.io"],
+        inaccessibleFrameOrigins: ["https://boards.greenhouse.io"],
+        frames: [
+          {
+            frameId: 0,
+            frameOrigin: "https://careers.employer.example",
+            fields: [],
+          },
+        ],
+      }),
+    };
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          supported: true,
+          site_family: "greenhouse",
+          blocked_reason: null,
+          job_matched: false,
+          job_id: null,
+          job_title: null,
+          company: null,
+          apply_url: null,
+          application_status: null,
+          has_confirmed_profile: true,
+          answers_configured: true,
+          has_phone: true,
+          has_mailing_address: false,
+          custom_qa_count: 0,
+          undecipherable_fields: [],
+          required_consent_version: "2026-12-15-v3",
+        }),
+        { status: 200 },
+      ),
+    );
+
+    render(<PopupApp buildEnv={{ buildTarget: "local-dev" }} loadActiveTab={async () => tab} />);
+    await waitFor(() => expect(screen.getByTestId("mode-tab-autofill")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("mode-tab-autofill"));
+    fireEvent.click(screen.getByTestId("scan-form-fields-btn"));
+
+    await waitFor(() => expect(screen.getByTestId("cross-origin-warning")).toBeInTheDocument());
+    expect(screen.getByTestId("cross-origin-warning")).toHaveTextContent(
+      /Open any embedded Greenhouse form in its own tab to autofill/i,
+    );
+    expect(screen.getByTestId("prepare-autofill-btn")).toBeDisabled();
+  });
 });
