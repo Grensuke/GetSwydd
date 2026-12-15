@@ -1,3 +1,10 @@
+import type {
+  ApplyKitPayloadData,
+  SemanticSuggestionInput,
+} from "./field-matcher";
+import type { DetectedInputType, DetectedTagName } from "./form-dom";
+import type { SupportedAutofillSite } from "./policy";
+
 export interface ExtensionStatusPayload {
   connected: boolean;
   user_display_name: string;
@@ -135,6 +142,69 @@ async function requestExtensionJson<T>(
   return parsed as T;
 }
 
+export interface ExtensionApplyResolveResponse {
+  supported: boolean;
+  site_family: SupportedAutofillSite | null;
+  blocked_reason: string | null;
+  job_matched: boolean;
+  job_id: string | null;
+  job_title: string | null;
+  company: string | null;
+  apply_url: string | null;
+  application_status: string | null;
+  has_confirmed_profile: boolean;
+  answers_configured: boolean;
+  has_phone: boolean;
+  has_mailing_address: boolean;
+  custom_qa_count: number;
+  undecipherable_fields: string[];
+  required_consent_version: string;
+}
+
+export interface SemanticFieldCandidatePayload {
+  field_id: string;
+  label: string;
+  surrounding_question_text: string;
+  placeholder: string;
+  input_type: DetectedInputType;
+  tag_name: DetectedTagName;
+  options: string[];
+  required: boolean;
+}
+
+export interface SemanticFieldMatchResponse {
+  site_family: SupportedAutofillSite;
+  provider_used: string;
+  cached: boolean;
+  degraded_reason: string | null;
+  suggestions: SemanticSuggestionInput[];
+}
+
+export interface ExtensionConfirmSubmittedRequest {
+  job_id: string;
+  target_url: string;
+  frame_origins: string[];
+  confirmed_review: boolean;
+  explicit_consent_version: string;
+  checked_keys: string[];
+  ai_approved_keys: string[];
+  note?: string | null;
+}
+
+export interface ExtensionConfirmSubmittedResponse {
+  job_id: string;
+  application_id: string;
+  status: string;
+  user_job_status: string;
+  approval_log: {
+    id: string;
+    event_type: string;
+    consent_version: string;
+    checked_keys: string[];
+    confirmed_at: string;
+  };
+}
+
 export function fetchExtensionStatus(
   apiBaseUrl: string,
   token: string,
@@ -142,8 +212,73 @@ export function fetchExtensionStatus(
   return requestExtensionJson<ExtensionStatusPayload>(
     apiBaseUrl,
     token,
-    "/api/v1/extension/captures/status",
+    "/api/v1/extension/status",
     { method: "GET" },
+  );
+}
+
+export function resolveApplyKitTab(
+  apiBaseUrl: string,
+  token: string,
+  targetUrl: string,
+  frameOrigins: string[] = [],
+): Promise<ExtensionApplyResolveResponse> {
+  const params = new URLSearchParams({ tab_url: targetUrl });
+  if (frameOrigins.length > 0) {
+    params.set("frame_origins", frameOrigins.join(","));
+  }
+  return requestExtensionJson<ExtensionApplyResolveResponse>(
+    apiBaseUrl,
+    token,
+    `/api/v1/extension/apply-kit/resolve?${params.toString()}`,
+    { method: "GET" },
+  );
+}
+
+export function fetchApplyKitPayload(
+  apiBaseUrl: string,
+  token: string,
+  payload: {
+    target_url: string;
+    frame_origins: string[];
+    include_sensitive_contact: boolean;
+  },
+): Promise<ApplyKitPayloadData> {
+  return requestExtensionJson<ApplyKitPayloadData>(
+    apiBaseUrl,
+    token,
+    "/api/v1/extension/apply-kit/payload",
+    { method: "POST", body: payload },
+  );
+}
+
+export function requestSemanticFieldMatch(
+  apiBaseUrl: string,
+  token: string,
+  payload: {
+    target_url: string;
+    frame_origins: string[];
+    fields: SemanticFieldCandidatePayload[];
+  },
+): Promise<SemanticFieldMatchResponse> {
+  return requestExtensionJson<SemanticFieldMatchResponse>(
+    apiBaseUrl,
+    token,
+    "/api/v1/extension/apply-kit/semantic-match",
+    { method: "POST", body: payload },
+  );
+}
+
+export function confirmApplyKitSubmitted(
+  apiBaseUrl: string,
+  token: string,
+  payload: ExtensionConfirmSubmittedRequest,
+): Promise<ExtensionConfirmSubmittedResponse> {
+  return requestExtensionJson<ExtensionConfirmSubmittedResponse>(
+    apiBaseUrl,
+    token,
+    "/api/v1/extension/apply-kit/confirm-submitted",
+    { method: "POST", body: payload },
   );
 }
 

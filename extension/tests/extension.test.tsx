@@ -168,6 +168,7 @@ describe("P2-M3 Popup Two-Step Explicit Scan, No Bookmark Toggle & Error States"
       token: "gsw_ext_testtoken_1234567890",
       tokenPrefix: "gsw_ext_testtoke",
       userDisplayName: "Hero Student",
+      scopes: ["capture:write", "apply:read", "apply:confirm"],
     });
   });
 
