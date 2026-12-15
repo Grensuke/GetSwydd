@@ -3,9 +3,10 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models.application import Application, ApplicationAnswer, ApplicationApprovalLog
 from app.db.models.job import Job
 from app.db.models.match import Match, MatchRun, UserJobStatus
 from app.db.models.notification import Notification
@@ -29,6 +30,9 @@ class ExportedAccountRows:
     matches: list[tuple[Match, Job]]
     notifications: list[Notification]
     captured_jobs: list[Job]
+    application_answers: ApplicationAnswer | None
+    applications: list[tuple[Application, Job]]
+    approval_logs: list[ApplicationApprovalLog]
 
 
 class AccountRepository:
@@ -140,6 +144,36 @@ class AccountRepository:
             .all()
         )
 
+        app_answers = (
+            await self.session.execute(
+                select(ApplicationAnswer).where(ApplicationAnswer.user_id == user_id)
+            )
+        ).scalar_one_or_none()
+
+        app_rows = [
+            (r[0], r[1])
+            for r in (
+                await self.session.execute(
+                    select(Application, Job)
+                    .join(Job, Job.id == Application.job_id)
+                    .where(Application.user_id == user_id, visible_jobs_filter(user_id))
+                    .order_by(Application.updated_at.desc())
+                )
+            ).all()
+        ]
+
+        approval_logs = list(
+            (
+                await self.session.execute(
+                    select(ApplicationApprovalLog)
+                    .where(ApplicationApprovalLog.user_id == user_id)
+                    .order_by(ApplicationApprovalLog.approved_at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+
         return ExportedAccountRows(
             user=user,
             preference=pref,
@@ -150,6 +184,9 @@ class AccountRepository:
             matches=match_rows,
             notifications=notifications,
             captured_jobs=captured_jobs,
+            application_answers=app_answers,
+            applications=app_rows,
+            approval_logs=approval_logs,
         )
 
     async def list_resume_storage_keys(self, user_id: UUID) -> list[str]:
@@ -171,6 +208,16 @@ class AccountRepository:
     async def delete_user_cascade(self, user_id: UUID) -> None:
         """Delete user and all dependent rows in FK-safe order inside active transaction."""
         profile_ids_sq = select(Profile.id).where(Profile.user_id == user_id)
+        await self.session.execute(
+            text("SELECT set_config('getswydd.allow_erasure_cascade', 'on', true)")
+        )
+        await self.session.execute(
+            delete(ApplicationApprovalLog).where(ApplicationApprovalLog.user_id == user_id)
+        )
+        await self.session.execute(delete(Application).where(Application.user_id == user_id))
+        await self.session.execute(
+            delete(ApplicationAnswer).where(ApplicationAnswer.user_id == user_id)
+        )
         await self.session.execute(delete(Notification).where(Notification.user_id == user_id))
         await self.session.execute(delete(UserJobStatus).where(UserJobStatus.user_id == user_id))
         await self.session.execute(delete(Match).where(Match.user_id == user_id))

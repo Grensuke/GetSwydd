@@ -896,6 +896,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/apply-answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Apply Answers
+         * @description Return decrypted user-owned application logistics and custom Q&A templates.
+         */
+        get: operations["get_apply_answers_api_v1_apply_answers_get"];
+        /**
+         * Put Apply Answers
+         * @description Validate consent, encrypt sensitive fields (AES-256-GCM), and save.
+         */
+        put: operations["put_apply_answers_api_v1_apply_answers_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/apply-kit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job Apply Kit
+         * @description Return Apply Kit checklist, existing draft, and append-only approval logs.
+         */
+        get: operations["get_job_apply_kit_api_v1_jobs__job_id__apply_kit_get"];
+        /**
+         * Put Job Apply Kit
+         * @description Update Apply Kit checklist progress/notes without LLM calls.
+         */
+        put: operations["put_job_apply_kit_api_v1_jobs__job_id__apply_kit_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/apply-kit/mark-applied": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Job Applied
+         * @description Confirm human submission, append HMAC approval log, and sync applied tracker.
+         */
+        post: operations["mark_job_applied_api_v1_jobs__job_id__apply_kit_mark_applied_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/apply-kit/undo-applied": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Job Applied
+         * @description Undo accidental Mark-as-applied by appending a new undo event cleanly.
+         */
+        post: operations["undo_job_applied_api_v1_jobs__job_id__apply_kit_undo_applied_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Applications
+         * @description List user's Apply Kit records with latest approval/undo log timestamp.
+         */
+        get: operations["list_applications_api_v1_applications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -942,6 +1050,298 @@ export interface components {
             captured_jobs?: {
                 [key: string]: unknown;
             }[];
+            /** Application Answers */
+            application_answers?: {
+                [key: string]: unknown;
+            } | null;
+            /** Applications */
+            applications?: {
+                [key: string]: unknown;
+            }[];
+            /** Application Approval Logs */
+            application_approval_logs?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * ApplicationAnswersPublic
+         * @description GET /api/v1/apply-answers response (decrypted user-owned details + rotation cues).
+         */
+        ApplicationAnswersPublic: {
+            /** Configured */
+            configured: boolean;
+            /** Phone */
+            phone?: string | null;
+            /** Mailing Address */
+            mailing_address?: string | null;
+            /** City */
+            city?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** Work Authorization */
+            work_authorization?: ("india_authorized" | "requires_sponsorship" | "other_note") | null;
+            /** Work Authorization Note */
+            work_authorization_note?: string | null;
+            /** Notice Period Days */
+            notice_period_days?: number | null;
+            /** Earliest Join Date */
+            earliest_join_date?: string | null;
+            /** Willing To Relocate */
+            willing_to_relocate?: boolean | null;
+            /** Cgpa Scale 10 */
+            cgpa_scale_10?: string | null;
+            /** Linkedin Url */
+            linkedin_url?: string | null;
+            /** Github Url */
+            github_url?: string | null;
+            /** Portfolio Url */
+            portfolio_url?: string | null;
+            /** Custom Answers */
+            custom_answers?: components["schemas"]["CustomAnswerItem"][];
+            /** Consent Version */
+            consent_version?: string | null;
+            /** Required Consent Version */
+            required_consent_version: string;
+            /** Consent At */
+            consent_at?: string | null;
+            /** Last Confirmed At */
+            last_confirmed_at?: string | null;
+            /** Undecipherable Fields */
+            undecipherable_fields?: string[];
+        };
+        /**
+         * ApplicationAnswersUpdateRequest
+         * @description PUT /api/v1/apply-answers payload with explicit DPDP consent gate.
+         */
+        ApplicationAnswersUpdateRequest: {
+            /** Consent Accepted */
+            consent_accepted: boolean;
+            /** Consent Version */
+            consent_version: string;
+            /** Phone */
+            phone?: string | null;
+            /** Mailing Address */
+            mailing_address?: string | null;
+            /** City */
+            city?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** Work Authorization */
+            work_authorization?: ("india_authorized" | "requires_sponsorship" | "other_note") | null;
+            /** Work Authorization Note */
+            work_authorization_note?: string | null;
+            /** Notice Period Days */
+            notice_period_days?: number | null;
+            /** Earliest Join Date */
+            earliest_join_date?: string | null;
+            /** Willing To Relocate */
+            willing_to_relocate?: boolean | null;
+            /** Cgpa Scale 10 */
+            cgpa_scale_10?: number | string | null;
+            /** Linkedin Url */
+            linkedin_url?: string | null;
+            /** Github Url */
+            github_url?: string | null;
+            /** Portfolio Url */
+            portfolio_url?: string | null;
+            /** Custom Answers */
+            custom_answers?: components["schemas"]["CustomAnswerInput"][];
+        };
+        /**
+         * ApplicationRecordPublic
+         * @description Persisted Apply Kit state summary.
+         */
+        ApplicationRecordPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Profile Id */
+            profile_id?: string | null;
+            /** Resume Id */
+            resume_id?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "awaiting_approval" | "approved" | "submitted" | "confirmed" | "failed" | "cancelled";
+            /**
+             * Provider Kind
+             * @enum {string}
+             */
+            provider_kind: "guided_form" | "automated_ats";
+            /** Target Apply Url */
+            target_apply_url?: string | null;
+            /** Answers Snapshot Json */
+            answers_snapshot_json?: {
+                [key: string]: unknown;
+            };
+            /** Approved At */
+            approved_at?: string | null;
+            /** Submitted At */
+            submitted_at?: string | null;
+            /** Cancelled At */
+            cancelled_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * ApplicationsListItem
+         * @description Summary entry in GET /api/v1/applications.
+         */
+        ApplicationsListItem: {
+            application: components["schemas"]["ApplicationRecordPublic"];
+            /** Job Title */
+            job_title: string;
+            /** Company */
+            company: string;
+            /** Latest Event Type */
+            latest_event_type?: ("manual_applied_confirmation" | "manual_applied_undone" | "extension_autofill_confirmed" | "gmail_send_approved") | null;
+            /** Latest Approved At */
+            latest_approved_at?: string | null;
+        };
+        /**
+         * ApplicationsListResponse
+         * @description List response for GET /api/v1/applications.
+         */
+        ApplicationsListResponse: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["ApplicationsListItem"][];
+        };
+        /**
+         * ApplyChecklistItem
+         * @description Deterministic copyable field mapped from confirmed profile + application_answers.
+         */
+        ApplyChecklistItem: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "profile" | "contact_and_logistics" | "links" | "custom_qa";
+            /** Value */
+            value?: string | null;
+            /**
+             * Is Sensitive
+             * @default false
+             */
+            is_sensitive: boolean;
+            /**
+             * Is Missing
+             * @default false
+             */
+            is_missing: boolean;
+            /** Fix Path */
+            fix_path?: string | null;
+        };
+        /**
+         * ApplyKitResponse
+         * @description Complete deterministic Apply Kit view for /jobs/[id].
+         */
+        ApplyKitResponse: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Job Title */
+            job_title: string;
+            /** Company */
+            company: string;
+            /** Apply Url */
+            apply_url?: string | null;
+            /** Source Attribution */
+            source_attribution?: string | null;
+            /** Source Label */
+            source_label?: string | null;
+            /** Deadline */
+            deadline?: string | null;
+            /** Has Confirmed Profile */
+            has_confirmed_profile: boolean;
+            /** Answers Configured */
+            answers_configured: boolean;
+            /** Required Consent Version */
+            required_consent_version: string;
+            /** Undecipherable Fields */
+            undecipherable_fields?: string[];
+            /** Checklist */
+            checklist: components["schemas"]["ApplyChecklistItem"][];
+            application?: components["schemas"]["ApplicationRecordPublic"] | null;
+            /** Approval Logs */
+            approval_logs?: components["schemas"]["ApprovalLogPublic"][];
+        };
+        /**
+         * ApplyKitUpdateRequest
+         * @description PUT /api/v1/jobs/{job_id}/apply-kit state/notes update (zero LLM).
+         */
+        ApplyKitUpdateRequest: {
+            /**
+             * Status
+             * @default draft
+             * @enum {string}
+             */
+            status: "draft" | "awaiting_approval" | "cancelled";
+            /** Checked Keys */
+            checked_keys?: string[];
+            /** Cover Note */
+            cover_note?: string | null;
+        };
+        /**
+         * ApprovalLogPublic
+         * @description Immutable human approval / undo event entry for audit transparency.
+         */
+        ApprovalLogPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Application Id
+             * Format: uuid
+             */
+            application_id: string;
+            /**
+             * Event Type
+             * @enum {string}
+             */
+            event_type: "manual_applied_confirmation" | "manual_applied_undone" | "extension_autofill_confirmed" | "gmail_send_approved";
+            /** Profile Id */
+            profile_id?: string | null;
+            /** Resume Id */
+            resume_id?: string | null;
+            /** Target Apply Url */
+            target_apply_url?: string | null;
+            /** Payload Hmac Sha256 */
+            payload_hmac_sha256: string;
+            /** Explicit Consent Version */
+            explicit_consent_version: string;
+            /** Note */
+            note?: string | null;
+            /**
+             * Approved At
+             * Format: date-time
+             */
+            approved_at: string;
         };
         /**
          * AuthSessionResponse
@@ -1202,6 +1602,37 @@ export interface components {
             };
         };
         /**
+         * CustomAnswerInput
+         * @description Input payload item when saving reusable custom Q&A templates.
+         */
+        CustomAnswerInput: {
+            /** Id */
+            id?: string | null;
+            /** Question Label */
+            question_label: string;
+            /** Answer Text */
+            answer_text: string;
+        };
+        /**
+         * CustomAnswerItem
+         * @description One reusable student-entered Q&A template (encrypted at rest, never sent to AI).
+         */
+        CustomAnswerItem: {
+            /** Id */
+            id: string;
+            /** Question Hash */
+            question_hash: string;
+            /** Question Label */
+            question_label: string;
+            /** Answer Text */
+            answer_text: string;
+            /**
+             * Last Confirmed At
+             * Format: date-time
+             */
+            last_confirmed_at: string;
+        };
+        /**
          * DeleteMeRequest
          * @description Re-authenticated account deletion payload for DELETE /api/v1/me.
          */
@@ -1441,6 +1872,22 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /**
+         * MarkAppliedRequest
+         * @description POST /api/v1/jobs/{job_id}/apply-kit/mark-applied HITL confirmation payload.
+         */
+        MarkAppliedRequest: {
+            /** Confirmed Review */
+            confirmed_review: boolean;
+            /** Explicit Consent Version */
+            explicit_consent_version: string;
+            /** Checked Keys */
+            checked_keys?: string[];
+            /** Cover Note */
+            cover_note?: string | null;
+            /** Note */
+            note?: string | null;
         };
         /**
          * MatchDetailPublic
@@ -2417,6 +2864,14 @@ export interface components {
             category: "language" | "framework" | "database" | "tool" | "cloud" | "concept" | "soft_skill" | "other";
             /** Aliases */
             aliases: string[];
+        };
+        /**
+         * UndoAppliedRequest
+         * @description POST /api/v1/jobs/{job_id}/apply-kit/undo-applied payload appending an undo event.
+         */
+        UndoAppliedRequest: {
+            /** Reason */
+            reason?: string | null;
         };
         /**
          * UpdateMeRequest
@@ -3907,6 +4362,226 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_apply_answers_api_v1_apply_answers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationAnswersPublic"];
+                };
+            };
+        };
+    };
+    put_apply_answers_api_v1_apply_answers_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplicationAnswersUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationAnswersPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_apply_kit_api_v1_jobs__job_id__apply_kit_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyKitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_job_apply_kit_api_v1_jobs__job_id__apply_kit_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyKitUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyKitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_job_applied_api_v1_jobs__job_id__apply_kit_mark_applied_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkAppliedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyKitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_job_applied_api_v1_jobs__job_id__apply_kit_undo_applied_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoAppliedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyKitResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_applications_api_v1_applications_get: {
+        parameters: {
+            query?: {
+                status?: ("draft" | "awaiting_approval" | "approved" | "submitted" | "confirmed" | "failed" | "cancelled") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationsListResponse"];
                 };
             };
             /** @description Validation Error */

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { ApplicationAnswersCard } from "@/components/application-answers-card";
 import { ExtensionConnectionCard } from "@/components/extension-connection-card";
 import { PreferencesForm } from "@/components/preferences-form";
 import { SessionUnavailable } from "@/components/session-unavailable";
@@ -36,6 +37,8 @@ export default async function SettingsPage() {
         timezone={user.timezone}
         enableUnsavedGuard
       />
+
+      <ApplicationAnswersCard />
 
       <ExtensionConnectionCard />
 

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { ApplyKitPanel } from "@/components/apply-kit-panel";
 import { OpportunityDetailPanel } from "@/components/opportunity-detail-panel";
 import { Button } from "@/components/ui/button";
 import {
@@ -62,6 +63,14 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
     else toast.success("Updated status.");
   }
 
+  function handleApplyKitStatusSynced(nextStatus: UserJobStatus) {
+    setDetail((prev) => ({
+      ...prev,
+      user_status: nextStatus,
+      match: prev.match ? { ...prev.match, user_status: nextStatus } : null,
+    }));
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -82,6 +91,11 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
         busyStatus={busyStatus}
         onStatusChange={handleStatusChange}
         onDeleteCaptured={handleDeleteCaptured}
+      />
+
+      <ApplyKitPanel
+        jobId={detail.job.id}
+        onUserStatusSynced={handleApplyKitStatusSynced}
       />
     </div>
   );

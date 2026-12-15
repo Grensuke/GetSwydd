@@ -47,6 +47,21 @@ export type ExtensionTokenPublic = components["schemas"]["ExtensionTokenPublic"]
 export type ExtensionTokenCreateRequest = components["schemas"]["ExtensionTokenCreateRequest"];
 export type ExtensionTokenCreateResponse = components["schemas"]["ExtensionTokenCreateResponse"];
 export type ExtensionTokenListResponse = components["schemas"]["ExtensionTokenListResponse"];
+export type ApplicationAnswersPublic = components["schemas"]["ApplicationAnswersPublic"];
+export type WorkAuthorization = NonNullable<ApplicationAnswersPublic["work_authorization"]>;
+export type CustomAnswerItem = components["schemas"]["CustomAnswerItem"];
+export type CustomAnswerInput = components["schemas"]["CustomAnswerInput"];
+export type ApplicationAnswersUpdateRequest =
+  components["schemas"]["ApplicationAnswersUpdateRequest"];
+export type ApplyChecklistItem = components["schemas"]["ApplyChecklistItem"];
+export type ApplicationRecordPublic = components["schemas"]["ApplicationRecordPublic"];
+export type ApprovalLogPublic = components["schemas"]["ApprovalLogPublic"];
+export type ApplyKitResponse = components["schemas"]["ApplyKitResponse"];
+export type ApplyKitUpdateRequest = components["schemas"]["ApplyKitUpdateRequest"];
+export type MarkAppliedRequest = components["schemas"]["MarkAppliedRequest"];
+export type UndoAppliedRequest = components["schemas"]["UndoAppliedRequest"];
+export type ApplicationsListItem = components["schemas"]["ApplicationsListItem"];
+export type ApplicationsListResponse = components["schemas"]["ApplicationsListResponse"];
 
 export interface ApiErrorBody {
   error?: {

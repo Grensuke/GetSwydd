@@ -20,7 +20,7 @@ export default function PrivacyPage() {
       </header>
       <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
         <h1 className="text-[36px] font-semibold tracking-[-0.03em]">Privacy &amp; Data Notice</h1>
-        <p className="mt-2 text-[14px] text-text-muted">Consent Version: 2026-12-01-v2</p>
+        <p className="mt-2 text-[14px] text-text-muted">Consent Version: 2026-12-15-v3</p>
         <div
           role="note"
           className="mt-4 rounded-[10px] border border-border bg-warning-soft px-4 py-3 text-[14px] text-warning-text"
@@ -46,13 +46,20 @@ export default function PrivacyPage() {
               </p>
             </section>
             <section>
-              <h2 className="text-[18px] font-semibold text-text">3. Third-party AI processors</h2>
+              <h2 className="text-[18px] font-semibold text-text">3. AI processors, local embeddings &amp; Apply Kit encryption</h2>
               <p className="mt-1.5">
-                Resume parsing and ranking use <strong>Groq</strong> as our primary LLM processor
-                (which does not train on customer data under its DPA; Zero Data Retention should be
-                enabled before production traffic). <strong>Google Gemini</strong> is used for
-                embeddings, scanned-PDF fallback, and outage fallback, and is blocked for real user
-                data while running on the free tier.
+                Resume parsing, match explanation, and pasted-posting extraction use{" "}
+                <strong>Groq</strong> as our primary LLM processor with{" "}
+                <strong>Zero Data Retention (ZDR)</strong> enabled (no customer model training, no
+                prompt retention). Semantic matching vectors are computed{" "}
+                <strong>locally on GetSwydd&apos;s CPU</strong> using an open-source ONNX model (
+                <code>BAAI/bge-small-en-v1.5</code>, 384 dims) with zero third-party calls.{" "}
+                <strong>Google Gemini</strong> remains strictly blocked for real user data while
+                running on the free tier (scanned PDFs require a text-selectable PDF or DOCX).
+                Optional Apply Kit sensitive fields (phone number, mailing address, and reusable
+                custom Q&amp;A templates) are encrypted at rest with AES-256-GCM bound to your
+                account, never sent to any AI or embedding model, and covered by keyed HMAC
+                approval logs when you confirm &ldquo;Mark as applied&rdquo;.
               </p>
             </section>
             <section>

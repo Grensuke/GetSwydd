@@ -27,6 +27,7 @@ dependencies = [
     "rapidfuzz>=3.10,<4.0",
     "apscheduler>=3.11,<4.0",
     "fastembed>=0.10.0",
+    "cryptography>=50.0.2",
 ]
 
 [dependency-groups]

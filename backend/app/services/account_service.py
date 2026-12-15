@@ -1,13 +1,17 @@
 """Account portability (JSON export) and permanent self-deletion service."""
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
+from app.core.config import Settings, get_settings
+from app.core.crypto import ApplicationDataDecryptionError, decrypt_application_secret
 from app.core.errors import UnauthorizedError, ValidationDomainError
 from app.core.logging import get_logger
 from app.core.security import verify_password
 from app.db.repositories.account_repo import AccountRepository
 from app.schemas.auth import AccountExportResponse
+from app.services.apply_kit_service import _decode_custom_answers_json
 from app.storage.base import StorageBackend
 
 logger = get_logger(__name__)
@@ -16,8 +20,9 @@ logger = get_logger(__name__)
 class AccountService:
     """Coordinates right-to-portability export and re-authenticated account erasure."""
 
-    def __init__(self, repo: AccountRepository) -> None:
+    def __init__(self, repo: AccountRepository, settings: Settings | None = None) -> None:
         self.repo = repo
+        self.settings = settings or get_settings()
 
     async def export_user_data(self, user_id: UUID) -> AccountExportResponse:
         """Assemble JSON export of all personal data owned by user_id without secrets."""
@@ -184,6 +189,103 @@ class AccountService:
             for j in bundle.captured_jobs
         ]
 
+        app_answers_out: dict[str, Any] | None = None
+        if bundle.application_answers is not None:
+            aa = bundle.application_answers
+            phone_dec: str | None = None
+            addr_dec: str | None = None
+            custom_dec: list[dict[str, Any]] = []
+            undecipherable: list[str] = []
+            if aa.phone_encrypted:
+                try:
+                    phone_dec = decrypt_application_secret(
+                        aa.phone_encrypted,
+                        user_id=user_id,
+                        field_name="phone",
+                        settings=self.settings,
+                    )
+                except ApplicationDataDecryptionError:
+                    undecipherable.append("phone")
+            if aa.mailing_address_encrypted:
+                try:
+                    addr_dec = decrypt_application_secret(
+                        aa.mailing_address_encrypted,
+                        user_id=user_id,
+                        field_name="mailing_address",
+                        settings=self.settings,
+                    )
+                except ApplicationDataDecryptionError:
+                    undecipherable.append("mailing_address")
+            if aa.custom_answers_encrypted:
+                try:
+                    raw_c = decrypt_application_secret(
+                        aa.custom_answers_encrypted,
+                        user_id=user_id,
+                        field_name="custom_answers",
+                        settings=self.settings,
+                    )
+                    decoded_custom = _decode_custom_answers_json(raw_c)
+                    custom_dec = [c.model_dump(mode="json") for c in decoded_custom]
+                except (ApplicationDataDecryptionError, ValueError, TypeError):
+                    undecipherable.append("custom_answers")
+
+            app_answers_out = {
+                "id": str(aa.id),
+                "phone": phone_dec,
+                "mailing_address": addr_dec,
+                "city": aa.city,
+                "postal_code": aa.postal_code,
+                "work_authorization": aa.work_authorization,
+                "work_authorization_note": aa.work_authorization_note,
+                "notice_period_days": aa.notice_period_days,
+                "earliest_join_date": (
+                    aa.earliest_join_date.isoformat() if aa.earliest_join_date else None
+                ),
+                "willing_to_relocate": aa.willing_to_relocate,
+                "cgpa_scale_10": str(aa.cgpa_scale_10) if aa.cgpa_scale_10 is not None else None,
+                "linkedin_url": aa.linkedin_url,
+                "github_url": aa.github_url,
+                "portfolio_url": aa.portfolio_url,
+                "custom_answers": custom_dec,
+                "consent_version": aa.consent_version,
+                "consent_at": aa.consent_at.isoformat(),
+                "last_confirmed_at": aa.last_confirmed_at.isoformat(),
+                "undecipherable_fields": undecipherable,
+            }
+
+        applications_out = [
+            {
+                "id": str(app_row.id),
+                "job_id": str(app_row.job_id),
+                "job_title": job.title,
+                "company": job.company,
+                "status": app_row.status,
+                "provider_kind": app_row.provider_kind,
+                "target_apply_url": app_row.target_apply_url,
+                "answers_snapshot_json": dict(app_row.answers_snapshot_json or {}),
+                "approved_at": app_row.approved_at.isoformat() if app_row.approved_at else None,
+                "submitted_at": app_row.submitted_at.isoformat() if app_row.submitted_at else None,
+                "cancelled_at": app_row.cancelled_at.isoformat() if app_row.cancelled_at else None,
+                "created_at": app_row.created_at.isoformat(),
+                "updated_at": app_row.updated_at.isoformat(),
+            }
+            for app_row, job in bundle.applications
+        ]
+
+        approval_logs_out = [
+            {
+                "id": str(lg.id),
+                "application_id": str(lg.application_id),
+                "event_type": lg.event_type,
+                "target_apply_url": lg.target_apply_url,
+                "payload_hmac_sha256": lg.payload_hmac_sha256,
+                "explicit_consent_version": lg.explicit_consent_version,
+                "note": lg.note,
+                "approved_at": lg.approved_at.isoformat(),
+            }
+            for lg in bundle.approval_logs
+        ]
+
         await self.repo.add_audit_event(
             user_id=user_id,
             event="account_exported",
@@ -192,6 +294,7 @@ class AccountService:
                 "profiles": len(profiles_out),
                 "matches": len(matches_out),
                 "captured_jobs": len(captured_jobs_out),
+                "applications": len(applications_out),
             },
         )
         await self.repo.session.commit()
@@ -217,6 +320,9 @@ class AccountService:
             matches=matches_out,
             notifications=notifications_out,
             captured_jobs=captured_jobs_out,
+            application_answers=app_answers_out,
+            applications=applications_out,
+            application_approval_logs=approval_logs_out,
         )
 
     async def delete_account(

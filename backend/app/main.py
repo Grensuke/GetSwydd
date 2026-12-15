@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.apply_kit import router as apply_kit_router
 from app.api.auth import router as auth_router
 from app.api.captures import router as captures_router
 from app.api.extension_captures import router as extension_captures_router
@@ -107,6 +108,10 @@ def create_app() -> FastAPI:
                 request.url.path.startswith("/api/v1/auth")
                 or request.url.path.startswith("/api/v1/me")
                 or request.url.path.startswith("/api/v1/extension")
+                or request.url.path.startswith("/api/v1/apply-answers")
+                or request.url.path.startswith("/api/v1/applications")
+                or request.url.path.endswith("/apply-kit")
+                or "/apply-kit/" in request.url.path
             ):
                 response.headers.setdefault("Cache-Control", "no-store")
             return response
@@ -130,6 +135,7 @@ def create_app() -> FastAPI:
     app.include_router(extension_tokens_router, prefix="/api/v1")
     app.include_router(extension_captures_router, prefix="/api/v1")
     app.include_router(notifications_router, prefix="/api/v1")
+    app.include_router(apply_kit_router, prefix="/api/v1")
     return app
 
 

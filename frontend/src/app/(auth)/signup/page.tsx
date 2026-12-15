@@ -158,15 +158,17 @@ export default function SignupPage() {
                   >
                     I agree to GetSwydd extracting my skills, education, projects, and work
                     experience from my uploaded resume to match me with internships and jobs. I
-                    understand that my resume text is processed via third-party AI APIs (
-                    <strong className="text-text">Groq</strong> for parsing/matching, and{" "}
-                    <strong className="text-text">Google Gemini</strong> for embeddings, scanned
-                    PDFs, and fallback processing), while my contact details are excluded from
-                    job-matching prompts. GetSwydd never stores government IDs, date of birth,
-                    gender, religion, or photos. Unconfirmed resumes expire after 30 days, inactive
-                    matches and notifications expire after 90 days, and confirmed profiles stay
-                    until deleted. You can export your data as JSON or delete your account anytime
-                    from Settings.{" "}
+                    understand that resume parsing, job re-ranking, and pasted-posting extraction run
+                    via <strong className="text-text">Groq</strong> (with Zero Data Retention
+                    enabled), semantic matching runs locally on GetSwydd&apos;s servers, and{" "}
+                    <strong className="text-text">Google Gemini</strong> is blocked for real user
+                    data on the free tier. My contact details are excluded from matching prompts,
+                    and optional Apply Kit details (phone, address, custom Q&amp;A) are encrypted at
+                    rest and never sent to any AI model. GetSwydd never stores government IDs, date
+                    of birth, gender, religion, or photos. Unconfirmed resumes expire after 30 days,
+                    inactive matches and notifications expire after 90 days, and confirmed profiles
+                    stay until deleted. You can export your data as JSON or delete your account
+                    anytime from Settings.{" "}
                     <Link href="/privacy" className="font-medium text-accent hover:underline">
                       Read privacy notice
                     </Link>

@@ -145,3 +145,6 @@ class AccountExportResponse(BaseModel):
     matches: list[dict[str, Any]]
     notifications: list[dict[str, Any]]
     captured_jobs: list[dict[str, Any]] = Field(default_factory=list)
+    application_answers: dict[str, Any] | None = None
+    applications: list[dict[str, Any]] = Field(default_factory=list)
+    application_approval_logs: list[dict[str, Any]] = Field(default_factory=list)

@@ -57,6 +57,7 @@ async def export_me(
     response: Response,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
 ) -> AccountExportResponse:
     """Return all user-owned data as a downloadable JSON portability bundle."""
     del request
@@ -65,7 +66,9 @@ async def export_me(
         f'attachment; filename="getswydd-export-{today_iso}.json"'
     )
     response.headers["Cache-Control"] = "no-store"
-    return await AccountService(AccountRepository(session)).export_user_data(current_user.id)
+    return await AccountService(AccountRepository(session), settings).export_user_data(
+        current_user.id
+    )
 
 
 @router.delete(

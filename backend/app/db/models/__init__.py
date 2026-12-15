@@ -1,5 +1,6 @@
 """SQLAlchemy ORM models."""
 
+from app.db.models.application import Application, ApplicationAnswer, ApplicationApprovalLog
 from app.db.models.job import Job, JobSource, PipelineRun
 from app.db.models.match import Match, MatchRun, UserJobStatus
 from app.db.models.notification import Notification
@@ -16,6 +17,9 @@ from app.db.models.resume import Resume
 from app.db.models.user import AuditEvent, AuthToken, ExtensionToken, User
 
 __all__ = [
+    "Application",
+    "ApplicationAnswer",
+    "ApplicationApprovalLog",
     "AuditEvent",
     "AuthToken",
     "ExtensionToken",
