@@ -1,7 +1,7 @@
 # Milestone P2-M3 Checkpoint — Chrome MV3 Extension 5a ("Save to GetSwydd")
 
 **Branch:** `p2/m3-extension-save` (branched from `main` `478ff41`)  
-**Status:** **PENDING HERO APPROVAL** — Backend (`227/227` pytest, `16/16` eval, `ruff` + `mypy` clean on `173` source files), Frontend (`57/57` vitest, `eslint` + `tsc` + `20/20` routes build), Extension (`tsc` + `8/8` vitest + `wxt build` `.output/chrome-mv3`), and Playwright local-fixture E2E/Axe (`12/12` captures) all green. *(Not tagged `p2-m3-approved` and not merged yet.)*
+**Status:** **APPROVED (`p2-m3-approved`)** — Includes follow-up commit `84bbac2` (`feat(capture): expose friendly filter rejection reasons on capture result and Saved cards`). Backend (`227/227` pytest, `16/16` eval, `ruff` + `mypy` clean on `173` source files), Frontend (`57/57` vitest, `eslint` + `tsc` + `20/20` routes build), Extension (`tsc` + `8/8` vitest + `wxt build` `.output/chrome-mv3`), Playwright local-fixture E2E/Axe (`12/12` captures), and Hero's live real-Unstop Chrome verification all passed cleanly.
 
 ---
 
@@ -78,9 +78,17 @@
 
 ## 4. Not Verified / Known Limits & P2-M4 Dependencies
 
-- **Real Unstop Tab Interactive Toolbar Click:** Tested end-to-end in Playwright against an offline local fixture page (`chrome.tabs`/`chrome.scripting` stubbed only inside the Playwright test harness because Chromium headless Playwright cannot natively click the native browser toolbar action icon to grant `activeTab`). Live interactive browser-toolbar demo on `https://unstop.com` will be run manually by Hero in Chrome.
+- **Real Unstop Tab Interactive Check (Hero Manual Verification — DONE):**
+  - Verified by Hero using the unpacked Chrome MV3 build on live Unstop tabs across: (1) a matching listing, (2) a location-mismatch listing, and (3) a passed-deadline listing. Capture flow, preference-reason messages, and `/saved` filter chips all worked as intended.
+  - Note: automated headless Playwright tested against an offline local fixture page (`chrome.tabs`/`chrome.scripting` stubbed in test harness because Playwright cannot natively click Chrome's toolbar action icon to grant `activeTab`).
 - **Chrome Web Store Listing Assets:** Deferred to `P2-M5`/`P2-M7`.
-- **`P2-M4` Gate Reminder (`ADR-044`):** Apply Kit remains blocked until Hero confirms Groq ZDR + `GEMINI_TIER=paid` (or approved local embeddings).
+- **`P2-M4` Gate & Free-Tier Planning Constraint (`ADR-044`):**
+  - Hero cannot pay for any plan (`GEMINI_TIER` stays `free`), and Groq ZDR confirmation remains gated. Before building **`P2-M4`**, first write a short free-tier plan covering Groq ZDR (free, self-serve) plus an approved **local embedding model** (replacing paid Gemini embeddings): model choice, vector dimension change and migration, re-embedding cost, and a quality check against the existing eval set, and wait for Hero's approval before coding.
+- **`P2-M7` Hardening Carryover List:**
+  1. Show the `"Update preferences"` link only for rejection reasons that preferences can fix — omit it for `deadline_passed`, `inactive_job`, `user_status_applied`, `user_status_dismissed`, and `not_india_eligible`; link `no_confirmed_profile` to profile review (`/profile`).
+  2. Replace manual token pasting in the extension popup with a smoother pairing flow and shorter token expiry.
+  3. Configure production `EXTENSION_ALLOWED_ORIGINS` and the published Chrome Web Store extension ID.
+  4. Fix the pre-existing landing page `/` Axe accessibility violations and re-run Lighthouse.
 
 ---
 
