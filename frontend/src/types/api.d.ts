@@ -1047,6 +1047,10 @@ export interface components {
             origin: "user_capture" | "official_api" | "manual_csv";
             /** Matched Immediately */
             matched_immediately: boolean;
+            /** Filter Rejection Reason */
+            filter_rejection_reason?: string | null;
+            /** Filter Rejection Message */
+            filter_rejection_message?: string | null;
             /** Saved To Tracker */
             saved_to_tracker: boolean;
             /**
@@ -2357,6 +2361,10 @@ export interface components {
             reasons?: string[];
             /** Red Flags */
             red_flags?: string[];
+            /** Filter Rejection Reason */
+            filter_rejection_reason?: string | null;
+            /** Filter Rejection Message */
+            filter_rejection_message?: string | null;
         };
         /**
          * SavedJobsListResponse

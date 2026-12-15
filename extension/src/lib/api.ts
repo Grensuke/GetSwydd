@@ -76,6 +76,8 @@ export interface ExtensionConfirmResponse {
   visibility: "private" | "shared";
   origin: string;
   matched_immediately: boolean;
+  filter_rejection_reason?: string | null;
+  filter_rejection_message?: string | null;
   saved_to_tracker: boolean;
   already_existed: boolean;
   duplicate_kind: "private" | "shared" | null;

@@ -299,6 +299,26 @@ export function SavedJobsWorkspace({
                             ) : null}
                           </div>
 
+                          {item.filter_rejection_message ? (
+                            <div
+                              data-testid={`saved-filter-reason-${job.id}`}
+                              className="flex flex-wrap items-center gap-2"
+                            >
+                              <Badge
+                                variant="warning"
+                                className="max-w-full whitespace-normal py-1 text-left"
+                              >
+                                <span>{item.filter_rejection_message}</span>
+                              </Badge>
+                              <Link
+                                href="/settings"
+                                className="text-[12px] font-medium text-accent hover:underline"
+                              >
+                                Update preferences
+                              </Link>
+                            </div>
+                          ) : null}
+
                           {item.reasons && item.reasons.length > 0 ? (
                             <p className="line-clamp-2 text-[14px] text-text-muted">{item.reasons[0]}</p>
                           ) : null}

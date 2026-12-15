@@ -18,6 +18,7 @@ from app.db.models.profile import Profile, ProfileSkill
 from app.db.models.resume import Resume
 from app.db.models.user import ExtensionToken, User
 from app.db.session import validate_test_database_name
+from app.jobs.capture_reasons import CAPTURE_FILTER_REASON_MESSAGES
 from httpx import AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -481,3 +482,143 @@ async def test_extension_token_max_cap_expiry_scope_and_account_delete_cascade(
             .all()
         )
         assert rem == []
+
+
+@pytest.mark.asyncio
+async def test_confirm_capture_and_saved_cards_expose_filter_reason_and_omit_when_matched(
+    pg_client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Expose friendly filter rejection reason on unmatched capture + /saved, else None."""
+    bind = db_session.bind
+    assert isinstance(bind, AsyncEngine)
+    sf = async_sessionmaker(bind=bind, expire_on_commit=False)
+
+    user = await _seed_student(sf, email="filter.reason@example.edu", name="Filter Student")
+    async with sf() as db, db.begin():
+        pref = (
+            await db.execute(select(Preference).where(Preference.user_id == user.id))
+        ).scalar_one()
+        pref.locations = ["Bengaluru"]
+        pref.remote_ok = True
+        pref.min_stipend_inr = 25_000
+        pref.opportunity_types = ["internship", "job"]
+
+    await pg_client.post(
+        "/api/v1/auth/login",
+        json={"email": user.email, "password": "StudentPass!2026"},
+        headers=CSRF_HEADER,
+    )
+    mint = await pg_client.post(
+        "/api/v1/extension-tokens",
+        json={"name": "Filter Check"},
+        headers=CSRF_HEADER,
+    )
+    assert mint.status_code == 201
+    ext_token = mint.json()["raw_token"]
+    ext_headers = {
+        "Authorization": f"Bearer {ext_token}",
+        "X-Requested-With": "GetSwydd",
+        "Origin": DEV_EXTENSION_ORIGIN,
+    }
+
+    # 1) Web capture rejected by location preference (Mumbai onsite while user wants Bengaluru)
+    rejected_loc = await pg_client.post(
+        "/api/v1/captures",
+        json={
+            "title": "Backend Intern Mumbai",
+            "company": "CoastLabs",
+            "location": "Mumbai",
+            "is_remote": False,
+            "opportunity_type": "internship",
+            "apply_url": "https://unstop.com/internships/coastlabs-mumbai-1",
+            "description_text": "Python FastAPI backend internship in Mumbai with PostgreSQL.",
+            "stipend_min": 30000,
+            "stipend_max": 35000,
+            "currency": "INR",
+            "compensation_period": "monthly",
+            "required_skills": ["Python", "FastAPI", "PostgreSQL"],
+            "auto_save": True,
+        },
+        headers=CSRF_HEADER,
+    )
+    assert rejected_loc.status_code == 201
+    loc_data = rejected_loc.json()
+    assert loc_data["matched_immediately"] is False
+    assert loc_data["filter_rejection_reason"] == "location_mismatch"
+    assert (
+        loc_data["filter_rejection_message"] == CAPTURE_FILTER_REASON_MESSAGES["location_mismatch"]
+    )
+
+    # 2) Extension capture rejected by stipend floor
+    rejected_stipend = await pg_client.post(
+        "/api/v1/extension/captures",
+        json={
+            "title": "Low Stipend Backend Intern",
+            "company": "TinyStipendLabs",
+            "location": "Bengaluru",
+            "is_remote": False,
+            "opportunity_type": "internship",
+            "apply_url": "https://unstop.com/internships/tinystipend-2",
+            "description_text": "Python FastAPI PostgreSQL internship in Bengaluru.",
+            "stipend_min": 5000,
+            "stipend_max": 8000,
+            "currency": "INR",
+            "compensation_period": "monthly",
+            "required_skills": ["Python", "FastAPI", "PostgreSQL"],
+            "auto_save": False,
+        },
+        headers=ext_headers,
+    )
+    assert rejected_stipend.status_code == 201
+    stipend_data = rejected_stipend.json()
+    assert stipend_data["matched_immediately"] is False
+    assert stipend_data["filter_rejection_reason"] == "stipend_below_min"
+    assert (
+        stipend_data["filter_rejection_message"]
+        == CAPTURE_FILTER_REASON_MESSAGES["stipend_below_min"]
+    )
+
+    # 3) Matching capture shows NO rejection reason or message
+    matched_cap = await pg_client.post(
+        "/api/v1/captures",
+        json={
+            "title": "Matched Backend Intern Bengaluru",
+            "company": "BengaluruMesh",
+            "location": "Bengaluru",
+            "is_remote": False,
+            "opportunity_type": "internship",
+            "apply_url": "https://unstop.com/internships/bengalurumesh-3",
+            "description_text": "Python FastAPI PostgreSQL internship in Bengaluru for 2027 batch.",
+            "stipend_min": 35000,
+            "stipend_max": 45000,
+            "currency": "INR",
+            "compensation_period": "monthly",
+            "required_skills": ["Python", "FastAPI", "PostgreSQL"],
+            "auto_save": True,
+        },
+        headers=CSRF_HEADER,
+    )
+    assert matched_cap.status_code == 201
+    matched_data = matched_cap.json()
+    assert matched_data["matched_immediately"] is True
+    assert matched_data["filter_rejection_reason"] is None
+    assert matched_data["filter_rejection_message"] is None
+
+    # Saved workspace shows filter chip for Mumbai role and NONE for the matched role!
+    saved_resp = await pg_client.get("/api/v1/jobs/saved")
+    assert saved_resp.status_code == 200
+    saved_by_id = {item["job"]["id"]: item for item in saved_resp.json()["items"]}
+
+    unmatched_saved = saved_by_id[loc_data["job_id"]]
+    assert unmatched_saved["match_score"] is None
+    assert unmatched_saved["filter_rejection_reason"] == "location_mismatch"
+    assert (
+        unmatched_saved["filter_rejection_message"]
+        == CAPTURE_FILTER_REASON_MESSAGES["location_mismatch"]
+    )
+
+    matched_saved = saved_by_id[matched_data["job_id"]]
+    assert matched_saved["match_score"] is not None
+    assert matched_saved["filter_rejection_reason"] is None
+    assert matched_saved["filter_rejection_message"] is None

@@ -167,6 +167,8 @@ class SavedJobItemPublic(BaseModel):
     missing_skills: list[str] = Field(default_factory=list)
     reasons: list[str] = Field(default_factory=list)
     red_flags: list[str] = Field(default_factory=list)
+    filter_rejection_reason: str | None = None
+    filter_rejection_message: str | None = None
 
 
 class SavedJobsListResponse(BaseModel):

@@ -130,6 +130,8 @@ class CaptureConfirmResponse(BaseModel):
     visibility: Literal["private", "shared"] = "private"
     origin: Literal["user_capture", "official_api", "manual_csv"] = "user_capture"
     matched_immediately: bool
+    filter_rejection_reason: str | None = None
+    filter_rejection_message: str | None = None
     saved_to_tracker: bool
     already_existed: bool = False
     duplicate_kind: Literal["shared", "private_own"] | None = None

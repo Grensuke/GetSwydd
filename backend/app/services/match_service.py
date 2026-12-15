@@ -2,7 +2,8 @@
 
 import asyncio
 from contextlib import AsyncExitStack
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -14,8 +15,12 @@ from app.core.logging import get_logger
 from app.db.locks import acquire_pipeline_advisory_lock
 from app.db.models.job import Job
 from app.db.models.match import Match, MatchRun
+from app.db.models.preference import Preference
+from app.db.models.profile import Profile, ProfileSkill
+from app.db.models.user import User
 from app.db.repositories.match_repo import MatchRepository, MatchWriteRecord
 from app.db.repositories.profile_repo import ProfileRepository
+from app.jobs.capture_reasons import describe_capture_filter_reason
 from app.jobs.http import redact_sensitive_text
 from app.jobs.models import JobOrigin
 from app.llm.base import LLMBudgetExceededError, LLMError, LLMRateLimitError
@@ -844,26 +849,51 @@ class MatchService:
         )
         async with self.session_factory() as db:
             repo = MatchRepository(db)
-            _, profile, _, _ = await repo.load_user_matching_context(user_id=user_id)
+            user, profile, profile_skills, pref = await repo.load_user_matching_context(
+                user_id=user_id
+            )
             rows = await repo.list_user_jobs_by_status(
                 user_id=user_id,
                 statuses=statuses,
                 active_profile_id=profile.id if profile is not None else None,
             )
-        items = [
-            SavedJobItemPublic(
-                job=_to_job_summary(job),
-                user_status=st.status,
-                status_updated_at=st.updated_at,
-                match_score=match.final_score if match is not None else None,
-                match_priority=match.priority if match is not None else None,
-                matched_skills=list(match.matched_skills) if match is not None else [],
-                missing_skills=list(match.missing_skills) if match is not None else [],
-                reasons=list(match.reasons) if match is not None else [],
-                red_flags=list(match.red_flags) if match is not None else [],
+
+        ist_tz = ZoneInfo(self.settings.default_timezone)
+        today_ist = datetime.now(UTC).astimezone(ist_tz).date()
+
+        items: list[SavedJobItemPublic] = []
+        for st, job, match in rows:
+            rej_reason: str | None = None
+            rej_msg: str | None = None
+            if match is None and job.origin == "user_capture" and st.status == "saved":
+                eval_outcome = self._evaluate_captured_job_candidate(
+                    job=job,
+                    user=user,
+                    profile=profile,
+                    profile_skills=profile_skills,
+                    pref=pref,
+                    user_status=st.status,
+                    today_ist=today_ist,
+                )
+                if not eval_outcome.matched:
+                    rej_reason = eval_outcome.rejection_reason
+                    rej_msg = describe_capture_filter_reason(rej_reason)
+
+            items.append(
+                SavedJobItemPublic(
+                    job=_to_job_summary(job),
+                    user_status=st.status,
+                    status_updated_at=st.updated_at,
+                    match_score=match.final_score if match is not None else None,
+                    match_priority=match.priority if match is not None else None,
+                    matched_skills=list(match.matched_skills) if match is not None else [],
+                    missing_skills=list(match.missing_skills) if match is not None else [],
+                    reasons=list(match.reasons) if match is not None else [],
+                    red_flags=list(match.red_flags) if match is not None else [],
+                    filter_rejection_reason=rej_reason,
+                    filter_rejection_message=rej_msg,
+                )
             )
-            for st, job, match in rows
-        ]
         return SavedJobsListResponse(items=items, total=len(items))
 
     async def get_job_detail(self, *, user_id: UUID, job_id: UUID) -> MatchDetailPublic:
@@ -891,31 +921,34 @@ class MatchService:
             match=_to_match_item(match, job, user_status) if match is not None else None,
         )
 
-    async def score_single_captured_job_in_session(
+    def _evaluate_captured_job_candidate(
         self,
         *,
-        db: AsyncSession,
-        user_id: UUID,
         job: Job,
-    ) -> bool:
-        """Deterministically filter and score one owner-captured job inside an open session."""
-        repo = MatchRepository(db)
-        user, profile, profile_skills, pref = await repo.load_user_matching_context(user_id=user_id)
-        if user is None or profile is None or not job.is_active:
-            return False
+        user: User | None,
+        profile: Profile | None,
+        profile_skills: list[ProfileSkill],
+        pref: Preference | None,
+        user_status: str | None,
+        today_ist: date,
+    ) -> "CapturedJobEvaluation":
+        """Evaluate M7 filter and deterministic score without altering existing rules."""
+        if not job.is_active:
+            if job.deadline is not None and job.deadline < today_ist:
+                return CapturedJobEvaluation(matched=False, rejection_reason="deadline_passed")
+            return CapturedJobEvaluation(matched=False, rejection_reason="inactive_job")
+        if user is None or profile is None:
+            return CapturedJobEvaluation(matched=False, rejection_reason="no_confirmed_profile")
 
-        ist_tz = ZoneInfo(self.settings.default_timezone)
-        today_ist = datetime.now(UTC).astimezone(ist_tz).date()
-        status_map = await repo.list_user_job_statuses_map(user_id=user_id)
         dec = evaluate_job_filters(
             job,
             profile_json=profile.profile_json or {},
             preference=pref,
             today_ist=today_ist,
-            user_status=status_map.get(job.id),
+            user_status=user_status,
         )
         if not dec.passed:
-            return False
+            return CapturedJobEvaluation(matched=False, rejection_reason=dec.rejection_reason)
 
         profile_skill_names = [
             (ps.normalized_name or ps.raw_name or "").strip()
@@ -942,8 +975,40 @@ class MatchService:
             graduation_year=graduation_year,
         )
         if bd.candidate_score < self.settings.match_min_candidate_score:
-            return False
+            return CapturedJobEvaluation(
+                matched=False, rejection_reason="candidate_score_below_min"
+            )
+        return CapturedJobEvaluation(matched=True, rejection_reason=None, breakdown=bd)
 
+    async def score_single_captured_job_in_session(
+        self,
+        *,
+        db: AsyncSession,
+        user_id: UUID,
+        job: Job,
+    ) -> "CapturedJobScoreOutcome":
+        """Deterministically filter and score one owner-captured job inside an open session."""
+        repo = MatchRepository(db)
+        user, profile, profile_skills, pref = await repo.load_user_matching_context(user_id=user_id)
+        ist_tz = ZoneInfo(self.settings.default_timezone)
+        today_ist = datetime.now(UTC).astimezone(ist_tz).date()
+        status_map = await repo.list_user_job_statuses_map(user_id=user_id)
+        eval_res = self._evaluate_captured_job_candidate(
+            job=job,
+            user=user,
+            profile=profile,
+            profile_skills=profile_skills,
+            pref=pref,
+            user_status=status_map.get(job.id),
+            today_ist=today_ist,
+        )
+        if not eval_res.matched or eval_res.breakdown is None or profile is None:
+            return CapturedJobScoreOutcome(
+                matched=False,
+                rejection_reason=eval_res.rejection_reason,
+            )
+
+        bd = eval_res.breakdown
         rec = MatchWriteRecord(
             job_id=job.id,
             skill_overlap_score=bd.skill_overlap_score,
@@ -968,4 +1033,21 @@ class MatchService:
             rec=rec,
             run_id=None,
         )
-        return True
+        return CapturedJobScoreOutcome(matched=True, rejection_reason=None)
+
+
+@dataclass(frozen=True, slots=True)
+class CapturedJobEvaluation:
+    """Internal outcome from deterministic filter/score check on a captured listing."""
+
+    matched: bool
+    rejection_reason: str | None = None
+    breakdown: CandidateScoreBreakdown | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CapturedJobScoreOutcome:
+    """Exposed capture scoring outcome with optional filter rejection reason."""
+
+    matched: bool
+    rejection_reason: str | None = None

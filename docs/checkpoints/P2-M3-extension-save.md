@@ -1,7 +1,7 @@
 # Milestone P2-M3 Checkpoint — Chrome MV3 Extension 5a ("Save to GetSwydd")
 
 **Branch:** `p2/m3-extension-save` (branched from `main` `478ff41`)  
-**Status:** **PENDING HERO APPROVAL** — Backend (`206/206` pytest, `16/16` eval, `ruff` + `mypy` clean on `171` source files), Frontend (`56/56` vitest, `eslint` + `tsc` + `20/20` routes build), Extension (`tsc` + `7/7` vitest + `wxt build` `.output/chrome-mv3`), and Playwright local-fixture E2E/Axe (`12/12` captures) all green. *(Not tagged `p2-m3-approved` and not merged yet.)*
+**Status:** **PENDING HERO APPROVAL** — Backend (`227/227` pytest, `16/16` eval, `ruff` + `mypy` clean on `173` source files), Frontend (`57/57` vitest, `eslint` + `tsc` + `20/20` routes build), Extension (`tsc` + `8/8` vitest + `wxt build` `.output/chrome-mv3`), and Playwright local-fixture E2E/Axe (`12/12` captures) all green. *(Not tagged `p2-m3-approved` and not merged yet.)*
 
 ---
 
@@ -32,7 +32,11 @@
    - Built [wxt.config.ts](file:///c:/Users/STARK/Documents/GetSwydd/extension/wxt.config.ts) requesting strictly `["activeTab", "scripting", "storage"]` (no `host_permissions`, no `content_scripts`, CSP `script-src 'self'; object-src 'self'`), bundled icons in `extension/public/icon/{16,32,48,128}.png`, and minimal SW [background.ts](file:///c:/Users/STARK/Documents/GetSwydd/extension/src/entrypoints/background.ts).
    - Implemented localhost-only dev URL check (`localhost` / `127.0.0.1` only; arbitrary `https://` rejected) vs locked build-time production API URL ([server-url.ts](file:///c:/Users/STARK/Documents/GetSwydd/extension/src/lib/server-url.ts)), URL policy guard blocking `internshala`/`naukri`/`linkedin`/`chrome://` ([policy.ts](file:///c:/Users/STARK/Documents/GetSwydd/extension/src/lib/policy.ts)), on-click DOM reader preferring selection then `<main>`/`article`/`body` capped at `15,000` chars ([dom-extract.ts](file:///c:/Users/STARK/Documents/GetSwydd/extension/src/lib/dom-extract.ts)), `chrome.storage.local` persistence ([storage.ts](file:///c:/Users/STARK/Documents/GetSwydd/extension/src/lib/storage.ts)), `credentials: "omit"` API client ([api.ts](file:///c:/Users/STARK/Documents/GetSwydd/extension/src/lib/api.ts)), and two-step consent UI ([PopupApp.tsx](file:///c:/Users/STARK/Documents/GetSwydd/extension/src/entrypoints/popup/PopupApp.tsx)): **"Scan this page"** (zero network calls; shows domain + char count + excerpt) -> **"Send for preview"** -> edit -> **"Save to GetSwydd"** -> **"Open in GetSwydd"**.
 
-6. **Documentation:**
+6. **Captured-Job Filter Rejection Reason Exposure (Zero Filter/Scoring Changes):**
+   - Kept `app/matching/filters.py` and `app/matching/scoring.py` completely unmodified; added [capture_reasons.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/app/jobs/capture_reasons.py) (`CAPTURE_FILTER_REASON_MESSAGES` covering all 18 deterministic filter/eligibility/threshold reasons) and exposed `filter_rejection_reason` + `filter_rejection_message` on `CaptureConfirmResponse` ([schemas/capture.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/app/schemas/capture.py)) and `SavedJobItemPublic` ([schemas/match.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/app/schemas/match.py)) via [match_service.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/app/services/match_service.py) & [capture_service.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/app/services/capture_service.py) (strictly `None` for matched jobs).
+   - Surfaced the friendly message + `"Update preferences"` link (`/settings`) on the `/capture` result screen ([capture-workspace.tsx](file:///c:/Users/STARK/Documents/GetSwydd/frontend/src/components/capture-workspace.tsx)), as a wrap-safe chip on `/saved` cards ([saved-jobs-workspace.tsx](file:///c:/Users/STARK/Documents/GetSwydd/frontend/src/components/saved-jobs-workspace.tsx)), and on the extension popup result card ([PopupApp.tsx](file:///c:/Users/STARK/Documents/GetSwydd/extension/src/entrypoints/popup/PopupApp.tsx)).
+
+7. **Documentation:**
    - Recorded `ADR-048` in [docs/decisions.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/decisions.md), WXT `0.21.5` verification in [docs/research.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/research.md), extension data flows in [docs/privacy.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/privacy.md), and `extension_tokens` in [docs/data-model.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/data-model.md).
 
 ---
@@ -41,19 +45,19 @@
 
 - **Backend CI & Eval (`.\.venv\Scripts\`):**
   - `ruff check app tests`: **`All checks passed!`**
-  - `ruff format --check app tests`: **`171 files already formatted`**
-  - `mypy app tests`: **`Success: no issues found in 171 source files`**
-  - `pytest -v` (full unit + Postgres integration suite): **`206 passed, 0 failed`** (`4` pre-existing `httpx` cookie warnings) in **`335.41s (0:05:35)`**. Includes [test_p2_m3_extension_unit.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/unit/test_p2_m3_extension_unit.py) (`3` tests) and [test_p2_m3_extension.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/integration/test_p2_m3_extension.py) (`3` integration tests: `0015` upgrade/downgrade cycle, full isolation/origin/CSRF/IDOR/revoke lifecycle, max active cap/expiry/`DELETE /me` cascade) plus `test_persisted_inapp_notifications_handle_null_apply_url_http_roundtrip`.
+  - `ruff format --check app tests`: **`173 files already formatted`**
+  - `mypy app tests`: **`Success: no issues found in 173 source files`**
+  - `pytest -v` (full unit + Postgres integration suite): **`227 passed, 0 failed`** (`4` pre-existing `httpx` cookie warnings) in **`353.83s (0:05:53)`**. Includes [test_p2_m3_extension_unit.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/unit/test_p2_m3_extension_unit.py) (`3` tests), [test_p2_m3_capture_filter_reasons.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/unit/test_p2_m3_capture_filter_reasons.py) (`20` tests covering every `filters.py` reason literal + all `18` reasons + matched no-message assertion), and [test_p2_m3_extension.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/tests/integration/test_p2_m3_extension.py) (`4` integration tests: `0015` upgrade/downgrade cycle, full isolation/origin/CSRF/IDOR/revoke lifecycle, max active cap/expiry/`DELETE /me` cascade, and unmatched `/captures` + `/extension/captures` + `/jobs/saved` filter reason vs matched no-message check) plus `test_persisted_inapp_notifications_handle_null_apply_url_http_roundtrip`.
   - `python -m evals.run_eval --mode synthetic --split all`: **`16/16` cases passed** (`0` leaks).
 - **Frontend CI (`cd frontend`):**
   - `npm run lint`: **`0` errors**
   - `npm run typecheck`: TypeScript & `next typegen` clean (`0` errors)
-  - `npm test`: **`11 passed (11)`, `56 passed (56)`** (adds [p2-m3-settings-extension.test.tsx](file:///c:/Users/STARK/Documents/GetSwydd/frontend/tests/unit/p2-m3-settings-extension.test.tsx) + carry-forward null-link checks)
+  - `npm test`: **`11 passed (11)`, `57 passed (57)`** (adds [p2-m3-settings-extension.test.tsx](file:///c:/Users/STARK/Documents/GetSwydd/frontend/tests/unit/p2-m3-settings-extension.test.tsx), capture & `/saved` filter-rejection UI checks, plus carry-forward null-link checks)
   - `npm run build`: **`20/20`** routes compiled cleanly.
 - **Extension CI & Manifest/Bundle Audit (`cd extension`):**
   - `npm run typecheck`: **`0` errors**
-  - `npm test` ([extension.test.tsx](file:///c:/Users/STARK/Documents/GetSwydd/extension/tests/extension.test.tsx)): **`1 passed (1)`, `7 passed (7)`** — verifies dev localhost-only vs locked production URLs, prod UI hiding server URL field, DOM extractor (`selection` > `main` > `15k` cap), local refused-platform blocking, built `manifest.json` minimal permissions + zero listing-site URLs/`eval`, **zero `fetch` calls on `"Scan this page"`**, and `429` / revoked `401` handling.
-  - `npm run build` (`wxt build`): **`253.26 kB`** built cleanly into `.output/chrome-mv3/`.
+  - `npm test` ([extension.test.tsx](file:///c:/Users/STARK/Documents/GetSwydd/extension/tests/extension.test.tsx)): **`1 passed (1)`, `8 passed (8)`** — verifies dev localhost-only vs locked production URLs, prod UI hiding server URL field, DOM extractor (`selection` > `main` > `15k` cap), local refused-platform blocking, built `manifest.json` minimal permissions + zero listing-site URLs/`eval`, **zero `fetch` calls on `"Scan this page"`**, unmatched filter rejection + preferences link, and `429` / revoked `401` handling.
+  - `npm run build` (`wxt build`): **`253.73 kB`** built cleanly into `.output/chrome-mv3/`.
 - **Playwright Local-Fixture Chrome MV3 E2E & Axe QA (`verify_p2m3_ui.mjs`, offline `https://jobs-fixture.example/...` via Playwright route + real FastAPI + Next + Postgres + `chromium.launchPersistentContext`):**
   - Confirmed pinned extension ID **`lihlbakgodeimfinabijgafiidaiafgl`**, real DOM extraction on local fixture HTML, Settings token minting, popup Connect (`chrome.storage.local`), `"Scan this page"`, `"Send for preview"`, `"Save to GetSwydd"`, `/jobs/<id>` load, Settings `"Disconnect & revoke"`, and post-revoke `401`.
   - **`12/12` captures** (`p2m3-settings` at `375`/`768`/`1280` px light+dark + `p2m3-popup-{connect,scan,edit,saved}` at `390` px): **`0` Axe violations**, **`0` overflow** (incl. `320px`), **`0` unexpected console errors**.

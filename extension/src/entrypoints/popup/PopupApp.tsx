@@ -411,6 +411,21 @@ export function PopupApp({
           <p className="gs-muted">
             {savedResult.company} · {savedResult.message}
           </p>
+          {!savedResult.already_existed &&
+          !savedResult.matched_immediately &&
+          savedResult.filter_rejection_message ? (
+            <div className="gs-alert gs-alert-warn" data-testid="ext-filter-rejection-banner">
+              <p style={{ margin: 0 }}>{savedResult.filter_rejection_message}</p>
+              <a
+                href={`${connection.appBaseUrl}/settings`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "inherit", fontWeight: 600, textDecoration: "underline", display: "inline-block", marginTop: 4 }}
+              >
+                Update preferences
+              </a>
+            </div>
+          ) : null}
           <p className="gs-muted">
             Remaining private saves today: <strong>{savedResult.captures_remaining_today}</strong>
           </p>

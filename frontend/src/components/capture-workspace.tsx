@@ -284,8 +284,22 @@ export function CaptureWorkspace() {
                   ? "We linked the matching role already in your feed instead of creating a duplicate."
                   : savedResult.matched_immediately
                     ? "Scored and ranked against your confirmed profile on your dashboard."
-                    : "Saved privately. Confirm your profile or review saved openings anytime."}
+                    : savedResult.filter_rejection_message ||
+                      "Saved privately. Confirm your profile or review saved openings anytime."}
               </p>
+              {!savedResult.already_existed &&
+              !savedResult.matched_immediately &&
+              savedResult.filter_rejection_message ? (
+                <div
+                  data-testid="capture-filter-rejection-banner"
+                  className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-warning/35 bg-warning-soft px-3 py-2.5 text-[13px] text-warning-text"
+                >
+                  <span>Want to see openings like this in your main feed?</span>
+                  <Link href="/settings" className="font-semibold underline hover:opacity-85">
+                    Update preferences
+                  </Link>
+                </div>
+              ) : null}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CaptureWorkspace } from "@/components/capture-workspace";
@@ -105,6 +105,90 @@ describe("P2-M2 Student Capture UI, Null Link & Delete Controls", () => {
       expect(screen.getByTestId("capture-success-card")).toBeInTheDocument();
     });
     expect(screen.getByText(/View opening details/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("capture-filter-rejection-banner")).toBeNull();
+  });
+
+  it("shows friendly filter rejection reason with /settings link when capture does not match", async () => {
+    postMock
+      .mockResolvedValueOnce({
+        data: {
+          title: "Mumbai Backend Intern",
+          company: "CoastLabs",
+          location: "Mumbai",
+          location_raw: "Mumbai",
+          is_remote: false,
+          opportunity_type: "internship",
+          apply_url: null,
+          source_label: "Added by you",
+          description_text: "Python FastAPI backend internship in Mumbai.",
+          deadline: null,
+          deadline_source: "none",
+          stipend_min: 30000,
+          stipend_max: 35000,
+          salary_min: null,
+          salary_max: null,
+          currency: "INR",
+          compensation_period: "monthly",
+          required_skills: ["Python", "FastAPI"],
+          preferred_skills: [],
+          min_grad_year: 2027,
+          max_grad_year: 2027,
+          min_experience_years: 0,
+          used_llm: true,
+          llm_fallback_reason: null,
+          duplicate_match: null,
+          preview_remaining_today: 28,
+          captures_remaining_today: 9,
+        },
+        error: null,
+        response: { ok: true, status: 200 },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          job_id: "55555555-5555-4555-8555-555555555555",
+          title: "Mumbai Backend Intern",
+          company: "CoastLabs",
+          source_label: "Added by you",
+          visibility: "private",
+          origin: "user_capture",
+          matched_immediately: false,
+          filter_rejection_reason: "location_mismatch",
+          filter_rejection_message:
+            "Filtered out by your preferred cities or remote settings.",
+          saved_to_tracker: true,
+          already_existed: false,
+          duplicate_kind: null,
+          message: "Added privately to your GetSwydd workspace.",
+          captures_remaining_today: 8,
+        },
+        error: null,
+        response: { ok: true, status: 201 },
+      });
+
+    render(<CaptureWorkspace />);
+
+    fireEvent.change(screen.getByLabelText(/Posting text/i), {
+      target: {
+        value:
+          "Mumbai Backend Intern at CoastLabs building Python FastAPI microservices for 2027 batch.",
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Extract & preview fields/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("capture-preview-form")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save & match opening/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("capture-filter-rejection-banner")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(/Filtered out by your preferred cities or remote settings\./i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Update preferences/i })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
   });
 
   it("handles null apply_url gracefully and shows Delete opening only for private captures", () => {
@@ -157,11 +241,15 @@ describe("P2-M2 Student Capture UI, Null Link & Delete Controls", () => {
     expect(screen.queryByRole("button", { name: /Delete opening/i })).toBeNull();
   });
 
-  it("renders SavedJobsWorkspace with null apply_url gracefully and shows Delete for private items", () => {
+  it("renders SavedJobsWorkspace filter rejection chip with /settings link and hides it on matched jobs", () => {
     const baseSaved = MOCK_SAVED_JOBS_RESPONSE.items[0]!;
     const nullPrivateSaved = {
       ...baseSaved,
       status: "saved" as const,
+      user_status: "saved" as const,
+      match_score: null,
+      filter_rejection_reason: "location_mismatch",
+      filter_rejection_message: "Filtered out by your preferred cities or remote settings.",
       job: {
         ...baseSaved.job,
         id: "77777777-7777-4777-8777-777777777777",
@@ -174,12 +262,41 @@ describe("P2-M2 Student Capture UI, Null Link & Delete Controls", () => {
         is_active: true,
       },
     };
+    const matchedSaved = {
+      ...baseSaved,
+      status: "saved" as const,
+      user_status: "saved" as const,
+      match_score: 78,
+      filter_rejection_reason: null,
+      filter_rejection_message: null,
+      job: {
+        ...baseSaved.job,
+        id: "66666666-6666-4666-8666-666666666666",
+        title: "Matched Captured Role",
+        company: "RiverMesh Labs",
+        origin: "user_capture" as const,
+        visibility: "private" as const,
+        source_label: "Added by you",
+        is_active: true,
+      },
+    };
 
-    render(<SavedJobsWorkspace initialItems={[nullPrivateSaved]} />);
+    render(<SavedJobsWorkspace initialItems={[nullPrivateSaved, matchedSaved]} />);
 
+    const nullCard = screen.getByTestId("saved-job-card-77777777-7777-4777-8777-777777777777");
     expect(screen.getByText(/Null Link Saved Role/i)).toBeInTheDocument();
-    expect(screen.getByText(/Added by you/i)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /^Apply$/i })).toBeNull();
+    expect(screen.getAllByText(/Added by you/i).length).toBeGreaterThanOrEqual(2);
+    expect(within(nullCard).queryByRole("link", { name: /^Apply$/i })).toBeNull();
     expect(screen.getByRole("button", { name: /Delete Null Link Saved Role/i })).toBeInTheDocument();
+    expect(
+      screen.getByTestId("saved-filter-reason-77777777-7777-4777-8777-777777777777"),
+    ).toHaveTextContent("Filtered out by your preferred cities or remote settings.");
+    expect(screen.getByRole("link", { name: /Update preferences/i })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
+    expect(
+      screen.queryByTestId("saved-filter-reason-66666666-6666-4666-8666-666666666666"),
+    ).toBeNull();
   });
 });

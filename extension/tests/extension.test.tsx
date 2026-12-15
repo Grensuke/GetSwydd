@@ -285,9 +285,103 @@ describe("P2-M3 Popup Two-Step Explicit Scan, No Bookmark Toggle & Error States"
     await waitFor(() => {
       expect(screen.getByTestId("saved-success-view")).toBeInTheDocument();
     });
+    expect(screen.queryByTestId("ext-filter-rejection-banner")).toBeNull();
     expect(screen.getByRole("link", { name: /Open in GetSwydd/i })).toHaveAttribute(
       "href",
       "http://localhost:3000/jobs/88888888-8888-4888-8888-888888888888",
+    );
+  });
+
+  it("displays friendly filter rejection notice with preferences link on unmatched capture", async () => {
+    const postingText =
+      "Low Stipend Intern at SmallOrg Bengaluru. Python FastAPI PostgreSQL stipend Rs 5,000/month for 2027 batch.";
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            title: "Low Stipend Intern",
+            company: "SmallOrg",
+            location: "Bengaluru",
+            location_raw: "Bengaluru",
+            is_remote: false,
+            opportunity_type: "internship",
+            apply_url: "https://unstop.com/internships/smallorg-1",
+            source_label: "Source: Unstop",
+            description_text: postingText,
+            deadline: null,
+            deadline_source: "none",
+            stipend_min: 5000,
+            stipend_max: 5000,
+            salary_min: null,
+            salary_max: null,
+            currency: "INR",
+            compensation_period: "monthly",
+            required_skills: ["Python", "FastAPI", "PostgreSQL"],
+            preferred_skills: [],
+            min_grad_year: 2027,
+            max_grad_year: 2027,
+            min_experience_years: 0,
+            used_llm: true,
+            llm_fallback_reason: null,
+            duplicate_match: null,
+            preview_remaining_today: 29,
+            captures_remaining_today: 10,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            job_id: "44444444-4444-4444-8444-444444444444",
+            title: "Low Stipend Intern",
+            company: "SmallOrg",
+            source_label: "Source: Unstop",
+            visibility: "private",
+            origin: "user_capture",
+            matched_immediately: false,
+            filter_rejection_reason: "stipend_below_min",
+            filter_rejection_message:
+              "Filtered out because the stipend is below your minimum INR preference.",
+            saved_to_tracker: false,
+            already_existed: false,
+            duplicate_kind: null,
+            message: "Added privately to your GetSwydd workspace.",
+            captures_remaining_today: 9,
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    render(
+      <PopupApp
+        buildEnv={{ buildTarget: "local-dev" }}
+        loadActiveTab={async () => makeTab("https://unstop.com/internships/smallorg-1", postingText)}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("scan-step-view")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Scan this page/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("local-scan-summary")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Send for preview/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-preview-view")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save to GetSwydd/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ext-filter-rejection-banner")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("ext-filter-rejection-banner")).toHaveTextContent(
+      "Filtered out because the stipend is below your minimum INR preference.",
+    );
+    expect(screen.getByRole("link", { name: /Update preferences/i })).toHaveAttribute(
+      "href",
+      "http://localhost:3000/settings",
     );
   });
 
