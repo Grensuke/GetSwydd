@@ -263,7 +263,7 @@
 - `enrichment_prompt_version` `VARCHAR(32) NULL` *(`0010_jobs_enrichment`)*
 - `enrichment_attempts` `INTEGER NOT NULL DEFAULT 0 CHECK (enrichment_attempts >= 0)` *(`0010_jobs_enrichment`; max 3 before manual/content-change reset)*
 - `enrichment_error` `TEXT NULL` *(`0010_jobs_enrichment`; credential-redacted last failure)*
-- `embedding` `vector(1536) NULL` *(populated in M6)*
+- `embedding` `vector(384) NULL` *(local `BAAI/bge-small-en-v1.5` since `0016`; pre-`0016` Gemini vectors archived in `embedding_legacy_1536`)*
 - `embedding_model` `VARCHAR(96) NULL`
 - `embedding_content_hash` `VARCHAR(64) NULL` *(`0010_jobs_enrichment`)*
 - `embedding_dim` `INTEGER NULL CHECK (embedding_dim IS NULL OR embedding_dim > 0)` *(`0010_jobs_enrichment`)*
@@ -373,3 +373,29 @@
   - `ix_notifications_user_inapp` on `(user_id, channel, created_at DESC)`
   - `ix_notifications_user_unread` partial index on `(user_id, read_at) WHERE channel = 'inapp' AND status = 'sent'`
   - `ix_notifications_pending_due` partial index on `(status, scheduled_for, next_retry_at) WHERE status = 'pending'`
+
+---
+
+## Milestone P2-M4a / P2-M4b Local Vector Migration & Apply Kit Schema (`0016`–`0017`)
+
+### `0016_p2_m4_local_embedding_dim` (`jobs` & `profiles`)
+- Migrates active `embedding` column on both `jobs` and `profiles` from `VECTOR(1536)` to `VECTOR(384)` (`BAAI/bge-small-en-v1.5`, MIT) with recreated `HNSW (m=16, ef_construction=64, vector_cosine_ops)` indexes.
+- Archives pre-migration `1536`-d Gemini vectors in unindexed `embedding_legacy_1536` + legacy metadata (`embedding_legacy_model`, `embedding_legacy_dim`, `embedding_legacy_content_hash`) so `alembic downgrade` restores `1536`-d vectors without API re-calls.
+
+### `application_answers` (`0017_p2_m4b_apply_kit`)
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `user_id` `UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE`
+- Encrypted sensitive columns (AES-256-GCM `v1:<b64>`, AAD `user:<user_id>:field:<name>`): `phone_encrypted TEXT NULL`, `mailing_address_encrypted TEXT NULL`, `custom_answers_encrypted TEXT NULL` *(bounded up to 30 reusable Q&A objects; **never** sent to any LLM or embedding model)*
+- Canonical non-DPDP-forbidden fields: `city VARCHAR(120)`, `postal_code VARCHAR(16)`, `work_authorization VARCHAR(64)` (`india_authorized | requires_sponsorship | other_note`), `work_authorization_note VARCHAR(200)`, `notice_period_days INTEGER CHECK (0..365)`, `earliest_join_date DATE`, `willing_to_relocate BOOLEAN`, `cgpa_scale_10 NUMERIC(4,2) CHECK (0..10)`, `linkedin_url`, `github_url`, `portfolio_url`
+- Consent & timestamps: `consent_version VARCHAR(64)`, `consent_at TIMESTAMPTZ`, `last_confirmed_at TIMESTAMPTZ`, `created_at`, `updated_at`
+
+### `applications` (`0017_p2_m4b_apply_kit`)
+- `id` `UUID PRIMARY KEY`, `user_id` `UUID REFERENCES users(id) ON DELETE CASCADE`, `job_id` `UUID REFERENCES jobs(id) ON DELETE CASCADE`, `UNIQUE (user_id, job_id)`
+- `profile_id` / `resume_id` `UUID NULL ON DELETE SET NULL`, `status` (`draft | awaiting_approval | approved | submitted | confirmed | failed | cancelled`), `provider_kind` (`guided_form | automated_ats`), `target_apply_url TEXT NULL`, `answers_snapshot_json JSONB`, `approved_at`, `submitted_at`, `cancelled_at`
+
+### `application_approval_logs` (`0017_p2_m4b_apply_kit`)
+- `id` `UUID PRIMARY KEY`, `application_id` `UUID REFERENCES applications(id) ON DELETE CASCADE`, `user_id` `UUID REFERENCES users(id) ON DELETE CASCADE`
+- `event_type VARCHAR(48) CHECK IN ('manual_applied_confirmation', 'manual_applied_undone', 'extension_autofill_confirmed', 'gmail_send_approved')`
+- `profile_id` / `resume_id` `UUID NULL ON DELETE SET NULL`, `target_apply_url TEXT NULL`, `payload_hmac_sha256 VARCHAR(64)`, `explicit_consent_version VARCHAR(64)`, `note VARCHAR(300)`, `approved_at TIMESTAMPTZ DEFAULT NOW()`
+- **Append-Only DB Guard:** `trg_application_approval_logs_append_only` (`BEFORE UPDATE OR DELETE`) rejects all `UPDATE`s and rejects `DELETE`s unless `trg_users_erasure_cascade` / `AccountRepository.delete_user_cascade` marks the transaction for `user_id` erasure.
+
