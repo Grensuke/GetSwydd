@@ -21,6 +21,7 @@ from app.llm.base import (
 from app.llm.fake_client import FakeLLMClient
 from app.llm.gemini_client import GeminiClient
 from app.llm.groq_client import GroqClient
+from app.llm.local_embedder import LocalEmbeddingClient
 from app.llm.privacy import assert_gemini_privacy_allowed
 
 TelemetryWriter = Callable[..., Awaitable[None]]
@@ -54,12 +55,14 @@ class LLMRouter:
         primary: LLMClient | None = None,
         fallback: LLMClient | None = None,
         profile_repo: ProfileRepository | None = None,
+        embed_client: LLMClient | LocalEmbeddingClient | None = None,
     ) -> None:
         self._settings = settings
         default_primary, default_fallback = build_default_clients(settings)
         self._primary = primary or default_primary
         self._fallback = fallback if fallback is not None else default_fallback
         self._profile_repo = profile_repo
+        self._embed_client = embed_client
 
     async def _log_attempt(
         self,
@@ -239,11 +242,22 @@ class LLMRouter:
         ctx: LLMCallContext,
         task_type: str = "RETRIEVAL_DOCUMENT",
     ) -> EmbeddingResult:
-        """Embed texts using Gemini (or FakeLLMClient when LLM_PRIMARY_PROVIDER=fake)."""
-        target: LLMClient = (
-            self._primary
-            if self._primary.provider_name in {"gemini", "fake"}
-            else (self._fallback or GeminiClient(self._settings))
+        """Embed texts using local ONNX, Gemini, or FakeLLMClient per Settings."""
+        target: LLMClient | LocalEmbeddingClient
+        if self._embed_client is not None:
+            target = self._embed_client
+        elif self._settings.embedding_provider == "local" and self._primary.provider_name != "fake":
+            target = LocalEmbeddingClient(self._settings)
+        else:
+            target = (
+                self._primary
+                if self._primary.provider_name in {"gemini", "fake"}
+                else (self._fallback or GeminiClient(self._settings))
+            )
+        target_model = (
+            target.spec.model_name
+            if isinstance(target, LocalEmbeddingClient)
+            else self._settings.embedding_model
         )
         try:
             res = await target.embed(texts=texts, ctx=ctx, task_type=task_type)
@@ -251,7 +265,7 @@ class LLMRouter:
             await self._log_attempt(
                 purpose=ctx.purpose,
                 provider=target.provider_name,
-                model=self._settings.embedding_model,
+                model=target_model,
                 prompt_version=ctx.prompt_version,
                 input_tokens=0,
                 output_tokens=0,

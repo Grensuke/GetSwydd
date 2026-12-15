@@ -76,8 +76,15 @@ class Settings(BaseSettings):
     llm_fallback_model_strong: str = "gemini-3.8-flash"
     gemini_thinking_level: Literal["minimal", "low", "medium", "high"] = "low"
 
+    embedding_provider: Literal["gemini", "local", "fake"] = "gemini"
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 1536
+    local_embedding_model: str = "BAAI/bge-small-en-v1.5"
+    local_embedding_revision: str = "aa8f8b060edb00e03bfdd08813a2949946c8ba55"
+    local_embedding_cache_dir: str = "./model_cache/embeddings"
+    local_embedding_local_files_only: bool = False
+    local_embedding_threads: int = 4
+    local_embedding_batch_size: int = 32
 
     # Per-provider Rate Limits & Budget Caps
     groq_rpm_limit: int = 30

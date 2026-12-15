@@ -1,4 +1,4 @@
-.PHONY: up down logs migrate dev-backend dev-worker dev-frontend test lint ui-check fixtures eval seed run-daily
+.PHONY: up down logs migrate dev-backend dev-worker dev-frontend test lint ui-check fixtures eval seed run-daily fetch-embeddings
 
 up:
 	@if [ ! -f .env ]; then cp .env.example .env; fi
@@ -44,3 +44,6 @@ seed:
 
 run-daily:
 	cd backend && uv run python -m app.cli run-daily
+
+fetch-embeddings:
+	cd backend && uv run python -m app.cli fetch-embedding-model

@@ -996,5 +996,42 @@ def seed_dev_notifications_cmd(
     asyncio.run(_run(), loop_factory=selector_loop_factory)
 
 
+@cli.command("fetch-embedding-model")
+def fetch_embedding_model_cmd(
+    model_name: Annotated[
+        str | None,
+        typer.Option(help="Approved local model name (defaults to LOCAL_EMBEDDING_MODEL)"),
+    ] = None,
+    revision: Annotated[
+        str | None,
+        typer.Option(help="Pinned Hugging Face commit SHA (defaults to spec/config revision)"),
+    ] = None,
+) -> None:
+    """Download and verify a pinned local ONNX embedding model for offline runtime use."""
+    from app.llm.local_embedder import (
+        ensure_pinned_model_cached,
+        resolve_local_model_spec,
+    )
+
+    settings = get_settings()
+    target_model = model_name or settings.local_embedding_model
+    spec = resolve_local_model_spec(target_model)
+    effective_rev = revision or (
+        settings.local_embedding_revision
+        if target_model == settings.local_embedding_model
+        else spec.default_revision
+    )
+    resolved_dir = ensure_pinned_model_cached(
+        model_name=spec.model_name,
+        cache_dir=settings.local_embedding_cache_dir,
+        revision=effective_rev,
+        local_files_only=False,
+    )
+    typer.echo(
+        f"fetch-embedding-model model={spec.model_name} dim={spec.dimension} "
+        f"license={spec.license_id} revision={effective_rev} path={resolved_dir}"
+    )
+
+
 if __name__ == "__main__":
     cli()
