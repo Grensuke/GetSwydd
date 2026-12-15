@@ -1,5 +1,6 @@
 """FastAPI dependencies for authentication and scoped user resolution."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -10,6 +11,8 @@ from app.core.config import Settings, get_settings
 from app.core.errors import ForbiddenError, UnauthorizedError
 from app.core.security import (
     ACCESS_COOKIE_NAME,
+    EXTENSION_APPLY_CONFIRM_SCOPE,
+    EXTENSION_APPLY_READ_SCOPE,
     EXTENSION_CAPTURE_SCOPE,
     EXTENSION_TOKEN_PREFIX,
     decode_access_token,
@@ -65,9 +68,11 @@ async def get_optional_user(
     return user
 
 
-async def get_extension_capture_auth(
+async def _authenticate_extension_bearer(
     request: Request,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession,
+    *,
+    required_scope: str | None,
 ) -> ExtensionAuthContext:
     """Authenticate an extension caller strictly by scoped Bearer token (never cookies)."""
     auth_header = request.headers.get("Authorization") or ""
@@ -109,12 +114,36 @@ async def get_extension_capture_auth(
             "Account is no longer active.",
             code="EXTENSION_TOKEN_INVALID",
         )
-    if EXTENSION_CAPTURE_SCOPE not in (token_row.scopes or []):
+    if required_scope is not None and required_scope not in (token_row.scopes or []):
         raise ForbiddenError(
-            "Extension token lacks required capture:write scope.",
+            f"Extension token lacks required {required_scope} scope.",
             code="EXTENSION_SCOPE_DENIED",
         )
 
     token_row.last_used_at = now_utc
     await session.commit()
     return ExtensionAuthContext(user=user, token=token_row)
+
+
+def require_extension_scope(
+    required_scope: str | None,
+) -> Callable[..., Awaitable[ExtensionAuthContext]]:
+    """Build a FastAPI dependency enforcing a specific Bearer extension scope."""
+
+    async def _dependency(
+        request: Request,
+        session: AsyncSession = Depends(get_db_session),
+    ) -> ExtensionAuthContext:
+        return await _authenticate_extension_bearer(
+            request,
+            session,
+            required_scope=required_scope,
+        )
+
+    return _dependency
+
+
+get_extension_any_auth = require_extension_scope(None)
+get_extension_capture_auth = require_extension_scope(EXTENSION_CAPTURE_SCOPE)
+get_extension_apply_read_auth = require_extension_scope(EXTENSION_APPLY_READ_SCOPE)
+get_extension_apply_confirm_auth = require_extension_scope(EXTENSION_APPLY_CONFIRM_SCOPE)

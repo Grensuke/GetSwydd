@@ -61,6 +61,8 @@ async def create_extension_token(
     return await _service(session_factory, settings).create_token(
         user_id=current_user.id,
         name=payload.name,
+        scopes=list(payload.scopes),
+        expires_days=payload.expires_days,
     )
 
 

@@ -101,5 +101,5 @@ async def test_extension_scope_denied_when_capture_write_missing(
     }
     req = Request(scope)
     with pytest.raises(ForbiddenError) as exc_info:
-        await get_extension_capture_auth(request=req, session=_NoopSession())  # type: ignore[arg-type]
+        await get_extension_capture_auth(request=req, session=_NoopSession())
     assert exc_info.value.code == "EXTENSION_SCOPE_DENIED"

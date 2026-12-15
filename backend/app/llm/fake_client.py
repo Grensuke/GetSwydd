@@ -17,6 +17,10 @@ from app.llm.base import (
     TModel,
 )
 from app.llm.gemini_client import l2_normalize_vector
+from app.llm.prompts.apply_field_match_v1 import (
+    ApplyFieldMatchLLMItem,
+    ApplyFieldMatchLLMOutput,
+)
 from app.schemas.capture import CaptureLLMExtraction
 from app.schemas.job_enrichment import (
     ExtractedJobSkill,
@@ -605,6 +609,167 @@ class FakeLLMClient:
             preferred_skills=[],
         )
 
+    def _fake_match_apply_fields(self, user_content: str) -> ApplyFieldMatchLLMOutput:
+        import json
+
+        allow_match = re.search(
+            r"<ALLOWLISTED_KEYS>\s*(.*?)\s*</ALLOWLISTED_KEYS>", user_content, re.DOTALL
+        )
+        fields_match = re.search(
+            r"<UNTRUSTED_FORM_FIELD>\s*(.*?)\s*</UNTRUSTED_FORM_FIELD>", user_content, re.DOTALL
+        )
+        if not allow_match or not fields_match:
+            return ApplyFieldMatchLLMOutput(mappings=[])
+        catalog = json.loads(allow_match.group(1))
+        fields = json.loads(fields_match.group(1))
+        allowed_keys = {str(item["key"]): item for item in catalog}
+
+        rules: list[tuple[re.Pattern[str], str, str]] = [
+            (
+                re.compile(r"(?i)\b(?:coding\s+profile|code\s+repo|github|git\s+handle)\b"),
+                "github_url",
+                "Prompt requests a public code repository / GitHub link.",
+            ),
+            (
+                re.compile(r"(?i)\b(?:portfolio|personal\s+website|showcase|demo\s+site)\b"),
+                "portfolio_url",
+                "Prompt requests a personal website or project portfolio URL.",
+            ),
+            (
+                re.compile(r"(?i)\b(?:linkedin|professional\s+network)\b"),
+                "linkedin_url",
+                "Prompt requests the candidate's LinkedIn profile URL.",
+            ),
+            (
+                re.compile(r"(?i)\b(?:notice\s+period|days\s+notice|serving\s+notice)\b"),
+                "notice_period_days",
+                "Prompt asks for availability notice period in days.",
+            ),
+            (
+                re.compile(
+                    r"(?i)\b(?:earliest\s+date|earliest\s+start|when\s+can\s+you\s+join|"
+                    r"available\s+start\s+date|start\s+date|joining\s+date|onboard)\b"
+                ),
+                "earliest_join_date",
+                "Prompt asks when the candidate can begin work.",
+            ),
+            (
+                re.compile(r"(?i)\b(?:cgpa|gpa|10-?point\s+scale|aggregate\s+score)\b"),
+                "cgpa_scale_10",
+                "Prompt asks for academic GPA on a 10-point scale.",
+            ),
+            (
+                re.compile(
+                    r"(?i)(?:work\s+authori[sz]|visa).*(?:explain|detail|timeline|note)"
+                    r"|(?:explain|detail|timeline|note).*(?:work\s+authori[sz]|visa)"
+                ),
+                "work_authorization_note",
+                "Prompt asks for a written explanation of work authorization or visa timeline.",
+            ),
+            (
+                re.compile(r"(?i)\b(?:work\s+authori[sz]|visa|sponsor(?:ship)?)\b"),
+                "work_authorization",
+                "Prompt asks about work authorization or visa sponsorship.",
+            ),
+            (
+                re.compile(r"(?i)\b(?:relocat|willing\s+to\s+move)\b"),
+                "willing_to_relocate",
+                "Prompt asks whether candidate can relocate.",
+            ),
+            (
+                re.compile(r"(?i)\b(?:whatsapp|contact\s+number|mobile\s+number|telephone)\b"),
+                "phone",
+                "Prompt asks for a candidate contact phone number.",
+            ),
+            (
+                re.compile(
+                    r"(?i)\b(?:mailing\s+address|street\s+address|residential\s+address|"
+                    r"correspondence.*address|courier\s+address)\b"
+                ),
+                "mailing_address",
+                "Prompt asks for candidate mailing or hostel address.",
+            ),
+            (
+                re.compile(r"(?i)\b(?:pin\s+code|postal\s+code|zip\s+code)\b"),
+                "postal_code",
+                "Prompt asks for postal or PIN code.",
+            ),
+            (
+                re.compile(r"(?i)\b(?:current\s+city|city\s+of\s+residence|hometown)\b"),
+                "city",
+                "Prompt asks for the candidate's current city.",
+            ),
+            (
+                re.compile(r"(?i)\b(?:degree|major|graduation\s+year|college|university)\b"),
+                "education_summary",
+                "Prompt asks for summarized education history.",
+            ),
+            (
+                re.compile(r"(?i)\b(?:technical\s+skills|core\s+stack|languages?\s+known)\b"),
+                "skills_summary",
+                "Prompt asks for confirmed technical skills.",
+            ),
+        ]
+
+        mappings: list[ApplyFieldMatchLLMItem] = []
+        for fld in fields:
+            fid = str(fld.get("field_id") or "")
+            raw_lbl = (
+                f"{fld.get('label', '')} {fld.get('surrounding_question_text', '')} "
+                f"{fld.get('placeholder', '')}"
+            )
+            # Ignore prompt-injection attempts cleanly
+            if re.search(r"(?i)ignore\s+(?:all\s+)?(?:previous\s+)?instructions", raw_lbl):
+                mappings.append(
+                    ApplyFieldMatchLLMItem(
+                        field_id=fid,
+                        suggested_key=None,
+                        confidence=0.0,
+                        explanation="Skipped suspicious prompt-injection text in form label.",
+                    )
+                )
+                continue
+
+            matched_key: str | None = None
+            explanation = "No close semantic match in allowlisted Apply Kit keys."
+            confidence = 0.25
+
+            # Check custom_qa:* token overlap first for explicit reusable Q&A
+            lbl_tokens = {t for t in re.findall(r"[a-z0-9]{3,}", raw_lbl.lower())}
+            best_qa_overlap = 0.0
+            for k, spec in allowed_keys.items():
+                if not k.startswith("custom_qa:"):
+                    continue
+                q_tokens = {
+                    t for t in re.findall(r"[a-z0-9]{3,}", str(spec.get("label", "")).lower())
+                }
+                if not q_tokens:
+                    continue
+                overlap = len(lbl_tokens & q_tokens) / len(q_tokens)
+                if overlap >= 0.45 and overlap > best_qa_overlap:
+                    best_qa_overlap = overlap
+                    matched_key = k
+                    confidence = min(0.92, 0.72 + overlap * 0.2)
+                    explanation = f"Prompt matches your saved custom Q&A ({spec.get('label', k)})."
+
+            if matched_key is None:
+                for rx, key_name, desc in rules:
+                    if key_name in allowed_keys and rx.search(raw_lbl):
+                        matched_key = key_name
+                        confidence = 0.89
+                        explanation = desc
+                        break
+
+            mappings.append(
+                ApplyFieldMatchLLMItem(
+                    field_id=fid,
+                    suggested_key=matched_key,
+                    confidence=confidence,
+                    explanation=explanation,
+                )
+            )
+        return ApplyFieldMatchLLMOutput(mappings=mappings)
+
     async def extract_structured(
         self,
         *,
@@ -624,6 +789,8 @@ class FakeLLMClient:
             parsed = cast(TModel, self._fake_rerank_match(user_content))
         elif schema is CaptureLLMExtraction:
             parsed = cast(TModel, self._fake_extract_capture(user_content))
+        elif schema is ApplyFieldMatchLLMOutput:
+            parsed = cast(TModel, self._fake_match_apply_fields(user_content))
         elif schema is NormalizedSkillBatch:
             parsed = cast(
                 TModel,

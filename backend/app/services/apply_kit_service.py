@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID, uuid4
 
 from app.core.config import Settings
@@ -131,6 +131,47 @@ def _to_record_public(app_row: Application) -> ApplicationRecordPublic:
         created_at=app_row.created_at,
         updated_at=app_row.updated_at,
     )
+
+
+def extract_profile_apply_context(
+    profile: Profile | None,
+    skills: list[ProfileSkill],
+) -> tuple[str | None, str | None, dict[str, Any]]:
+    """Extract (education_summary, skills_text, contact_links) without duplicating logic."""
+    profile_json: dict[str, Any] = (
+        dict(profile.profile_json) if profile and profile.profile_json else {}
+    )
+    contact_links: dict[str, Any] = {}
+    raw_contact = profile_json.get("contact")
+    if isinstance(raw_contact, dict):
+        raw_links = raw_contact.get("links")
+        if isinstance(raw_links, dict):
+            contact_links = raw_links
+
+    edu_summary: str | None = None
+    raw_edu = profile_json.get("education")
+    if isinstance(raw_edu, list) and raw_edu:
+        first = raw_edu[0]
+        if isinstance(first, dict):
+            parts = [
+                str(first.get(k) or "").strip()
+                for k in ("degree", "field_of_study", "institution")
+                if str(first.get(k) or "").strip()
+            ]
+            grad_y = first.get("graduation_year")
+            if grad_y:
+                parts.append(f"Class of {grad_y}")
+            if parts:
+                edu_summary = " · ".join(parts)
+
+    skill_names = [
+        (s.normalized_name or s.raw_name or "").strip()
+        for s in skills
+        if (s.normalized_name or s.raw_name)
+    ]
+    deduped_skills = list(dict.fromkeys(skill_names))[:15]
+    skills_text = ", ".join(deduped_skills) if deduped_skills else None
+    return edu_summary, skills_text, contact_links
 
 
 def _to_approval_log_public(log_row: ApplicationApprovalLog) -> ApprovalLogPublic:
@@ -366,39 +407,7 @@ class ApplyKitService:
         resume: Resume | None,
         answers: ApplicationAnswersPublic,
     ) -> list[ApplyChecklistItem]:
-        profile_json: dict[str, Any] = (
-            dict(profile.profile_json) if profile and profile.profile_json else {}
-        )
-        contact_links: dict[str, Any] = {}
-        raw_contact = profile_json.get("contact")
-        if isinstance(raw_contact, dict):
-            raw_links = raw_contact.get("links")
-            if isinstance(raw_links, dict):
-                contact_links = raw_links
-
-        edu_summary: str | None = None
-        raw_edu = profile_json.get("education")
-        if isinstance(raw_edu, list) and raw_edu:
-            first = raw_edu[0]
-            if isinstance(first, dict):
-                parts = [
-                    str(first.get(k) or "").strip()
-                    for k in ("degree", "field_of_study", "institution")
-                    if str(first.get(k) or "").strip()
-                ]
-                grad_y = first.get("graduation_year")
-                if grad_y:
-                    parts.append(f"Class of {grad_y}")
-                if parts:
-                    edu_summary = " · ".join(parts)
-
-        skill_names = [
-            (s.normalized_name or s.raw_name or "").strip()
-            for s in skills
-            if (s.normalized_name or s.raw_name)
-        ]
-        deduped_skills = list(dict.fromkeys(skill_names))[:15]
-        skills_text = ", ".join(deduped_skills) if deduped_skills else None
+        edu_summary, skills_text, contact_links = extract_profile_apply_context(profile, skills)
 
         city_pin = (
             " ".join(
@@ -592,13 +601,13 @@ class ApplyKitService:
             raise NotFoundError("Job not found.", code="JOB_NOT_FOUND")
         return job
 
-    def _compute_approval_hmac(
+    def compute_approval_hmac(
         self,
         *,
         user_id: UUID,
         application: Application,
         job_id: UUID,
-        event_type: Literal["manual_applied_confirmation", "manual_applied_undone"],
+        event_type: ApprovalEventType,
         answers: ApplicationAnswersPublic,
         checked_keys: list[str],
         cover_note: str | None,
@@ -772,7 +781,7 @@ class ApplyKitService:
         app_row.cancelled_at = None
         await self.repo.session.flush()
 
-        digest = self._compute_approval_hmac(
+        digest = self.compute_approval_hmac(
             user_id=user_id,
             application=app_row,
             job_id=job.id,
@@ -837,7 +846,7 @@ class ApplyKitService:
         checked = [str(k) for k in snap.get("checked_keys", []) if isinstance(k, str)]
         cover = snap.get("cover_note") if isinstance(snap.get("cover_note"), str) else None
 
-        digest = self._compute_approval_hmac(
+        digest = self.compute_approval_hmac(
             user_id=user_id,
             application=app_row,
             job_id=job.id,

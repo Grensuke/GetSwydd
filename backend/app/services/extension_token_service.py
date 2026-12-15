@@ -7,7 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.core.errors import NotFoundError, RateLimitExceededError
-from app.core.security import EXTENSION_CAPTURE_SCOPE, generate_extension_token
+from app.core.security import (
+    EXTENSION_APPLY_CONFIRM_SCOPE,
+    EXTENSION_APPLY_READ_SCOPE,
+    EXTENSION_CAPTURE_SCOPE,
+    generate_extension_token,
+)
 from app.db.models.user import ExtensionToken
 from app.db.repositories.extension_token_repo import ExtensionTokenRepository
 from app.db.repositories.job_repo import JobRepository
@@ -61,10 +66,25 @@ class ExtensionTokenService:
         *,
         user_id: UUID,
         name: str,
+        scopes: list[str] | None = None,
+        expires_days: int | None = None,
     ) -> ExtensionTokenCreateResponse:
-        """Mint one new capture:write extension token if under the user's active cap."""
+        """Mint one scoped extension token with least-privilege default expiry."""
+        requested_scopes = list(dict.fromkeys(scopes or [EXTENSION_CAPTURE_SCOPE]))
+        if not requested_scopes:
+            requested_scopes = [EXTENSION_CAPTURE_SCOPE]
+        has_apply_scope = any(
+            s in {EXTENSION_APPLY_READ_SCOPE, EXTENSION_APPLY_CONFIRM_SCOPE}
+            for s in requested_scopes
+        )
+        default_days = (
+            self.settings.extension_apply_token_days
+            if has_apply_scope
+            else self.settings.extension_token_days
+        )
+        effective_days = max(1, expires_days if expires_days is not None else default_days)
         now_utc = datetime.now(UTC)
-        expires_at = now_utc + timedelta(days=max(1, self.settings.extension_token_days))
+        expires_at = now_utc + timedelta(days=effective_days)
         async with self.session_factory() as db, db.begin():
             repo = ExtensionTokenRepository(db)
             active_count = await repo.count_active_for_user(user_id, now_utc=now_utc)
@@ -80,13 +100,17 @@ class ExtensionTokenService:
                 name=name,
                 token_prefix=prefix,
                 token_hash=token_hash,
-                scopes=[EXTENSION_CAPTURE_SCOPE],
+                scopes=requested_scopes,
                 expires_at=expires_at,
             )
             await repo.add_audit_event(
                 user_id=user_id,
                 event="extension_token_created",
-                meta_json={"token_id": str(row.id)},
+                meta_json={
+                    "token_id": str(row.id),
+                    "scopes": ",".join(requested_scopes),
+                    "expires_days": effective_days,
+                },
             )
             return ExtensionTokenCreateResponse(
                 token=_to_public(row, now_utc=now_utc),

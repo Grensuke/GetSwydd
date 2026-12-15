@@ -6,15 +6,32 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-ExtensionScope = Literal["capture:write"]
+ExtensionScope = Literal["capture:write", "apply:read", "apply:confirm"]
 
 
 class ExtensionTokenCreateRequest(BaseModel):
-    """Create a scoped browser extension bearer token."""
+    """Create a scoped browser extension bearer token with least-privilege defaults."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(default="Chrome Extension", min_length=2, max_length=80)
+    scopes: list[ExtensionScope] = Field(
+        default=["capture:write"],
+        min_length=1,
+        max_length=3,
+    )
+    expires_days: Literal[30, 90] | None = None
+
+    @field_validator("scopes")
+    @classmethod
+    def _dedupe_scopes(cls, value: list[ExtensionScope]) -> list[ExtensionScope]:
+        seen: list[ExtensionScope] = []
+        for scope in value:
+            if scope not in seen:
+                seen.append(scope)
+        if not seen:
+            raise ValueError("At least one extension scope is required.")
+        return seen
 
     @field_validator("name")
     @classmethod
