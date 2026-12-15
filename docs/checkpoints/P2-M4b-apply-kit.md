@@ -1,8 +1,8 @@
 # Milestone P2-M4b Checkpoint — Local Vector Migration (`0016`), Encrypted Answers Store, Apply Kit Checklist & Append-Only Approval Logs (`0017`)
 
 **Branch:** `p2/m4b-apply-kit` (branched from `main` `7fbf79a`, tagged `p2-m4a-approved`)  
-**Status:** **PENDING APPROVAL (STOPPED BEFORE `P2-M4c` AI DRAFTS)**  
-**AI / LLM Usage in P2-M4b:** **Zero LLM calls** (all Apply Kit workflows, copy checklists, custom Q&A templates, and approval logs are 100% deterministic; `P2-M4c` AI free-text drafts are NOT started).
+**Status:** **APPROVED (`p2-m4b-approved`)** — Verified manually by Hero after testing; `P2-M4c` moved to deferred list; next milestone is `P2-M5` (Chrome extension 5b/5c autofill).  
+**AI / LLM Usage in P2-M4b:** **Zero LLM calls** (all Apply Kit workflows, copy checklists, custom Q&A templates, and approval logs are 100% deterministic; `P2-M4c` AI free-text drafts are deferred).
 
 ---
 
@@ -88,8 +88,8 @@
 
 ---
 
-## 4. Next Step Gate (Waiting for Hero's Approval)
+## 4. Approval & Deferred Scope (`P2-M4c` Deferred)
 
-- `P2-M4b` is ready for review on branch `p2/m4b-apply-kit` (not yet tagged or merged).
-- **`P2-M4c` (optional Groq AI free-text drafts) has NOT been started.**
-- Upon Hero's approval, next actions will be tagging `p2-m4b-approved` / merging `p2/m4b-apply-kit`, and confirming whether to proceed with optional `P2-M4c` or move directly to `P2-M5` (Chrome extension autofill).
+- **`P2-M4b` Approved (`p2-m4b-approved`):** Hero manually verified the encrypted Apply Kit answers store, checklist/copy UI, and `"Mark as applied"` / `"Undo"` approval logs and approved merging `p2/m4b-apply-kit` into `main`.
+- **Deferred to Backlog (`P2-M4c`):** On-demand Groq free-text answer drafting is **explicitly deferred** (`do not start`); zero AI calls exist in Apply Kit today.
+- **Next Milestone:** **`P2-M5` Planning** ([P2-M5-plan.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/checkpoints/P2-M5-plan.md)) — Chrome MV3 extension form autofill (5b/5c) using `activeTab` + on-click injection only.
