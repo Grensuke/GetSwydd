@@ -1,8 +1,8 @@
 # Milestone P2-M4a Checkpoint — Local ONNX Embeddings Benchmark & Quality Check
 
 **Branch:** `p2/m4a-local-embeddings` (branched from `main` `5e2fb2e`)  
-**Status:** **READY FOR REVIEW (Paused Before Migration `0016` — Awaiting Hero's Benchmark Approval)**  
-**Database Schema State:** **Unchanged (`Vector(1536)` preserved; zero migrations written or run yet per Hero's instruction).**
+**Status:** **APPROVED (`p2-m4a-approved`)** — Hero reviewed the Top-15 spot check and locked **`BAAI/bge-small-en-v1.5` (`384`-d)**.  
+**Database Schema State:** **Unchanged at P2-M4a close (`Vector(1536)` preserved; migration `0016` moves into P2-M4b).**
 
 ---
 
