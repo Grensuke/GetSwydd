@@ -85,6 +85,7 @@ export interface ExtensionConfirmResponse {
   matched_immediately: boolean;
   filter_rejection_reason?: string | null;
   filter_rejection_message?: string | null;
+  filter_rejection_action?: "preferences" | "profile" | "none" | null;
   saved_to_tracker: boolean;
   already_existed: boolean;
   duplicate_kind: "private" | "shared" | null;
@@ -105,18 +106,21 @@ export class ExtensionApiError extends Error {
 
 async function requestExtensionJson<T>(
   apiBaseUrl: string,
-  token: string,
+  token: string | null,
   path: string,
   init: { method: "GET" | "POST"; body?: unknown },
 ): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "X-Requested-With": "GetSwydd",
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   const response = await fetch(`${apiBaseUrl}${path}`, {
     method: init.method,
     credentials: "omit",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      "X-Requested-With": "GetSwydd",
-    },
+    headers,
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   });
 
@@ -203,6 +207,29 @@ export interface ExtensionConfirmSubmittedResponse {
     checked_keys: string[];
     confirmed_at: string;
   };
+}
+
+export interface ExtensionPairingExchangeResponse {
+  token: {
+    id: string;
+    name: string;
+    token_prefix: string;
+    scopes: string[];
+    expires_at: string;
+  };
+  raw_token: string;
+}
+
+export function exchangeExtensionPairingCode(
+  apiBaseUrl: string,
+  pairingCode: string,
+): Promise<ExtensionPairingExchangeResponse> {
+  return requestExtensionJson<ExtensionPairingExchangeResponse>(
+    apiBaseUrl,
+    null,
+    "/api/v1/extension/pair/exchange",
+    { method: "POST", body: { pairing_code: pairingCode } },
+  );
 }
 
 export function fetchExtensionStatus(

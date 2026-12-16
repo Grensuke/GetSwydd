@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBrowser } from "wxt/testing/fake-browser";
 
@@ -11,8 +11,12 @@ import {
   normalizeCapturedText,
 } from "@/lib/dom-extract";
 import { inspectTabUrl } from "@/lib/policy";
-import { resolveApiBaseUrl, resolveAppBaseUrl } from "@/lib/server-url";
+import { resolveApiBaseUrl, resolveAppBaseUrl, validateProdHttpsOrigin } from "@/lib/server-url";
 import { saveExtensionConnection } from "@/lib/storage";
+import {
+  validateExtensionAllowedOrigins,
+  validateProdOriginValue,
+} from "../scripts/verify-prod-config.mjs";
 
 describe("P2-M3 Server URL Lock & Origin Validation", () => {
   it("allows only localhost/127.0.0.1 in dev builds and locks production builds to build-time origin", () => {
@@ -440,5 +444,92 @@ describe("P2-M3 Popup Two-Step Explicit Scan, No Bookmark Toggle & Error States"
       expect(screen.getByTestId("connect-view")).toBeInTheDocument();
     });
     expect(screen.getByRole("alert")).toHaveTextContent(/revoked/i);
+  });
+});
+
+describe("P2-M7 Pairing Flow & Prod Origin Config Guard", () => {
+  it("exchanges an 8-character pairing code without session cookies and keeps manual paste toggle", async () => {
+    cleanup();
+    fakeBrowser.reset();
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            token: {
+              id: "11111111-1111-4111-8111-111111111111",
+              name: "Paired Browser",
+              token_prefix: "gsw_ext_pair",
+              scopes: ["capture:write"],
+              expires_at: "2026-12-30T10:00:00Z",
+            },
+            raw_token: "gsw_ext_paired_token_secret_value",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            connected: true,
+            user_display_name: "Hero Student",
+            scopes: ["capture:write"],
+            token_prefix: "gsw_ext_pair",
+            expires_at: "2026-12-30T10:00:00Z",
+            preview_remaining_today: 30,
+            captures_remaining_today: 10,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    render(
+      <PopupApp
+        buildEnv={{ buildTarget: "local-dev" }}
+        loadActiveTab={async () => ({
+          tabId: 1,
+          url: "https://unstop.com/internships/pair-test-1",
+          scanLocally: async () => normalizeCapturedText("x".repeat(120), "Pair Test", "page"),
+        })}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pairing-code-input")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("toggle-connect-mode"));
+    expect(screen.getByLabelText(/Extension token/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("toggle-connect-mode"));
+
+    fireEvent.change(screen.getByTestId("pairing-code-input"), {
+      target: { value: "ABCD-EF23" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Connect extension/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("scan-step-view")).toBeInTheDocument();
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe("http://localhost:8000/api/v1/extension/pair/exchange");
+  });
+
+  it("enforces https, rejects localhost and wildcards in production build config", () => {
+    expect(validateProdHttpsOrigin("https://localhost:8000")).toBeNull();
+    expect(validateProdHttpsOrigin("https://*.example.com")).toBeNull();
+    expect(validateProdHttpsOrigin("https://api.example.com")).toBe("https://api.example.com");
+
+    expect(validateProdOriginValue("VITE_GETSWYDD_API_URL", "https://api.example.com")).toBe(
+      "https://api.example.com",
+    );
+    expect(() => validateProdOriginValue("VITE_GETSWYDD_API_URL", "http://app.example.com")).toThrow();
+    expect(() => validateProdOriginValue("VITE_GETSWYDD_API_URL", "https://localhost:8000")).toThrow();
+    expect(() => validateProdOriginValue("VITE_GETSWYDD_API_URL", "https://*.example.com")).toThrow();
+
+    expect(
+      validateExtensionAllowedOrigins("chrome-extension://lihlbakgodeimfinabijgafiidaiafgl"),
+    ).toEqual(["chrome-extension://lihlbakgodeimfinabijgafiidaiafgl"]);
+    expect(() => validateExtensionAllowedOrigins("chrome-extension://*")).toThrow();
+    expect(() => validateExtensionAllowedOrigins("https://app.example.com")).toThrow();
   });
 });

@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   confirmApplyKitSubmitted,
   confirmExtensionCapture,
+  exchangeExtensionPairingCode,
   ExtensionApiError,
   fetchApplyKitPayload,
   fetchExtensionStatus,
@@ -233,7 +234,9 @@ export function PopupApp({
   const [activeTabSnapshot, setActiveTabSnapshot] = useState<ActiveTabSnapshot | null>(null);
   const [mode, setMode] = useState<PopupMode>("capture");
 
-  // Connect form
+  // Connect form (8-char one-time pairing default + collapsed manual token fallback)
+  const [connectMode, setConnectMode] = useState<"pair" | "token">("pair");
+  const [pairingCodeInput, setPairingCodeInput] = useState("");
   const [tokenInput, setTokenInput] = useState("");
   const [serverUrlInput, setServerUrlInput] = useState(DEV_DEFAULT_API_URL);
   const [connecting, setConnecting] = useState(false);
@@ -327,12 +330,6 @@ export function PopupApp({
 
   async function handleConnect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const rawToken = tokenInput.trim();
-    if (!rawToken.startsWith("gsw_ext_")) {
-      setConnectError("Paste a valid GetSwydd extension token starting with gsw_ext_.");
-      return;
-    }
-
     const urlCheck = resolveApiBaseUrl(prodLocked ? undefined : serverUrlInput, buildEnv);
     if (!urlCheck.ok) {
       setConnectError(urlCheck.error);
@@ -342,17 +339,32 @@ export function PopupApp({
     setConnecting(true);
     setConnectError(null);
     try {
-      const status = await fetchExtensionStatus(urlCheck.url, rawToken);
+      let activeRawToken = tokenInput.trim();
+      if (connectMode === "pair") {
+        const cleanedCode = pairingCodeInput.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+        if (cleanedCode.length !== 8) {
+          setConnectError("Enter the 8-character pairing code shown in GetSwydd Settings.");
+          return;
+        }
+        const exchanged = await exchangeExtensionPairingCode(urlCheck.url, cleanedCode);
+        activeRawToken = exchanged.raw_token;
+      } else if (!activeRawToken.startsWith("gsw_ext_")) {
+        setConnectError("Paste a valid GetSwydd extension token starting with gsw_ext_.");
+        return;
+      }
+
+      const status = await fetchExtensionStatus(urlCheck.url, activeRawToken);
       const nextConn: StoredExtensionConnection = {
         apiBaseUrl: urlCheck.url,
         appBaseUrl: resolveAppBaseUrl(urlCheck.url, buildEnv),
-        token: rawToken,
+        token: activeRawToken,
         tokenPrefix: status.token_prefix,
         userDisplayName: status.user_display_name,
         scopes: status.scopes ?? ["capture:write"],
       };
       await saveExtensionConnection(nextConn);
       setConnection(nextConn);
+      setPairingCodeInput("");
       setTokenInput("");
     } catch (err) {
       setConnectError(err instanceof Error ? err.message : "Could not connect to GetSwydd.");
@@ -747,26 +759,62 @@ export function PopupApp({
         <section className="gs-card" data-testid="connect-view">
           <h2 style={{ fontSize: "15px", margin: 0 }}>Connect to GetSwydd</h2>
           <p className="gs-muted">
-            Create an extension token in GetSwydd <strong>Settings</strong> and paste it below. Only
-            connection metadata is saved in{" "}
-            <code style={{ fontFamily: "monospace" }}>chrome.storage.local</code>; decrypted answers stay
-            in volatile memory.
+            Mint an 8-character one-time pairing code in GetSwydd <strong>Settings</strong>{" "}
+            (valid 5 minutes) to connect cleanly. Only connection metadata is saved in{" "}
+            <code style={{ fontFamily: "monospace" }}>chrome.storage.local</code>; decrypted answers
+            stay in volatile memory.
           </p>
 
           <form onSubmit={handleConnect} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {connectMode === "pair" ? (
+              <div>
+                <label className="gs-label" htmlFor="gs-pairing-code">
+                  8-character pairing code
+                </label>
+                <input
+                  id="gs-pairing-code"
+                  data-testid="pairing-code-input"
+                  className="gs-input"
+                  type="text"
+                  required
+                  placeholder="ABCD-EF23"
+                  maxLength={12}
+                  value={pairingCodeInput}
+                  onChange={(e) => setPairingCodeInput(e.target.value.toUpperCase())}
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="gs-label" htmlFor="gs-ext-token">
+                  Extension token
+                </label>
+                <input
+                  id="gs-ext-token"
+                  className="gs-input"
+                  type="password"
+                  required
+                  placeholder="gsw_ext_..."
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                />
+              </div>
+            )}
+
             <div>
-              <label className="gs-label" htmlFor="gs-ext-token">
-                Extension token
-              </label>
-              <input
-                id="gs-ext-token"
-                className="gs-input"
-                type="password"
-                required
-                placeholder="gsw_ext_..."
-                value={tokenInput}
-                onChange={(e) => setTokenInput(e.target.value)}
-              />
+              <button
+                type="button"
+                data-testid="toggle-connect-mode"
+                onClick={() => {
+                  setConnectMode((prev) => (prev === "pair" ? "token" : "pair"));
+                  setConnectError(null);
+                }}
+                className="gs-btn gs-btn-ghost"
+                style={{ padding: "4px 6px", fontSize: "11px" }}
+              >
+                {connectMode === "pair"
+                  ? "Or paste extension token manually"
+                  : "Use 8-character pairing code instead"}
+              </button>
             </div>
 
             {!prodLocked ? (

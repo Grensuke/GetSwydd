@@ -33,10 +33,16 @@ export function validateDevLoopbackOrigin(raw: string): string | null {
   return url.origin;
 }
 
+const _FORBIDDEN_PROD_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
+
 export function validateProdHttpsOrigin(raw: string | undefined): string | null {
-  if (!raw) return null;
+  if (!raw || raw.includes("*")) return null;
   const url = parseUrlStrict(raw);
   if (!url || url.protocol !== "https:") return null;
+  const host = url.hostname.toLowerCase();
+  if (_FORBIDDEN_PROD_HOSTS.has(host) || host.endsWith(".localhost")) {
+    return null;
+  }
   return url.origin;
 }
 
