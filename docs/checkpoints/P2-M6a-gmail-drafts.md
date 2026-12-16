@@ -3,7 +3,7 @@
 - **Milestone:** `P2-M6a` (`GmailDraftService`, zero-OAuth draft review, verified attachment content hashing, `"Open in Gmail"` compose URLs, cross-job same-recipient cooldown guard)
 - **Branch:** `p2/m6-gmail-send` (cut from `main` `006beb9`)
 - **Date:** `2026-12-16`
-- **Status:** **READY FOR REVIEW — STOP BEFORE `P2-M6b`** (`P2-M6b` Google OAuth `gmail.send` stays disabled until Hero explicitly approves `P2-M6a`)
+- **Status:** **APPROVED (`p2-m6a-approved`)** — Manual browser check completed by Hero; **`P2-M6b` (Google OAuth `gmail.send`) is parked on the deferred list** with design notes preserved below and in `ADR-051`.
 
 ---
 
@@ -66,7 +66,7 @@ All saved in [brain artifacts](file:///C:/Users/STARK/.gemini/antigravity/brain/
 ## 3. Decisions, Known Limitations & `P2-M7` OAuth Checklist Carryover
 
 - **Decisions:** Recorded cleanly in `ADR-051` ([decisions.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/decisions.md)).
-- **`P2-M6b` Still Gated (Not Built):** No Google OAuth credentials, token storage table, OAuth callback/revoke endpoints, or live Gmail `messages/send` client code exist yet (`ENABLE_GMAIL_SEND=false`). Waiting for Hero's explicit approval of `P2-M6a` before starting `P2-M6b` (where Condition 2 ambiguous `sending` lock + no auto-retry and Condition 5 row-locked token refresh + revoke-failure local deletion will be implemented).
+- **`P2-M6b` Parked on Deferred List (Design Notes Preserved):** No Google OAuth credentials, token storage table, OAuth callback/revoke endpoints, or live Gmail `messages/send` client code were added (`ENABLE_GMAIL_SEND=false`). **`P2-M6b` is formally deferred** until post-Phase 2 / OAuth readiness; when scheduled, implement directly from [decisions.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/decisions.md) (`ADR-051`: Condition 2 ambiguous `sending` row lock with zero auto-retry, Condition 5 row-locked token refresh + local token deletion even if Google revoke fails, Condition 7 Google OAuth production verification).
 - **`P2-M7` Hardening Carryover (Condition 7 — Google OAuth Verification Steps):**
   1. Complete Google Search Console **authorized domain** verification for the production GetSwydd domain.
   2. Ensure the deployed **`/privacy` page** matches Google API Services User Data Policy & clearly explains restricted `https://www.googleapis.com/auth/gmail.send` scope (user-triggered send only; zero `gmail.readonly`).
