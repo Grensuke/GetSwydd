@@ -82,6 +82,7 @@ describe("ExtensionConnectionCard in Settings", () => {
     fireEvent.change(screen.getByLabelText(/Device label/i), {
       target: { value: "Laptop Chrome" },
     });
+    fireEvent.click(screen.getByText(/Manual token fallback/i));
     fireEvent.click(screen.getByRole("button", { name: /Create extension token/i }));
 
     await waitFor(() => {
@@ -90,7 +91,7 @@ describe("ExtensionConnectionCard in Settings", () => {
       );
     });
     expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/extension-tokens", {
-      body: { name: "Laptop Chrome", scopes: ["capture:write"], expires_days: 90 },
+      body: { name: "Laptop Chrome", scopes: ["capture:write"], expires_days: 14 },
     });
     expect(screen.getByText(/Laptop Chrome/)).toBeInTheDocument();
 
@@ -102,7 +103,7 @@ describe("ExtensionConnectionCard in Settings", () => {
     expect(screen.queryByRole("button", { name: /Disconnect & revoke Laptop Chrome/i })).toBeNull();
   });
 
-  it("allows opting into Apply Kit scopes with 30-day default and optional 90-day lifetime", async () => {
+  it("mints 8-char single-use pairing code with 7-day strict Apply Kit scopes (no 30/90d select)", async () => {
     mockApi.GET.mockResolvedValueOnce({
       data: { items: [], max_active_tokens: 5 },
       error: undefined,
@@ -110,11 +111,11 @@ describe("ExtensionConnectionCard in Settings", () => {
     });
     mockApi.POST.mockResolvedValueOnce({
       data: {
-        token: {
-          ...ACTIVE_TOKEN,
-          scopes: ["capture:write", "apply:read", "apply:confirm"],
-        },
-        raw_token: "gsw_ext_applykit_secret_token_value",
+        pairing_code: "ABCD-EF23",
+        expires_at: "2026-12-16T10:05:00Z",
+        expires_in_seconds: 300,
+        scopes: ["capture:write", "apply:read", "apply:confirm"],
+        token_expires_days: 7,
       },
       error: undefined,
       response: new Response(null, { status: 201 }),
@@ -126,22 +127,18 @@ describe("ExtensionConnectionCard in Settings", () => {
     });
 
     fireEvent.click(screen.getByTestId("toggle-apply-kit-scopes"));
-    const expirySelect = screen.getByTestId("apply-kit-expiry-select") as HTMLSelectElement;
-    expect(expirySelect.value).toBe("30");
+    expect(screen.queryByTestId("apply-kit-expiry-select")).toBeNull();
+    expect(screen.getByText(/strictly expire after 7 days/i)).toBeInTheDocument();
 
-    fireEvent.change(expirySelect, { target: { value: "90" } });
-    fireEvent.click(screen.getByRole("button", { name: /Create extension token/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Create pairing code/i }));
 
     await waitFor(() => {
-      expect(screen.getByTestId("extension-token-reveal")).toHaveTextContent(
-        "gsw_ext_applykit_secret_token_value",
-      );
+      expect(screen.getByTestId("extension-pairing-code-reveal")).toHaveTextContent("ABCD-EF23");
     });
-    expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/extension-tokens", {
+    expect(mockApi.POST).toHaveBeenCalledWith("/api/v1/extension-tokens/pair", {
       body: {
         name: "Chrome Extension",
         scopes: ["capture:write", "apply:read", "apply:confirm"],
-        expires_days: 90,
       },
     });
   });

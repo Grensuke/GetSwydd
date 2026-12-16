@@ -732,6 +732,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/extension-tokens/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Extension Pairing Code
+         * @description Mint a single-use 8-char extension pairing code (5-minute TTL).
+         */
+        post: operations["create_extension_pairing_code_api_v1_extension_tokens_pair_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/extension-tokens/{token_id}": {
         parameters: {
             query?: never;
@@ -747,6 +767,26 @@ export interface paths {
          * @description Revoke one owner extension token immediately (404 for unknown/other-user IDs).
          */
         delete: operations["revoke_extension_token_api_v1_extension_tokens__token_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/extension/pair/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange Extension Pairing Code
+         * @description Exchange a single-use 8-char pairing code for a scoped extension bearer token.
+         */
+        post: operations["exchange_extension_pairing_code_api_v1_extension_pair_exchange_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1634,6 +1674,8 @@ export interface components {
             filter_rejection_reason?: string | null;
             /** Filter Rejection Message */
             filter_rejection_message?: string | null;
+            /** Filter Rejection Action */
+            filter_rejection_action?: ("preferences" | "profile" | "none") | null;
             /** Saved To Tracker */
             saved_to_tracker: boolean;
             /**
@@ -2071,6 +2113,51 @@ export interface components {
             approval_log: components["schemas"]["ApprovalLogPublic"];
         };
         /**
+         * ExtensionPairingCreateRequest
+         * @description Mint a single-use 8-char extension pairing code from Settings (cookie + CSRF).
+         */
+        ExtensionPairingCreateRequest: {
+            /**
+             * Name
+             * @default Chrome Extension
+             */
+            name: string;
+            /**
+             * Scopes
+             * @default [
+             *       "capture:write"
+             *     ]
+             */
+            scopes: ("capture:write" | "apply:read" | "apply:confirm")[];
+        };
+        /**
+         * ExtensionPairingCreateResponse
+         * @description Short-lived single-use 8-char pairing code returned once in Settings.
+         */
+        ExtensionPairingCreateResponse: {
+            /** Pairing Code */
+            pairing_code: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Expires In Seconds */
+            expires_in_seconds: number;
+            /** Scopes */
+            scopes: string[];
+            /** Token Expires Days */
+            token_expires_days: number;
+        };
+        /**
+         * ExtensionPairingExchangeRequest
+         * @description Exchange a single-use 8-char pairing code for a scoped extension bearer token.
+         */
+        ExtensionPairingExchangeRequest: {
+            /** Pairing Code */
+            pairing_code: string;
+        };
+        /**
          * ExtensionStatusResponse
          * @description Minimal status and daily quota response for the connected Chrome extension.
          */
@@ -2114,7 +2201,7 @@ export interface components {
              */
             scopes: ("capture:write" | "apply:read" | "apply:confirm")[];
             /** Expires Days */
-            expires_days?: (30 | 90) | null;
+            expires_days?: (7 | 14) | null;
         };
         /**
          * ExtensionTokenCreateResponse
@@ -3363,6 +3450,8 @@ export interface components {
             filter_rejection_reason?: string | null;
             /** Filter Rejection Message */
             filter_rejection_message?: string | null;
+            /** Filter Rejection Action */
+            filter_rejection_action?: ("preferences" | "profile" | "none") | null;
         };
         /**
          * SavedJobsListResponse
@@ -4777,6 +4866,39 @@ export interface operations {
             };
         };
     };
+    create_extension_pairing_code_api_v1_extension_tokens_pair_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtensionPairingCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionPairingCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     revoke_extension_token_api_v1_extension_tokens__token_id__delete: {
         parameters: {
             query?: never;
@@ -4795,6 +4917,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExtensionTokenPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    exchange_extension_pairing_code_api_v1_extension_pair_exchange_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtensionPairingExchangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionTokenCreateResponse"];
                 };
             };
             /** @description Validation Error */

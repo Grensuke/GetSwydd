@@ -310,12 +310,21 @@ export function SavedJobsWorkspace({
                               >
                                 <span>{item.filter_rejection_message}</span>
                               </Badge>
-                              <Link
-                                href="/settings"
-                                className="text-[12px] font-medium text-accent hover:underline"
-                              >
-                                Update preferences
-                              </Link>
+                              {item.filter_rejection_action === "profile" ? (
+                                <Link
+                                  href="/profile"
+                                  className="text-[12px] font-medium text-accent hover:underline"
+                                >
+                                  Confirm profile
+                                </Link>
+                              ) : item.filter_rejection_action === "none" ? null : (
+                                <Link
+                                  href="/settings"
+                                  className="text-[12px] font-medium text-accent hover:underline"
+                                >
+                                  Update preferences
+                                </Link>
+                              )}
                             </div>
                           ) : null}
 

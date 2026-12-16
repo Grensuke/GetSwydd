@@ -289,14 +289,24 @@ export function CaptureWorkspace() {
               </p>
               {!savedResult.already_existed &&
               !savedResult.matched_immediately &&
-              savedResult.filter_rejection_message ? (
+              savedResult.filter_rejection_message &&
+              savedResult.filter_rejection_action !== "none" ? (
                 <div
                   data-testid="capture-filter-rejection-banner"
                   className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-warning/35 bg-warning-soft px-3 py-2.5 text-[13px] text-warning-text"
                 >
-                  <span>Want to see openings like this in your main feed?</span>
-                  <Link href="/settings" className="font-semibold underline hover:opacity-85">
-                    Update preferences
+                  <span>
+                    {savedResult.filter_rejection_action === "profile"
+                      ? "Confirm your resume profile to unlock matching for this role:"
+                      : "Want to see openings like this in your main feed?"}
+                  </span>
+                  <Link
+                    href={savedResult.filter_rejection_action === "profile" ? "/profile" : "/settings"}
+                    className="font-semibold underline hover:opacity-85"
+                  >
+                    {savedResult.filter_rejection_action === "profile"
+                      ? "Confirm profile"
+                      : "Update preferences"}
                   </Link>
                 </div>
               ) : null}

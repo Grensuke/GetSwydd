@@ -189,9 +189,10 @@ test.describe("P2-M5 Extension Autofill Visual, Security & Local-Fixture E2E Gat
       await expect(page.getByTestId("extension-connection-card")).toBeVisible();
       await expect(page.getByTestId("toggle-apply-kit-scopes")).toBeVisible();
       await page.getByTestId("toggle-apply-kit-scopes").check();
-      await expect(page.getByTestId("apply-kit-expiry-select")).toHaveValue("30");
+      await expect(page.getByText(/strictly expire after 7 days/i)).toBeVisible();
 
       await page.getByLabel(/Device label/i).fill("P2-M5 QA Extension");
+      await page.getByText(/Manual token fallback/i).click();
       await page.getByRole("button", { name: /Create extension token/i }).click();
       const revealBox = page.getByTestId("extension-token-reveal");
       await expect(revealBox).toBeVisible();

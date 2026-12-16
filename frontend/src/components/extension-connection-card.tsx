@@ -23,11 +23,17 @@ export function ExtensionConnectionCard() {
 
   const [label, setLabel] = useState("Chrome Extension");
   const [enableApplyKit, setEnableApplyKit] = useState(false);
-  const [expiresDays, setExpiresDays] = useState<30 | 90>(90);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [pairingInfo, setPairingInfo] = useState<{
+    pairing_code: string;
+    expires_at: string;
+    expires_in_seconds: number;
+    token_expires_days: number;
+  } | null>(null);
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedPairing, setCopiedPairing] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
 
   const fetchTokens = useCallback(async () => {
@@ -60,16 +66,42 @@ export function ExtensionConnectionCard() {
     };
   }, []);
 
-  async function handleCreateToken(event: FormEvent<HTMLFormElement>) {
+  async function handleCreatePairing(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleaned = label.trim() || "Chrome Extension";
     setCreating(true);
     setCreateError(null);
+    setRevealedToken(null);
 
     const scopes: ("capture:write" | "apply:read" | "apply:confirm")[] = enableApplyKit
       ? ["capture:write", "apply:read", "apply:confirm"]
       : ["capture:write"];
-    const chosenExpiry: 30 | 90 = enableApplyKit ? expiresDays : 90;
+
+    const { data, error, response } = await apiClient.POST("/api/v1/extension-tokens/pair", {
+      body: { name: cleaned, scopes },
+    });
+    setCreating(false);
+
+    if (error || !response.ok || !data) {
+      setCreateError(extractApiError(error, response.status).message);
+      return;
+    }
+
+    setPairingInfo(data);
+    setCopiedPairing(false);
+    toast.success("Pairing code created (expires in 5 minutes).");
+  }
+
+  async function handleCreateTokenManual() {
+    const cleaned = label.trim() || "Chrome Extension";
+    setCreating(true);
+    setCreateError(null);
+    setPairingInfo(null);
+
+    const scopes: ("capture:write" | "apply:read" | "apply:confirm")[] = enableApplyKit
+      ? ["capture:write", "apply:read", "apply:confirm"]
+      : ["capture:write"];
+    const chosenExpiry: 7 | 14 = enableApplyKit ? 7 : 14;
 
     const { data, error, response } = await apiClient.POST("/api/v1/extension-tokens", {
       body: { name: cleaned, scopes, expires_days: chosenExpiry },
@@ -85,6 +117,17 @@ export function ExtensionConnectionCard() {
     setCopied(false);
     setTokens((prev) => [data.token, ...prev]);
     toast.success("Extension token created. Copy it once into the Chrome extension.");
+  }
+
+  async function handleCopyPairing() {
+    if (!pairingInfo) return;
+    try {
+      await navigator.clipboard.writeText(pairingInfo.pairing_code);
+      setCopiedPairing(true);
+      toast.success("Pairing code copied.");
+    } catch {
+      toast.error("Copy failed. Read and enter the 8-character code manually.");
+    }
   }
 
   async function handleRevoke(tokenId: string) {
@@ -130,15 +173,17 @@ export function ExtensionConnectionCard() {
           </Badge>
         </div>
         <CardDescription>
-          Generate a scoped bearer token for the GetSwydd Chrome extension. Defaults to capture-only (
-          <span className="font-mono">capture:write</span>, 90 days); optionally enable{" "}
-          <span className="font-mono">apply:read</span> &amp;{" "}
-          <span className="font-mono">apply:confirm</span> (30 days default) for Apply Kit autofill.
+          Pair the GetSwydd Chrome extension using a single-use 8-character code (expires in 5
+          minutes). Tokens default to capture-only (<span className="font-mono">capture:write</span>,{" "}
+          14 days); optionally enable <span className="font-mono">apply:read</span> &amp;{" "}
+          <span className="font-mono">apply:confirm</span> (strictly 7 days) for direct
+          Greenhouse, Lever &amp; Unstop Apply Kit autofill. All extension tokens revoke
+          automatically on password reset.
         </CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-5">
-        <form onSubmit={handleCreateToken} className="space-y-3">
+        <form onSubmit={handleCreatePairing} className="space-y-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <div className="flex-1 space-y-1.5">
               <label htmlFor="ext-token-label" className="block text-[14px] font-medium text-text">
@@ -161,7 +206,7 @@ export function ExtensionConnectionCard() {
               className="min-h-[44px] shrink-0"
             >
               <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-              {creating ? "Creating..." : "Create extension token"}
+              {creating ? "Generating..." : "Create pairing code"}
             </Button>
           </div>
 
@@ -170,11 +215,7 @@ export function ExtensionConnectionCard() {
               <input
                 type="checkbox"
                 checked={enableApplyKit}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  setEnableApplyKit(checked);
-                  setExpiresDays(checked ? 30 : 90);
-                }}
+                onChange={(e) => setEnableApplyKit(e.target.checked)}
                 className="mt-0.5 h-4 w-4 shrink-0 rounded border-border"
                 data-testid="toggle-apply-kit-scopes"
               />
@@ -182,35 +223,43 @@ export function ExtensionConnectionCard() {
                 <span className="font-medium">Enable Apply Kit autofill scopes</span>{" "}
                 <span className="text-text-muted">
                   (<span className="font-mono">apply:read</span> &amp;{" "}
-                  <span className="font-mono">apply:confirm</span>) — allows filling approved
-                  Greenhouse, Lever &amp; Unstop application forms into volatile extension RAM.
+                  <span className="font-mono">apply:confirm</span>) &mdash; 7-day strict lifetime.
+                  Works on direct Greenhouse, Lever &amp; Unstop pages; cross-origin embedded{" "}
+                  <span className="font-mono">#grnhse_iframe</span> portals stay manual-only under
+                  least-privilege <span className="font-mono">activeTab</span>.
                 </span>
               </span>
             </label>
 
-            {enableApplyKit ? (
-              <div className="flex min-w-0 flex-wrap items-center gap-2 sm:pl-6 text-[12px] text-text-muted">
-                <label htmlFor="ext-token-expiry" className="font-medium text-text">
-                  Token lifetime:
-                </label>
-                <select
-                  id="ext-token-expiry"
-                  data-testid="apply-kit-expiry-select"
-                  value={expiresDays}
-                  onChange={(e) => setExpiresDays(Number(e.target.value) === 90 ? 90 : 30)}
-                  className="h-9 w-full max-w-full sm:w-auto rounded-[8px] border border-border bg-surface px-2.5 text-[13px] text-text"
-                >
-                  <option value={30}>30 days (Apply Kit default)</option>
-                  <option value={90}>90 days (extended)</option>
-                </select>
-              </div>
-            ) : (
-              <p className="sm:pl-6 text-[12px] text-text-muted">
-                Capture-only tokens default to <span className="font-mono">capture:write</span> (90 days).
-              </p>
-            )}
+            <p className="sm:pl-6 text-[12px] text-text-muted">
+              {enableApplyKit
+                ? "Apply Kit tokens strictly expire after 7 days (30/90-day Apply tokens disabled)."
+                : "Capture-only tokens use capture:write and expire after 14 days."}
+            </p>
           </div>
         </form>
+
+        <details className="rounded-[8px] border border-border px-3 py-2 text-[12px] text-text-muted">
+          <summary className="cursor-pointer font-medium text-text">
+            Manual token fallback (optional)
+          </summary>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Prefer pairing above. If needed, mint a raw <span className="font-mono">gsw_ext_</span>{" "}
+              token once ({enableApplyKit ? "7d Apply Kit" : "14d capture-only"}).
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={creating || activeCount >= maxTokens}
+              onClick={() => void handleCreateTokenManual()}
+              className="min-h-[36px]"
+            >
+              Create extension token
+            </Button>
+          </div>
+        </details>
 
         {activeCount >= maxTokens ? (
           <p className="text-[12px] text-text-muted">
@@ -222,6 +271,57 @@ export function ExtensionConnectionCard() {
           <p role="alert" className="rounded-[8px] bg-danger-soft px-3 py-2 text-[14px] text-danger-text">
             {createError}
           </p>
+        ) : null}
+
+        {pairingInfo ? (
+          <div
+            data-testid="extension-pairing-code-reveal"
+            className="space-y-3 rounded-[10px] border border-accent/30 bg-accent-soft/40 p-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-[14px] font-semibold text-text">
+                  Enter this 8-character pairing code in the extension
+                </p>
+                <p className="text-[12px] text-text-muted">
+                  Single-use, expires in 5 minutes (issues a {pairingInfo.token_expires_days}-day
+                  token once exchanged).
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setPairingInfo(null)}
+                className="min-h-[36px]"
+              >
+                Dismiss
+              </Button>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <code className="flex-1 rounded-[8px] border border-border bg-surface px-3 py-2 text-center font-mono text-[18px] font-semibold tracking-widest text-text">
+                {pairingInfo.pairing_code}
+              </code>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleCopyPairing}
+                className="min-h-[44px] shrink-0"
+              >
+                {copiedPairing ? (
+                  <>
+                    <Check className="h-4 w-4 text-success-text" aria-hidden="true" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                    <span>Copy code</span>
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
         ) : null}
 
         {revealedToken ? (
