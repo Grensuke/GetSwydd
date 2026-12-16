@@ -8,8 +8,9 @@
     "build": "wxt build",
     "build:webstore": "wxt build --mode production",
     "check:prod": "node scripts/verify-prod-config.mjs",
+    "postinstall": "wxt prepare",
     "zip": "wxt zip",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "wxt prepare && tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
