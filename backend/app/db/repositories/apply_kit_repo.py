@@ -10,7 +10,12 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.application import Application, ApplicationAnswer, ApplicationApprovalLog
+from app.db.models.application import (
+    Application,
+    ApplicationAnswer,
+    ApplicationApprovalLog,
+    ApplicationEmailDispatch,
+)
 from app.db.models.job import Job
 from app.db.models.match import UserJobStatus
 from app.db.models.profile import Profile, ProfileSkill
@@ -24,6 +29,50 @@ class ApplyKitRepository:
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+
+    async def get_resume_owned(self, user_id: UUID, resume_id: UUID) -> Resume | None:
+        """Load Resume strictly owned by user_id."""
+        stmt = select(Resume).where(Resume.id == resume_id, Resume.user_id == user_id)
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def get_active_resume_owned(self, user_id: UUID) -> Resume | None:
+        """Load active Resume strictly owned by user_id."""
+        stmt = select(Resume).where(Resume.user_id == user_id, Resume.is_active.is_(True))
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def get_email_dispatch_for_job(
+        self, *, user_id: UUID, job_id: UUID
+    ) -> ApplicationEmailDispatch | None:
+        """Load per-(user, job) frozen email dispatch record."""
+        stmt = select(ApplicationEmailDispatch).where(
+            ApplicationEmailDispatch.user_id == user_id,
+            ApplicationEmailDispatch.job_id == job_id,
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def find_recent_dispatches_for_recipient(
+        self,
+        *,
+        user_id: UUID,
+        recipient_email_norm: str,
+        exclude_job_id: UUID,
+        since_utc: datetime,
+    ) -> list[tuple[ApplicationEmailDispatch, Job]]:
+        """Find dispatches to the same recipient on other jobs within cooldown window."""
+        stmt = (
+            select(ApplicationEmailDispatch, Job)
+            .join(Job, Job.id == ApplicationEmailDispatch.job_id)
+            .where(
+                ApplicationEmailDispatch.user_id == user_id,
+                ApplicationEmailDispatch.recipient_email_norm == recipient_email_norm,
+                ApplicationEmailDispatch.job_id != exclude_job_id,
+                ApplicationEmailDispatch.created_at >= since_utc,
+                visible_jobs_filter(user_id),
+            )
+            .order_by(ApplicationEmailDispatch.created_at.desc())
+            .limit(10)
+        )
+        return [(row[0], row[1]) for row in (await self.session.execute(stmt)).all()]
 
     async def get_user_by_id(self, user_id: UUID) -> User | None:
         """Load authenticated User row."""
@@ -220,6 +269,9 @@ class ApplyKitRepository:
         )
         await self.session.execute(
             delete(ApplicationApprovalLog).where(ApplicationApprovalLog.user_id == user_id)
+        )
+        await self.session.execute(
+            delete(ApplicationEmailDispatch).where(ApplicationEmailDispatch.user_id == user_id)
         )
         await self.session.execute(delete(Application).where(Application.user_id == user_id))
         await self.session.execute(

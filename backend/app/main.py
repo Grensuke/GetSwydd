@@ -15,6 +15,7 @@ from app.api.captures import router as captures_router
 from app.api.extension_apply_kit import router as extension_apply_kit_router
 from app.api.extension_captures import router as extension_captures_router
 from app.api.extension_tokens import router as extension_tokens_router
+from app.api.gmail import router as gmail_router
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
 from app.api.matches import router as matches_router
@@ -113,6 +114,8 @@ def create_app() -> FastAPI:
                 or request.url.path.startswith("/api/v1/applications")
                 or request.url.path.endswith("/apply-kit")
                 or "/apply-kit/" in request.url.path
+                or request.url.path.endswith("/gmail")
+                or "/gmail/" in request.url.path
             ):
                 response.headers.setdefault("Cache-Control", "no-store")
             return response
@@ -138,6 +141,7 @@ def create_app() -> FastAPI:
     app.include_router(extension_apply_kit_router, prefix="/api/v1")
     app.include_router(notifications_router, prefix="/api/v1")
     app.include_router(apply_kit_router, prefix="/api/v1")
+    app.include_router(gmail_router, prefix="/api/v1")
     return app
 
 
