@@ -3,10 +3,10 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.user import AuditEvent, ExtensionToken, User
+from app.db.models.user import AuditEvent, ExtensionPairingCode, ExtensionToken, User
 
 
 class ExtensionTokenRepository:
@@ -88,6 +88,80 @@ class ExtensionTokenRepository:
             select(ExtensionToken, User)
             .join(User, User.id == ExtensionToken.user_id)
             .where(ExtensionToken.token_hash == token_hash)
+        )
+        row = (await self.session.execute(stmt)).first()
+        if row is None:
+            return None
+        return row[0], row[1]
+
+    async def revoke_all_for_user(self, user_id: UUID, *, revoked_at: datetime) -> int:
+        """Revoke every active extension token and pending pairing code owned by user_id."""
+        tok_res = await self.session.execute(
+            update(ExtensionToken)
+            .where(ExtensionToken.user_id == user_id, ExtensionToken.revoked_at.is_(None))
+            .values(revoked_at=revoked_at)
+        )
+        await self.session.execute(
+            update(ExtensionPairingCode)
+            .where(
+                ExtensionPairingCode.user_id == user_id,
+                ExtensionPairingCode.used_at.is_(None),
+                ExtensionPairingCode.revoked_at.is_(None),
+            )
+            .values(revoked_at=revoked_at)
+        )
+        await self.session.flush()
+        return int(tok_res.rowcount or 0)  # type: ignore[attr-defined]
+
+    async def invalidate_unused_pairing_codes(
+        self,
+        user_id: UUID,
+        *,
+        revoked_at: datetime,
+    ) -> None:
+        """Revoke any pending single-use pairing codes before issuing a fresh one."""
+        await self.session.execute(
+            update(ExtensionPairingCode)
+            .where(
+                ExtensionPairingCode.user_id == user_id,
+                ExtensionPairingCode.used_at.is_(None),
+                ExtensionPairingCode.revoked_at.is_(None),
+            )
+            .values(revoked_at=revoked_at)
+        )
+
+    async def create_pairing_code(
+        self,
+        *,
+        user_id: UUID,
+        code_hash: str,
+        name: str,
+        scopes: list[str],
+        expires_days: int,
+        expires_at: datetime,
+    ) -> ExtensionPairingCode:
+        """Persist a hashed single-use extension pairing code."""
+        row = ExtensionPairingCode(
+            user_id=user_id,
+            code_hash=code_hash,
+            name=name,
+            scopes=list(scopes),
+            expires_days=expires_days,
+            expires_at=expires_at,
+        )
+        self.session.add(row)
+        await self.session.flush()
+        return row
+
+    async def get_pairing_code_and_user_by_hash(
+        self, *, code_hash: str
+    ) -> tuple[ExtensionPairingCode, User] | None:
+        """Look up ExtensionPairingCode and owning User by SHA-256 hash."""
+        stmt = (
+            select(ExtensionPairingCode, User)
+            .join(User, User.id == ExtensionPairingCode.user_id)
+            .where(ExtensionPairingCode.code_hash == code_hash)
+            .with_for_update(of=ExtensionPairingCode)
         )
         row = (await self.session.execute(stmt)).first()
         if row is None:

@@ -23,6 +23,8 @@ SESSION_FLAG_COOKIE_NAME = "has_session"
 CSRF_HEADER_NAME = "X-Requested-With"
 CSRF_HEADER_VALUE = "GetSwydd"
 EXTENSION_TOKEN_PREFIX = "gsw_ext_"
+EXTENSION_PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+EXTENSION_PAIRING_CODE_LEN = 8
 EXTENSION_CAPTURE_SCOPE = "capture:write"
 EXTENSION_APPLY_READ_SCOPE = "apply:read"
 EXTENSION_APPLY_CONFIRM_SCOPE = "apply:confirm"
@@ -62,6 +64,20 @@ def generate_extension_token() -> tuple[str, str, str]:
     """Mint a prefixed opaque extension bearer token and return (raw, prefix, sha256)."""
     raw_token = f"{EXTENSION_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
     return raw_token, raw_token[:16], hash_token(raw_token)
+
+
+def normalize_extension_pairing_code(raw: str) -> str:
+    """Strip hyphens/spaces and uppercase a candidate extension pairing code."""
+    return "".join(ch for ch in raw.strip().upper() if ch.isalnum())
+
+
+def generate_extension_pairing_code() -> tuple[str, str, str]:
+    """Mint an 8-char unambiguous pairing code; return (display_code, norm_code, sha256)."""
+    norm = "".join(
+        secrets.choice(EXTENSION_PAIRING_ALPHABET) for _ in range(EXTENSION_PAIRING_CODE_LEN)
+    )
+    display = f"{norm[:4]}-{norm[4:]}"
+    return display, norm, hash_token(norm)
 
 
 def create_access_token(user_id: UUID, *, email_verified: bool, settings: Settings) -> str:

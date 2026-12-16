@@ -22,6 +22,7 @@ from app.core.security import (
     verify_password,
 )
 from app.db.models.user import AuthToken, User
+from app.db.repositories.extension_token_repo import ExtensionTokenRepository
 from app.db.repositories.user_repo import UserRepository
 from app.schemas.auth import SignupRequest, UpdateMeRequest, UserPublic
 
@@ -392,6 +393,9 @@ class AuthService:
         user.failed_logins = 0
         user.locked_until = None
         await self.repo.revoke_all_refresh_tokens(user.id, now=now)
+        await ExtensionTokenRepository(self.repo.session).revoke_all_for_user(
+            user.id, revoked_at=now
+        )
         await self.repo.add_audit_event(user_id=user.id, event="reset_password")
         await self.repo.session.commit()
 

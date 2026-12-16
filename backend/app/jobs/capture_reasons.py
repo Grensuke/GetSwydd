@@ -1,4 +1,10 @@
-"""Plain-text mapping from M7 filter rejection reasons to student-friendly guidance."""
+"""Plain-text mapping and action hints from M7 filter rejection reasons."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+CaptureRejectionAction = Literal["preferences", "profile", "none"]
 
 CAPTURE_FILTER_REASON_MESSAGES: dict[str, str] = {
     "inactive_job": "Hidden from your feed because this opening is inactive or expired.",
@@ -41,6 +47,16 @@ CAPTURE_FILTER_REASON_MESSAGES: dict[str, str] = {
     ),
 }
 
+_NON_PREFERENCE_REASONS: frozenset[str] = frozenset(
+    {
+        "inactive_job",
+        "deadline_passed",
+        "user_status_dismissed",
+        "user_status_applied",
+        "not_india_eligible",
+    }
+)
+
 
 def describe_capture_filter_reason(reason: str | None) -> str | None:
     """Return friendly plain-text guidance for an M7 filter/match rejection reason."""
@@ -53,3 +69,17 @@ def describe_capture_filter_reason(reason: str | None) -> str | None:
     if mapped is not None:
         return mapped
     return f"Filtered out by your matching preferences ({cleaned})."
+
+
+def describe_capture_filter_action(reason: str | None) -> CaptureRejectionAction | None:
+    """Return UI navigation target ('preferences', 'profile', or 'none') for a filter reason."""
+    if reason is None:
+        return None
+    cleaned = reason.strip()
+    if not cleaned:
+        return None
+    if cleaned == "no_confirmed_profile":
+        return "profile"
+    if cleaned in _NON_PREFERENCE_REASONS:
+        return "none"
+    return "preferences"

@@ -233,9 +233,11 @@ class Settings(BaseSettings):
     # Frontend / Public URLs & Chrome Extension (P2-M3+)
     next_public_app_url: str = "http://localhost:3000"
     api_public_url: str = "http://localhost:8000"
-    extension_token_days: int = 90
-    extension_apply_token_days: int = 30
+    extension_token_days: int = 14
+    extension_apply_token_days: int = 7
     extension_max_active_tokens: int = 5
+    extension_pairing_code_ttl_seconds: int = 300
+    extension_pairing_max_attempts: int = 5
     extension_allowed_origins_raw: str = Field(default="", alias="EXTENSION_ALLOWED_ORIGINS")
 
     # Apply Kit Extension Autofill & Zero-PII Semantic Field Matching (P2-M5)
@@ -301,7 +303,15 @@ class Settings(BaseSettings):
         return []
 
     def assert_production_security(self) -> None:
-        """Refuse to boot in production with insecure JWT or cookie settings."""
+        """Refuse to boot in production with insecure JWT, cookie, or extension settings."""
+        if self.extension_allowed_origins_raw.strip():
+            for raw_entry in self.extension_allowed_origins_raw.split(","):
+                entry = raw_entry.strip().rstrip("/")
+                if entry and not _CHROME_EXTENSION_ORIGIN_RE.match(entry):
+                    raise ValueError(
+                        "Invalid EXTENSION_ALLOWED_ORIGINS entry: expected exact "
+                        "chrome-extension://<32-char-[a-p]-id> with no wildcards."
+                    )
         if self.app_env == "production":
             secret = self.jwt_secret.get_secret_value()
             if secret == DEFAULT_INSECURE_JWT_SECRET or len(secret) < 32:

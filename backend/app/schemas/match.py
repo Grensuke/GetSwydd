@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.jobs.capture_reasons import CaptureRejectionAction
 from app.jobs.models import JobOrigin
 
 ApplyPriority = Literal["apply_soon", "good_fit", "ok"]
@@ -169,6 +170,7 @@ class SavedJobItemPublic(BaseModel):
     red_flags: list[str] = Field(default_factory=list)
     filter_rejection_reason: str | None = None
     filter_rejection_message: str | None = None
+    filter_rejection_action: CaptureRejectionAction | None = None
 
 
 class SavedJobsListResponse(BaseModel):

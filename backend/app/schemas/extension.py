@@ -20,7 +20,7 @@ class ExtensionTokenCreateRequest(BaseModel):
         min_length=1,
         max_length=3,
     )
-    expires_days: Literal[30, 90] | None = None
+    expires_days: Literal[7, 14] | None = None
 
     @field_validator("scopes")
     @classmethod
@@ -88,3 +88,55 @@ class ExtensionStatusResponse(BaseModel):
     expires_at: datetime
     preview_remaining_today: int
     captures_remaining_today: int
+
+
+class ExtensionPairingCreateRequest(BaseModel):
+    """Mint a single-use 8-char extension pairing code from Settings (cookie + CSRF)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(default="Chrome Extension", min_length=2, max_length=80)
+    scopes: list[ExtensionScope] = Field(
+        default=["capture:write"],
+        min_length=1,
+        max_length=3,
+    )
+
+    @field_validator("scopes")
+    @classmethod
+    def _dedupe_scopes(cls, value: list[ExtensionScope]) -> list[ExtensionScope]:
+        seen: list[ExtensionScope] = []
+        for scope in value:
+            if scope not in seen:
+                seen.append(scope)
+        if not seen:
+            raise ValueError("At least one extension scope is required.")
+        return seen
+
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, value: str) -> str:
+        cleaned = " ".join(value.strip().split())
+        if len(cleaned) < 2:
+            raise ValueError("Token name must be at least 2 characters.")
+        return cleaned
+
+
+class ExtensionPairingCreateResponse(BaseModel):
+    """Short-lived single-use 8-char pairing code returned once in Settings."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pairing_code: str
+    expires_at: datetime
+    expires_in_seconds: int
+    scopes: list[str]
+    token_expires_days: int
+
+
+class ExtensionPairingExchangeRequest(BaseModel):
+    """Exchange a single-use 8-char pairing code for a scoped extension bearer token."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pairing_code: str = Field(min_length=8, max_length=16)

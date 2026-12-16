@@ -14,6 +14,7 @@ from app.api.auth import router as auth_router
 from app.api.captures import router as captures_router
 from app.api.extension_apply_kit import router as extension_apply_kit_router
 from app.api.extension_captures import router as extension_captures_router
+from app.api.extension_tokens import pair_router as extension_pair_router
 from app.api.extension_tokens import router as extension_tokens_router
 from app.api.gmail import router as gmail_router
 from app.api.health import router as health_router
@@ -137,6 +138,7 @@ def create_app() -> FastAPI:
     app.include_router(jobs_router, prefix="/api/v1")
     app.include_router(captures_router, prefix="/api/v1")
     app.include_router(extension_tokens_router, prefix="/api/v1")
+    app.include_router(extension_pair_router, prefix="/api/v1")
     app.include_router(extension_captures_router, prefix="/api/v1")
     app.include_router(extension_apply_kit_router, prefix="/api/v1")
     app.include_router(notifications_router, prefix="/api/v1")

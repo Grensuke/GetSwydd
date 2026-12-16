@@ -20,7 +20,11 @@ from app.db.models.profile import Profile, ProfileSkill
 from app.db.models.user import User
 from app.db.repositories.match_repo import MatchRepository, MatchWriteRecord
 from app.db.repositories.profile_repo import ProfileRepository
-from app.jobs.capture_reasons import describe_capture_filter_reason
+from app.jobs.capture_reasons import (
+    CaptureRejectionAction,
+    describe_capture_filter_action,
+    describe_capture_filter_reason,
+)
 from app.jobs.http import redact_sensitive_text
 from app.jobs.models import JobOrigin
 from app.llm.base import LLMBudgetExceededError, LLMError, LLMRateLimitError
@@ -865,6 +869,7 @@ class MatchService:
         for st, job, match in rows:
             rej_reason: str | None = None
             rej_msg: str | None = None
+            rej_action: CaptureRejectionAction | None = None
             if match is None and job.origin == "user_capture" and st.status == "saved":
                 eval_outcome = self._evaluate_captured_job_candidate(
                     job=job,
@@ -878,6 +883,7 @@ class MatchService:
                 if not eval_outcome.matched:
                     rej_reason = eval_outcome.rejection_reason
                     rej_msg = describe_capture_filter_reason(rej_reason)
+                    rej_action = describe_capture_filter_action(rej_reason)
 
             items.append(
                 SavedJobItemPublic(
@@ -892,6 +898,7 @@ class MatchService:
                     red_flags=list(match.red_flags) if match is not None else [],
                     filter_rejection_reason=rej_reason,
                     filter_rejection_message=rej_msg,
+                    filter_rejection_action=rej_action,
                 )
             )
         return SavedJobsListResponse(items=items, total=len(items))

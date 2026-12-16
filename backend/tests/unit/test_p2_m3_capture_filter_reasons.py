@@ -13,7 +13,11 @@ from app.core.config import get_settings
 from app.db.models.job import Job
 from app.db.models.preference import Preference
 from app.db.models.profile import Profile, ProfileSkill
-from app.jobs.capture_reasons import CAPTURE_FILTER_REASON_MESSAGES, describe_capture_filter_reason
+from app.jobs.capture_reasons import (
+    CAPTURE_FILTER_REASON_MESSAGES,
+    describe_capture_filter_action,
+    describe_capture_filter_reason,
+)
 from app.services.match_service import MatchService
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -274,6 +278,20 @@ def test_capture_evaluator_exposes_each_rejection_reason_cleanly(
     assert friendly == CAPTURE_FILTER_REASON_MESSAGES[expected_reason]
     assert friendly and expected_reason not in friendly
 
+    action = describe_capture_filter_action(outcome.rejection_reason)
+    if expected_reason in {
+        "deadline_passed",
+        "inactive_job",
+        "user_status_dismissed",
+        "user_status_applied",
+        "not_india_eligible",
+    }:
+        assert action == "none"
+    elif expected_reason == "no_confirmed_profile":
+        assert action == "profile"
+    else:
+        assert action == "preferences"
+
 
 def test_capture_evaluator_matched_job_has_no_rejection_reason() -> None:
     today = date.today()
@@ -295,4 +313,5 @@ def test_capture_evaluator_matched_job_has_no_rejection_reason() -> None:
     assert outcome.matched is True
     assert outcome.rejection_reason is None
     assert describe_capture_filter_reason(outcome.rejection_reason) is None
+    assert describe_capture_filter_action(outcome.rejection_reason) is None
     assert isinstance(AsyncEngine, type)  # keep unused import referenced cleanly

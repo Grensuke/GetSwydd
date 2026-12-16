@@ -8,10 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.api.deps import get_current_user
 from app.api.resumes import get_resume_session_factory
 from app.core.config import Settings, get_settings
-from app.core.rate_limit import get_user_or_ip_rate_limit_key, limiter
-from app.core.security import require_csrf
+from app.core.rate_limit import get_client_ip, get_user_or_ip_rate_limit_key, limiter
+from app.core.security import require_csrf, require_extension_csrf_and_origin
 from app.db.models.user import User
 from app.schemas.extension import (
+    ExtensionPairingCreateRequest,
+    ExtensionPairingCreateResponse,
+    ExtensionPairingExchangeRequest,
     ExtensionTokenCreateRequest,
     ExtensionTokenCreateResponse,
     ExtensionTokenListResponse,
@@ -20,6 +23,7 @@ from app.schemas.extension import (
 from app.services.extension_token_service import ExtensionTokenService
 
 router = APIRouter(prefix="/extension-tokens", tags=["extension-tokens"])
+pair_router = APIRouter(prefix="/extension/pair", tags=["extension-pair"])
 
 
 def _service(
@@ -63,6 +67,48 @@ async def create_extension_token(
         name=payload.name,
         scopes=list(payload.scopes),
         expires_days=payload.expires_days,
+    )
+
+
+@router.post(
+    "/pair",
+    response_model=ExtensionPairingCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+@limiter.limit("10/hour", key_func=get_user_or_ip_rate_limit_key)
+async def create_extension_pairing_code(
+    request: Request,
+    payload: ExtensionPairingCreateRequest,
+    current_user: User = Depends(get_current_user),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_resume_session_factory),
+    settings: Settings = Depends(get_settings),
+) -> ExtensionPairingCreateResponse:
+    """Mint a single-use 8-char extension pairing code (5-minute TTL)."""
+    del request
+    return await _service(session_factory, settings).create_pairing_code(
+        user_id=current_user.id,
+        name=payload.name,
+        scopes=list(payload.scopes),
+    )
+
+
+@pair_router.post(
+    "/exchange",
+    response_model=ExtensionTokenCreateResponse,
+    dependencies=[Depends(require_extension_csrf_and_origin)],
+)
+@limiter.limit("10/15minutes", key_func=get_client_ip)
+async def exchange_extension_pairing_code(
+    request: Request,
+    payload: ExtensionPairingExchangeRequest,
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_resume_session_factory),
+    settings: Settings = Depends(get_settings),
+) -> ExtensionTokenCreateResponse:
+    """Exchange a single-use 8-char pairing code for a scoped extension bearer token."""
+    return await _service(session_factory, settings).exchange_pairing_code(
+        raw_code=payload.pairing_code,
+        client_ip=get_client_ip(request),
     )
 
 

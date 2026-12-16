@@ -241,7 +241,7 @@ async def test_extension_apply_scopes_expiry_isolation_payload_and_confirm_flow(
     pg_client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    """Verify least-privilege defaults (90d vs 30d), scope separation, no-store, and confirm."""
+    """Verify tightened P2-M7 TTLs (14d vs 7d), scope separation, no-store, and confirm."""
     bind = db_session.bind
     assert isinstance(bind, AsyncEngine)
     sf = async_sessionmaker(bind=bind, expire_on_commit=False)
@@ -287,7 +287,7 @@ async def test_extension_apply_scopes_expiry_isolation_payload_and_confirm_flow(
     )
     assert ans_resp.status_code == 200
 
-    # 1. Mint capture-only default token -> defaults to ['capture:write'] and 90-day expiry
+    # 1. Mint capture-only default token -> defaults to ['capture:write'] and 14-day expiry
     cap_mint = await pg_client.post(
         "/api/v1/extension-tokens",
         json={"name": "Capture Only"},
@@ -298,35 +298,32 @@ async def test_extension_apply_scopes_expiry_isolation_payload_and_confirm_flow(
     assert cap_mint.json()["token"]["scopes"] == ["capture:write"]
     cap_exp = datetime.fromisoformat(cap_mint.json()["token"]["expires_at"])
     cap_created = datetime.fromisoformat(cap_mint.json()["token"]["created_at"])
-    assert 89 <= (cap_exp - cap_created).days <= 90
+    assert 13 <= (cap_exp - cap_created).days <= 14
 
-    # 2. Mint Apply Kit-enabled token -> defaults to 30-day expiry (plus explicit 90-day option)
-    apply_mint_30 = await pg_client.post(
+    # 2. Mint Apply Kit-enabled token -> locked strictly to 7-day expiry (30d/90d removed)
+    apply_mint_7 = await pg_client.post(
         "/api/v1/extension-tokens",
-        json={"name": "Apply Kit 30d", "scopes": ["apply:read", "apply:confirm"]},
+        json={"name": "Apply Kit 7d", "scopes": ["apply:read", "apply:confirm"]},
         headers=CSRF_HEADER,
     )
-    assert apply_mint_30.status_code == 201
-    apply_tok = apply_mint_30.json()["raw_token"]
-    assert set(apply_mint_30.json()["token"]["scopes"]) == {"apply:read", "apply:confirm"}
-    app_exp = datetime.fromisoformat(apply_mint_30.json()["token"]["expires_at"])
-    app_created = datetime.fromisoformat(apply_mint_30.json()["token"]["created_at"])
-    assert 29 <= (app_exp - app_created).days <= 30
+    assert apply_mint_7.status_code == 201
+    apply_tok = apply_mint_7.json()["raw_token"]
+    assert set(apply_mint_7.json()["token"]["scopes"]) == {"apply:read", "apply:confirm"}
+    app_exp = datetime.fromisoformat(apply_mint_7.json()["token"]["expires_at"])
+    app_created = datetime.fromisoformat(apply_mint_7.json()["token"]["created_at"])
+    assert 6 <= (app_exp - app_created).days <= 7
 
-    apply_mint_90 = await pg_client.post(
-        "/api/v1/extension-tokens",
-        json={
-            "name": "Apply Kit 90d",
-            "scopes": ["capture:write", "apply:read", "apply:confirm"],
-            "expires_days": 90,
-        },
-        headers=CSRF_HEADER,
-    )
-    assert apply_mint_90.status_code == 201
-    assert (
-        datetime.fromisoformat(apply_mint_90.json()["token"]["expires_at"])
-        - datetime.fromisoformat(apply_mint_90.json()["token"]["created_at"])
-    ).days >= 89
+    for disallowed_days in (14, 30, 90):
+        apply_rejected = await pg_client.post(
+            "/api/v1/extension-tokens",
+            json={
+                "name": f"Apply Kit {disallowed_days}d",
+                "scopes": ["capture:write", "apply:read", "apply:confirm"],
+                "expires_days": disallowed_days,
+            },
+            headers=CSRF_HEADER,
+        )
+        assert apply_rejected.status_code == 422
 
     # Clear web session cookies: all extension calls run purely on Bearer tokens
     pg_client.cookies.clear()

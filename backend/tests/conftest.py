@@ -22,6 +22,7 @@ from app.llm.rate_limit import (
 from app.llm.router import LLMRouter
 from app.main import create_app
 from app.services.auth_service import forgot_password_limiter, resend_email_limiter
+from app.services.extension_token_service import pairing_exchange_limiter
 from app.services.match_service import wait_for_pending_match_tasks
 from app.storage.local import LocalDiskStorage
 from httpx import ASGITransport, AsyncClient
@@ -104,6 +105,7 @@ async def pg_client(db_session: AsyncSession, tmp_path: Path) -> AsyncIterator[A
     limiter.reset()
     resend_email_limiter.reset()
     forgot_password_limiter.reset()
+    pairing_exchange_limiter.reset()
     reset_provider_rate_limiters()
     test_settings = get_settings().model_copy(
         update={
@@ -139,4 +141,5 @@ async def pg_client(db_session: AsyncSession, tmp_path: Path) -> AsyncIterator[A
     limiter.reset()
     resend_email_limiter.reset()
     forgot_password_limiter.reset()
+    pairing_exchange_limiter.reset()
     reset_provider_rate_limiters()

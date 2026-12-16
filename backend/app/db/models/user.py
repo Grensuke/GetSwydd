@@ -48,6 +48,9 @@ class User(UUIDMixin, TimestampMixin, Base):
     extension_tokens: Mapped[list["ExtensionToken"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    extension_pairing_codes: Mapped[list["ExtensionPairingCode"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         Index("uq_users_email_lower", text("LOWER(email)"), unique=True),
@@ -147,4 +150,44 @@ class ExtensionToken(UUIDMixin, Base):
         ),
         Index("uq_extension_tokens_hash", "token_hash", unique=True),
         Index("ix_extension_tokens_user_active", "user_id", "revoked_at", "expires_at"),
+    )
+
+
+class ExtensionPairingCode(UUIDMixin, Base):
+    """Single-use hashed 8-character pairing code for seamless Chrome extension onboarding."""
+
+    __tablename__ = "extension_pairing_codes"
+
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False, server_default="Chrome Extension")
+    scopes: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default=text("'{capture:write}'::text[]")
+    )
+    expires_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="extension_pairing_codes")
+
+    __table_args__ = (
+        CheckConstraint(
+            "cardinality(scopes) >= 1 AND "
+            "scopes <@ ARRAY['capture:write', 'apply:read', 'apply:confirm']::text[]",
+            name="ck_extension_pairing_scopes",
+        ),
+        CheckConstraint(
+            "expires_days >= 1 AND expires_days <= 14",
+            name="ck_extension_pairing_days",
+        ),
+        Index("uq_extension_pairing_hash", "code_hash", unique=True),
+        Index("ix_extension_pairing_user_active", "user_id", "used_at", "revoked_at", "expires_at"),
     )

@@ -27,7 +27,10 @@ from app.jobs.capture import (
     scrub_capture_text_for_llm,
     validate_capture_apply_url,
 )
-from app.jobs.capture_reasons import describe_capture_filter_reason
+from app.jobs.capture_reasons import (
+    describe_capture_filter_action,
+    describe_capture_filter_reason,
+)
 from app.jobs.embedder import JOB_PUBLIC_PRIVACY_CTX, build_job_embedding_text, embed_job_text_batch
 from app.jobs.enrich import DeterministicSkillMatcher
 from app.jobs.http import redact_sensitive_text
@@ -608,6 +611,7 @@ class CaptureService:
             matched_now = matched_outcome.matched
             filter_reason = None if matched_now else matched_outcome.rejection_reason
             filter_message = None if matched_now else describe_capture_filter_reason(filter_reason)
+            filter_action = None if matched_now else describe_capture_filter_action(filter_reason)
 
             await repo.add_audit_event(
                 user_id=user_id,
@@ -629,6 +633,7 @@ class CaptureService:
             matched_immediately=matched_now,
             filter_rejection_reason=filter_reason,
             filter_rejection_message=filter_message,
+            filter_rejection_action=filter_action,
             saved_to_tracker=saved_to_tracker,
             already_existed=False,
             duplicate_kind=None,

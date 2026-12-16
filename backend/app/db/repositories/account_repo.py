@@ -18,7 +18,13 @@ from app.db.models.notification import Notification
 from app.db.models.preference import Preference
 from app.db.models.profile import Profile, ProfileSkill
 from app.db.models.resume import Resume
-from app.db.models.user import AuditEvent, AuthToken, ExtensionToken, User
+from app.db.models.user import (
+    AuditEvent,
+    AuthToken,
+    ExtensionPairingCode,
+    ExtensionToken,
+    User,
+)
 from app.db.repositories.job_scope import visible_jobs_filter
 
 
@@ -251,6 +257,9 @@ class AccountRepository:
         # Profiles reference resumes with ON DELETE RESTRICT, so profiles MUST be deleted first.
         await self.session.execute(delete(Profile).where(Profile.user_id == user_id))
         await self.session.execute(delete(Resume).where(Resume.user_id == user_id))
+        await self.session.execute(
+            delete(ExtensionPairingCode).where(ExtensionPairingCode.user_id == user_id)
+        )
         await self.session.execute(delete(ExtensionToken).where(ExtensionToken.user_id == user_id))
         await self.session.execute(delete(AuthToken).where(AuthToken.user_id == user_id))
         await self.session.execute(delete(User).where(User.id == user_id))
