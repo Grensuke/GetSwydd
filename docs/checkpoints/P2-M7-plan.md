@@ -79,7 +79,7 @@ Execute a dedicated code + automated-test security audit (and patch any findings
        - `python -m evals.run_eval --mode synthetic --split all`
        - `python -m evals.deadline_eval --mode fake --dataset synthetic --split all`
        - `python -m evals.match_eval --mode local`
-       - `python -m evals.apply_match_eval --mode local` (and `--mode deterministic`)
+       - `python -m evals.autofill_eval --mode fake` and `python -m evals.autofill_eval --mode local`
      - **Frontend clean `npm ci`:** `npm run lint`, `npm run typecheck`, `npx vitest run --maxWorkers=2`, `npm run build`
      - **Extension clean `npm ci`:** `npm test`, dev `wxt build`, and prod-target Web Store `wxt build` dry check
      - **Playwright E2E, Axe & Visual QA** (`/`, `/terms`, `/privacy`, `/capture`, `/saved`, `/settings`, `/jobs/[id]`, extension popup) at `320/375/768/1280 px` light + dark (`0` Axe violations, `0` console errors, `0` overflow) + **Lighthouse mobile audit (`npm run audit:lighthouse`)**

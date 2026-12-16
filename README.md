@@ -63,7 +63,7 @@ Local URLs:
   - `make lint` — Python `ruff check`, `ruff format --check`, `mypy`, plus frontend `eslint` and `tsc`
   - `make test` — Full backend unit + Postgres integration suite (`pytest -v`) and frontend Vitest suite
   - `make ui-check` — Generates PDF/DOCX test fixtures and runs Playwright visual/Axe QA + Lighthouse mobile audit (requires built/running servers; for production CSP & Lighthouse, start `uvicorn` + `next start` or point `PLAYWRIGHT_BASE_URL`)
-  - `make eval` — Runs synthetic offline evaluation suite (`run_eval`, `deadline_eval`, `match_eval --mode local`, and `apply_match_eval --mode local`)
+  - `make eval` — Runs synthetic offline evaluation suite (`run_eval`, `deadline_eval`, `match_eval --mode local`, and `autofill_eval --mode local`)
   - Demo walkthrough & Q&A notes: [Demo Script](docs/demo-script.md)
   - `cd backend && uv run python -m app.cli cleanup-retention --dry-run` — Previews 30-day unconfirmed resume and 90-day stale match cleanup before enabling `ENABLE_DAILY_RETENTION_CLEANUP=true`
 
