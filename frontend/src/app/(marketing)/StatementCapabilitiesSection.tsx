@@ -57,15 +57,15 @@ const CAPABILITIES: CapabilityRow[] = [
     number: "02",
     title: "Measure · Hybrid Fit Scoring",
     description:
-      "Roles are scored deterministically across skill overlap, pgvector semantic relevance, graduation batch eligibility, and stipend expectations — with transparent matched and gap reasons.",
-    tags: ["Skill Graph", "pgvector RAG", "Honest Gaps"],
+      "Roles are scored deterministically across skill overlap, local CPU vector similarity, graduation batch eligibility, and INR stipend expectations — with transparent matched and missing-skill notes.",
+    tags: ["Skill Graph", "Local ONNX RAG", "Honest Gaps"],
   },
   {
     number: "03",
-    title: "Act Fast · Verified Sources",
+    title: "Act Fast · Official Sources & Private Capture",
     description:
-      "Opportunities come from official company career boards and job APIs, with a link to the original apply page. We never scrape LinkedIn, Naukri, or Internshala.",
-    tags: ["Official APIs", "Deadline Alerts", "Original Apply"],
+      "Discover roles from official Greenhouse/Lever career boards and Jobs by Adzuna, or capture Unstop/public pages privately with your Chrome extension click. We never scrape LinkedIn, Naukri, Internshala, or Unstop APIs.",
+    tags: ["Official APIs", "Private Capture", "Original Apply"],
   },
 ];
 
@@ -127,9 +127,9 @@ export function StatementCapabilitiesSection() {
         if (words.length > 0 && statementRef.current) {
           gsap.fromTo(
             words,
-            { opacity: 0.2 },
+            { y: 6 },
             {
-              opacity: 1,
+              y: 0,
               stagger: 0.08,
               ease: "none",
               scrollTrigger: {
@@ -164,10 +164,9 @@ export function StatementCapabilitiesSection() {
         rows.forEach((row) => {
           gsap.fromTo(
             row,
-            { y: 24, opacity: 0 },
+            { y: 14 },
             {
               y: 0,
-              opacity: 1,
               duration: 0.65,
               ease: "power2.out",
               scrollTrigger: {

@@ -45,18 +45,18 @@ const FEATURES_FAQ_ITEMS: FeatureFaqItem[] = [
     id: "personalized-recommendations",
     title: "Personalized Recommendations",
     summary:
-      "Receive a curated feed of jobs tailored to your interests, skills, and career goals.",
+      "Receive a curated feed of roles matched to your interests, skills, and graduation batch.",
     detail:
-      "Explore Apply Soon, Good Fit, and Stretch bands ordered by compatibility with honest matched and gap notes for every opening.",
+      "Explore Apply Soon, Good Fit, and Ok bands ordered by fit score with honest matched and missing-skill notes for every opening.",
     Icon: Search,
   },
   {
     id: "efficient-application-process",
-    title: "Efficient Application Process",
+    title: "Apply Kit, Extension & Email Drafts",
     summary:
-      "Prepare focused applications with honest fit breakdowns, Saved/Applied tracking, and direct links to the original apply page.",
+      "Prepare applications with encrypted Apply Kit details, review-gated browser autofill, or manual Open in Gmail drafts.",
     detail:
-      "Use per-role matched and missing skill notes to prepare targeted applications, track Saved and Applied states, and launch directly into the original apply page.",
+      "GetSwydd never tailors resumes, writes AI cover letters, or auto-submits forms. You copy from your Apply Kit, approve extension fills on supported Greenhouse, Lever, or Unstop pages, or open a verified draft in Gmail yourself before recording submission.",
     Icon: Zap,
   },
   {
@@ -70,11 +70,11 @@ const FEATURES_FAQ_ITEMS: FeatureFaqItem[] = [
   },
   {
     id: "deadline-tracking",
-    title: "Deadline Tracking",
+    title: "Official Feeds & Private Student Capture",
     summary:
-      "Never miss a deadline with GetSwydd's proactive deadline tracking and timely reminders.",
+      "Discover openings from official APIs and ATS boards, or save openings privately from your browser tab.",
     detail:
-      "Verified application close dates from official company career boards and job APIs trigger clear countdown indicators and closing-window reminders before roles expire.",
+      "GetSwydd syncs public Greenhouse and Lever boards plus Jobs by Adzuna. For Unstop and other listings you browse, paste text or click Save to GetSwydd in the Chrome extension to capture a private copy strictly into your own account.",
     Icon: Clock,
   },
 ];
@@ -102,10 +102,9 @@ export function FeaturesFaqSection() {
         if (rows.length > 0) {
           gsap.fromTo(
             rows,
-            { y: 18, opacity: 0 },
+            { y: 12 },
             {
               y: 0,
-              opacity: 1,
               stagger: 0.06,
               duration: 0.55,
               ease: "power2.out",
@@ -166,7 +165,7 @@ export function FeaturesFaqSection() {
 
                   {/* Column 2: Summary + Expandable Detail */}
                   <span className="col-span-2 order-3 min-w-0 pl-7 md:col-span-1 md:order-2 md:pl-0">
-                    <span className="block text-xs leading-relaxed text-[#183F60]/80 sm:text-sm">
+                    <span className="block text-xs leading-relaxed text-[#183F60]/90 sm:text-sm">
                       {item.summary}
                     </span>
                     <span
@@ -177,7 +176,7 @@ export function FeaturesFaqSection() {
                           : "grid-rows-[0fr] opacity-0"
                       }`}
                     >
-                      <span className="block overflow-hidden text-xs leading-relaxed text-[#183F60]/65 sm:text-sm">
+                      <span className="block overflow-hidden text-xs leading-relaxed text-[#183F60]/85 sm:text-sm">
                         {item.detail}
                       </span>
                     </span>

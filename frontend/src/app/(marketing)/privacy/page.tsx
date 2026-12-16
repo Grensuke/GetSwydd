@@ -63,7 +63,23 @@ export default function PrivacyPage() {
               </p>
             </section>
             <section>
-              <h2 className="text-[18px] font-semibold text-text">4. Retention, export &amp; deletion</h2>
+              <h2 className="text-[18px] font-semibold text-text">4. Browser extension, Open in Gmail &amp; capacity</h2>
+              <p className="mt-1.5">
+                Our optional Chrome extension requests only <code>activeTab</code>,{" "}
+                <code>scripting</code>, and <code>storage</code> permissions (zero host permissions)
+                and runs strictly when clicked. On Greenhouse, Lever, and Unstop application forms,
+                optional AI field suggestions send only sanitized form field labels and allowlisted
+                answer key names &mdash; never your decrypted name, email, phone, mailing address,
+                custom Q&amp;A text, or resume text &mdash; and the extension never clicks Submit.
+                Email drafts build deterministic plain-text messages with{" "}
+                <strong>Open in Gmail</strong> (<code>ENABLE_GMAIL_SEND=false</code>; no Google
+                OAuth tokens stored, resume attachment opt-in and off by default). Under our current
+                free-tier Groq quota (200K tokens/day with ZDR enabled), active LLM usage supports
+                roughly 7&ndash;8 active students per day.
+              </p>
+            </section>
+            <section>
+              <h2 className="text-[18px] font-semibold text-text">5. Retention, export &amp; deletion</h2>
               <p className="mt-1.5">
                 Unconfirmed inactive resumes expire after 30 days, and unsaved matches or read
                 notifications expire after 90 days. Confirmed profiles remain until you delete your

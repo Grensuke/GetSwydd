@@ -1,6 +1,6 @@
 # GetSwydd
 
-AI-assisted internship and job discovery platform built for students in India. Upload your resume once; GetSwydd extracts an evidence-verified profile, discovers opportunities from official job APIs, ranks them with plain-English explanations, and notifies you before deadlines slip.
+AI-assisted internship and job discovery workspace built for students in India. Upload your PDF or DOCX resume once; GetSwydd extracts an evidence-verified profile, discovers opportunities from official Greenhouse/Lever career boards and Jobs by Adzuna (plus private student-captured roles via paste or an active-tab Chrome MV3 extension), ranks fit using local CPU embeddings and Groq (`200K` TPD free tier with ZDR, `~7–8` active users/day ceiling), and supports encrypted Apply Kits, review-gated form autofill, `"Open in Gmail"` drafts, and deadline alerts. GetSwydd never tailors resumes, writes AI cover letters, or auto-submits applications.
 
 ---
 
@@ -21,9 +21,10 @@ cp .env.example .env
 
 docker compose up -d
 ```
-Set your API keys in `.env` (keep `GEMINI_TIER=free` for synthetic/owner-only dev; switch to `paid` and enable Zero Data Retention in Groq Data Controls before any real user data is processed):
-- `GROQ_API_KEY` — Primary LLM provider (GroqCloud)
-- `GEMINI_API_KEY` — Embeddings (`gemini-embedding-001`), multimodal PDF fallback, and outage fallback
+Set your API keys in `.env` (keep `GEMINI_TIER=free` — local `BAAI/bge-small-en-v1.5` `384`-d ONNX handles embeddings with `$0` egress, and Groq Zero Data Retention must stay enabled in GroqCloud Console -> Data Controls; free-tier Groq `200K` TPD capacity supports roughly `7–8` active users/day):
+- `GROQ_API_KEY` — Primary LLM provider (GroqCloud with ZDR enabled)
+- `GEMINI_API_KEY` — Unused/blocked for real user data while `GEMINI_TIER=free` (`ADR-049`)
+- `APPLICATION_DATA_ENCRYPTION_KEY` — 256-bit key (`base64`/`hex`) for Apply Kit `AES-256-GCM` encryption (mandatory when `APP_ENV=production`)
 
 ### 2. Migrate & Run Native Dev Processes
 ```bash
@@ -38,6 +39,12 @@ uv run python -m app.scheduler.worker
 # Terminal 3 — Frontend UI (from frontend/)
 npm ci
 npm run dev
+
+# Optional — Chrome MV3 Extension ("Save to GetSwydd" & Apply Kit Autofill)
+cd extension
+npm ci
+npm test
+npm run build   # Outputs unpacked bundle to extension/.output/chrome-mv3 (load in chrome://extensions)
 ```
 
 Local URLs:
@@ -56,7 +63,8 @@ Local URLs:
   - `make lint` — Python `ruff check`, `ruff format --check`, `mypy`, plus frontend `eslint` and `tsc`
   - `make test` — Full backend unit + Postgres integration suite (`pytest -v`) and frontend Vitest suite
   - `make ui-check` — Generates PDF/DOCX test fixtures and runs Playwright visual/Axe QA + Lighthouse mobile audit (requires built/running servers; for production CSP & Lighthouse, start `uvicorn` + `next start` or point `PLAYWRIGHT_BASE_URL`)
-  - `make eval` — Runs synthetic Phase 1 offline evaluation suite (resume, deadline, and LOPO match evals)
+  - `make eval` — Runs synthetic offline evaluation suite (`run_eval`, `deadline_eval`, `match_eval --mode local`, and `apply_match_eval --mode local`)
+  - Demo walkthrough & Q&A notes: [Demo Script](docs/demo-script.md)
   - `cd backend && uv run python -m app.cli cleanup-retention --dry-run` — Previews 30-day unconfirmed resume and 90-day stale match cleanup before enabling `ENABLE_DAILY_RETENTION_CLEANUP=true`
 
 ---

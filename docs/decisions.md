@@ -581,3 +581,19 @@
   6. **M6b OAuth & M7 Readiness Requirements Recorded Up Front:** `P2-M6b` will serialize token refresh under a DB row lock (`SELECT ... FOR UPDATE`), delete local encrypted OAuth tokens even if Google's revoke endpoint errors, and add Google OAuth verification (authorized domain, `/privacy` page `gmail.send` disclosure, OAuth consent screen review) to the `P2-M7` production hardening checklist.
 - **Why:** Allows students to review/customize application emails and launch Gmail safely right away on zero OAuth overhead while establishing cryptographic payload integrity, attachment verification, and schema readiness before live Gmail API sending.
 - **Alternatives rejected:** Defaulting resume attachment ON; treating `'gmail_send_approved'` as applied/sent; omitting attachment content hash from HMAC; auto-retrying ambiguous Google API timeouts.
+
+---
+
+## ADR-052: P2-M7 Security Hardening, Extension Pairing, Shorter TTLs & Honest Demo/Hosted Boundary (`2026-12-16`)
+
+- **Status:** Accepted (`2026-12-16`)
+- **Date:** 2026-12-16
+- **Amends:** `ADR-048` and `ADR-050`
+- **Decision:**
+  1. **One-Time Extension Pairing Flow & Shorter Token TTLs (`0020_p2_m7_extension_pairing`):** Mint single-use `8`-character unambiguous alphanumeric pairing codes (`5`-minute TTL, stored only as `SHA-256` hash in `extension_pairing_codes`, strict `5`-attempt limit + lockout/invalidation) in Settings and exchange once via `POST /api/v1/extension/pair/exchange` under `EXTENSION_ALLOWED_ORIGINS` + `X-Requested-With: GetSwydd`. Keep manual token paste only as a collapsed fallback. Shorten default token expiry to **`14` days** (`extension_token_days = 14`) for `capture:write` and **`7` days strictly** (`extension_apply_token_days = 7`, removing the `30d`/`90d` Apply Kit option) for `apply:read`/`apply:confirm`.
+  2. **Automatic Extension Token Revocation on Password Change/Reset:** Password reset (`AuthService.reset_password`) revokes **all active extension tokens** owned by `user_id` alongside all refresh tokens in the same DB transaction.
+  3. **Targeted Rejection-Reason Links:** `capture_reasons.py` emits `filter_rejection_action` (`"preferences" | "profile" | "none"`) so UI renders `"Update preferences"` only when preference changes can fix the mismatch (hiding it for `deadline_passed`, `inactive_job`, `user_status_applied`, `user_status_dismissed`, `not_india_eligible`) and links `no_confirmed_profile` directly to `/profile`.
+  4. **Production Extension Check & Deferred Hosted CSP Nonces:** Add an automated production build validator confirming `https://` API/app URLs, zero `localhost`, zero wildcards, and exact `chrome-extension://<32-char-[a-p]-id>` `EXTENSION_ALLOWED_ORIGINS` (using placeholder `https://app.example.com` / `https://api.example.com` rather than inventing real domains). Defer per-request CSP nonces (`'unsafe-inline'` in `next.config.ts`) to the hosted public-launch checklist so `/` stays statically prerendered in demo builds.
+  5. **Demo-Ready vs Public-Launch-Ready Boundary:** `P2-M7` delivers a **Demo-Ready** local/portfolio build cleanly within `$0` free-tier limits (`~7–8 active users/day` under Groq `200K TPD` + local `BAAI/bge-small-en-v1.5`), while **Public-Launch-Ready** stays gated on custom domain, hosted API/worker, real SMTP (`SPF/DKIM/DMARC`), paid Groq tier above `~7–8` daily users, CSP nonces, and (only if `P2-M6b` is ever unparked) Google OAuth consent verification.
+- **Why:** Tightens extension credential exposure windows (`14d`/`7d` + password-reset revocation + pairing lockout), eliminates misleading `"Update preferences"` links and landing accessibility defects, and guarantees every marketing, doc, and demo claim reflects shipped Phase 2 behavior truthfully.
+- **Alternatives rejected:** Keeping `90d`/`30d` Apply Kit tokens or copy-paste-only onboarding; keeping `'Update preferences'` on expired/non-India jobs; forcing dynamic SSR CSP nonces before hosted domain deployment.

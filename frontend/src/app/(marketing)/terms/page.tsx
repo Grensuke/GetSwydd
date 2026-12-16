@@ -32,9 +32,15 @@ export default function TermsPage() {
           <CardContent className="flex flex-col gap-4 text-[14px] leading-relaxed text-text-muted">
             <p>
               GetSwydd helps students organize resumes and discover publicly listed internships and
-              jobs from official company career boards and job APIs, with a link to the original
-              apply page. We never scrape LinkedIn, Naukri, or Internshala. All outbound
-              applications happen on the original apply page.
+              jobs from official Greenhouse/Lever company career boards and Jobs by Adzuna, plus
+              private listings that you paste or capture from an active browser tab (such as Unstop)
+              with the Save to GetSwydd extension. We never scrape LinkedIn, Naukri, Internshala, or
+              Unstop APIs.
+            </p>
+            <p>
+              GetSwydd does not generate cover letters, rewrite resumes per role, or automatically
+              submit applications or send email on your behalf. All outbound applications happen on
+              the original apply page or your own Gmail compose tab with your explicit review.
             </p>
             <p>
               Deadlines and fit scores are decision aids only; always verify final eligibility and

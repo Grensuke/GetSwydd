@@ -20,7 +20,7 @@ interface OrbitJob {
 }
 
 const ORBIT_HEADLINE_WORDS =
-  "GetSwydd monitors official company career boards and job APIs, with a link to the original apply page. We never scrape LinkedIn, Naukri, or Internshala.".split(
+  "GetSwydd discovers roles from official career boards and job APIs, lets you privately capture openings you browse on Unstop via click, and never scrapes LinkedIn, Naukri, or Internshala.".split(
     " ",
   );
 
@@ -214,9 +214,8 @@ export function JobOrbitSection() {
         if (words.length > 0 && headline) {
           gsap.fromTo(
             words,
-            { opacity: 0.22, y: 12 },
+            { y: 8 },
             {
-              opacity: 1,
               y: 0,
               stagger: 0.04,
               ease: "none",
@@ -431,37 +430,37 @@ export function JobOrbitSection() {
                         setActiveJobId(job.id);
                         triggerLogoPulse();
                       }}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setActiveJobId(job.id);
-                          triggerLogoPulse();
-                        }
-                      }}
                       aria-label={`${job.company}, ${job.match}, ${job.role}`}
-                      className={`w-[104px] cursor-pointer rounded-xl border p-2 text-left shadow-[0_12px_28px_rgba(24,63,96,0.16)] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#277ea3] sm:w-[148px] sm:p-2.5 md:w-[172px] md:p-3 ${
+                      className={`w-[104px] rounded-xl border p-2 text-left shadow-[0_12px_28px_rgba(24,63,96,0.16)] transition-all duration-200 sm:w-[148px] sm:p-2.5 md:w-[172px] md:p-3 ${
                         isActive
                           ? "scale-[1.04] border-[#65bed0] bg-[#102e47] text-[#eaf4e6]"
                           : "border-[#183F60]/20 bg-[#183F60] text-[#eaf4e6] hover:border-[#65bed0]"
                       }`}
                     >
-                      <p className="truncate text-[11px] font-semibold leading-tight text-[#eaf4e6] sm:text-xs">
-                        {job.company}
-                      </p>
-                      <p className="mt-0.5 font-mono text-[10px] font-medium text-[#65bed0] sm:text-[11px]">
-                        {job.match}
-                      </p>
-                      <p className="mt-0.5 truncate text-[10px] text-[#b9e3df] sm:text-[11px]">
-                        {job.role}
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveJobId(job.id);
+                          triggerLogoPulse();
+                        }}
+                        aria-pressed={isActive}
+                        className="block w-full cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#65bed0] rounded"
+                      >
+                        <span className="block truncate text-[11px] font-semibold leading-tight text-[#eaf4e6] sm:text-xs">
+                          {job.company}
+                        </span>
+                        <span className="mt-0.5 block font-mono text-[10px] font-medium text-[#65bed0] sm:text-[11px]">
+                          {job.match}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[10px] text-[#b9e3df] sm:text-[11px]">
+                          {job.role}
+                        </span>
+                      </button>
 
                       {(job.featuredAction || isActive) && (
                         <Link
                           href="/signup"
-                          onClick={(e) => e.stopPropagation()}
-                          className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-[#277ea3] px-2 py-0.5 text-[10px] font-semibold text-[#eaf4e6] transition-colors hover:bg-[#65bed0] hover:text-[#183F60] sm:mt-2 sm:px-2.5 sm:py-1 sm:text-[11px]"
+                          className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-[#1a5c7a] px-2 py-0.5 text-[10px] font-semibold text-[#ffffff] transition-colors hover:bg-[#65bed0] hover:text-[#183F60] sm:mt-2 sm:px-2.5 sm:py-1 sm:text-[11px]"
                         >
                           <BellRing className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
                           <span>Notify Me</span>

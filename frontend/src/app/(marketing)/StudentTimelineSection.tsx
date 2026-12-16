@@ -31,15 +31,15 @@ const PIPELINE_STEPS: PipelineStep[] = [
   },
   {
     code: "STEP_04 //",
-    title: "MEASURE ROLE FIT",
+    title: "MEASURE & CAPTURE",
     description:
-      "Inspect opportunities from official company career boards and job APIs scored across deterministic skill overlap and pgvector relevance with clear matched and gap notes.",
+      "Inspect ranked openings from official Greenhouse, Lever, and Adzuna feeds, or privately save openings you browse (including Unstop tabs via our extension) with clear matched and missing-skill notes.",
   },
   {
     code: "STEP_05 //",
-    title: "ACT FAST & APPLY",
+    title: "APPLY WITH YOUR REVIEW",
     description:
-      "Track closing windows with verified deadline alerts and launch straight into the original apply page.",
+      "Use your encrypted Apply Kit, student-approved extension autofill on supported forms, or an Open in Gmail draft — GetSwydd never submits forms or sends email without you.",
   },
 ];
 
@@ -87,10 +87,9 @@ export function StudentTimelineSection() {
 
           gsap.fromTo(
             stepEl,
-            { y: 20, opacity: 0.28 },
+            { y: 14 },
             {
               y: 0,
-              opacity: 1,
               duration: 0.6,
               ease: "power2.out",
               scrollTrigger: {
@@ -145,7 +144,7 @@ export function StudentTimelineSection() {
         <div className="grid grid-cols-1 gap-16 lg:grid-cols-12 lg:gap-12">
           {/* Sticky Minimal Left Column */}
           <div className="lg:col-span-5 lg:sticky lg:top-28 lg:self-start">
-            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-[#183F60]/55">
+            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-[#183F60]/80">
               ( THE PIPELINE )
             </p>
 
@@ -163,7 +162,7 @@ export function StudentTimelineSection() {
               aria-hidden="true"
             />
 
-            <p className="mt-5 max-w-[260px] text-sm leading-relaxed text-[#183F60]/65">
+            <p className="mt-5 max-w-[260px] text-sm leading-relaxed text-[#183F60]/80">
               Our student-first workflow for verified resume matching and direct
               applications.
             </p>
@@ -199,7 +198,7 @@ export function StudentTimelineSection() {
                   >
                     <p
                       className={`font-mono text-[11px] font-medium uppercase tracking-[0.18em] transition-colors duration-300 ${
-                        isActive ? "text-[#277ea3]" : "text-[#183F60]/45"
+                        isActive ? "text-[#1a5c7a]" : "text-[#183F60]/85"
                       }`}
                     >
                       {step.code}
@@ -207,7 +206,7 @@ export function StudentTimelineSection() {
                     <h3 className="mt-2.5 text-[clamp(1.75rem,3.4vw,2.75rem)] font-extrabold uppercase leading-[1.02] tracking-[-0.03em] text-[#183F60]">
                       {step.title}
                     </h3>
-                    <p className="mt-3.5 max-w-md text-sm leading-relaxed text-[#183F60]/65 sm:text-base">
+                    <p className="mt-3.5 max-w-md text-sm leading-relaxed text-[#183F60]/85 sm:text-base">
                       {step.description}
                     </p>
                   </div>
