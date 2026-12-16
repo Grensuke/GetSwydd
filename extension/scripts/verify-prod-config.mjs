@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Production extension build config validator (P2-M7).
  * Ensures https:// API/App origins (no localhost, no wildcards) and exact
