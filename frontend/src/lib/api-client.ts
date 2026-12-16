@@ -62,6 +62,13 @@ export type MarkAppliedRequest = components["schemas"]["MarkAppliedRequest"];
 export type UndoAppliedRequest = components["schemas"]["UndoAppliedRequest"];
 export type ApplicationsListItem = components["schemas"]["ApplicationsListItem"];
 export type ApplicationsListResponse = components["schemas"]["ApplicationsListResponse"];
+export type GmailAttachmentPreview = components["schemas"]["GmailAttachmentPreview"];
+export type AvailableResumeAttachmentInfo =
+  components["schemas"]["AvailableResumeAttachmentInfo"];
+export type DuplicateRecipientNotice = components["schemas"]["DuplicateRecipientNotice"];
+export type GmailDraftPrepareRequest = components["schemas"]["GmailDraftPrepareRequest"];
+export type GmailDraftApproveRequest = components["schemas"]["GmailDraftApproveRequest"];
+export type GmailDraftStateResponse = components["schemas"]["GmailDraftStateResponse"];
 
 export interface ApiErrorBody {
   error?: {

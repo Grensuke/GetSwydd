@@ -1104,6 +1104,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{job_id}/gmail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job Gmail Draft
+         * @description Return prepared draft or deterministic starter email + Open in Gmail compose link.
+         */
+        get: operations["get_job_gmail_draft_api_v1_jobs__job_id__gmail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/gmail/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Job Gmail Draft
+         * @description Validate draft, hash optional attachment bytes, run recipient guards & freeze HMAC.
+         */
+        post: operations["prepare_job_gmail_draft_api_v1_jobs__job_id__gmail_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/gmail/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Job Gmail Draft
+         * @description Verify frozen HMAC (incl. attachment hash) and record gmail_send_approved without sending.
+         */
+        post: operations["approve_job_gmail_draft_api_v1_jobs__job_id__gmail_approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1160,6 +1220,10 @@ export interface components {
             }[];
             /** Application Approval Logs */
             application_approval_logs?: {
+                [key: string]: unknown;
+            }[];
+            /** Application Email Dispatches */
+            application_email_dispatches?: {
                 [key: string]: unknown;
             }[];
         };
@@ -1310,7 +1374,7 @@ export interface components {
             /** Company */
             company: string;
             /** Latest Event Type */
-            latest_event_type?: ("manual_applied_confirmation" | "manual_applied_undone" | "extension_autofill_confirmed" | "gmail_send_approved") | null;
+            latest_event_type?: ("manual_applied_confirmation" | "manual_applied_undone" | "extension_autofill_confirmed" | "gmail_send_approved" | "gmail_send_succeeded" | "gmail_send_failed") | null;
             /** Latest Approved At */
             latest_approved_at?: string | null;
         };
@@ -1424,7 +1488,7 @@ export interface components {
              * Event Type
              * @enum {string}
              */
-            event_type: "manual_applied_confirmation" | "manual_applied_undone" | "extension_autofill_confirmed" | "gmail_send_approved";
+            event_type: "manual_applied_confirmation" | "manual_applied_undone" | "extension_autofill_confirmed" | "gmail_send_approved" | "gmail_send_succeeded" | "gmail_send_failed";
             /** Profile Id */
             profile_id?: string | null;
             /** Resume Id */
@@ -1451,6 +1515,25 @@ export interface components {
             user: components["schemas"]["UserPublic"];
             /** Message */
             message: string;
+        };
+        /**
+         * AvailableResumeAttachmentInfo
+         * @description Non-sensitive metadata for the student's active resume available for opt-in attach.
+         */
+        AvailableResumeAttachmentInfo: {
+            /**
+             * Resume Id
+             * Format: uuid
+             */
+            resume_id: string;
+            /** Filename */
+            filename: string;
+            /** Content Type */
+            content_type: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Content Sha256 */
+            content_sha256: string;
         };
         /** Body_upload_resume_api_v1_resumes_post */
         Body_upload_resume_api_v1_resumes_post: {
@@ -1741,6 +1824,33 @@ export interface components {
             password: string;
             /** Confirmation */
             confirmation: string;
+        };
+        /**
+         * DuplicateRecipientNotice
+         * @description Cross-job same-recipient cooldown match within N days.
+         */
+        DuplicateRecipientNotice: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Job Title */
+            job_title: string;
+            /** Company */
+            company: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "prepared" | "approved" | "sending" | "sent" | "failed" | "unknown";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Message */
+            message: string;
         };
         /**
          * Education
@@ -2105,6 +2215,156 @@ export interface components {
              * Format: email
              */
             email: string;
+        };
+        /**
+         * GmailAttachmentPreview
+         * @description Verified attachment metadata bound into payload_hmac_sha256 by content hash.
+         */
+        GmailAttachmentPreview: {
+            /**
+             * Resume Id
+             * Format: uuid
+             */
+            resume_id: string;
+            /** Filename */
+            filename: string;
+            /** Content Type */
+            content_type: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Content Sha256 */
+            content_sha256: string;
+        };
+        /**
+         * GmailDraftApproveRequest
+         * @description POST /api/v1/jobs/{job_id}/gmail/approve payload-verified HITL approval request.
+         */
+        GmailDraftApproveRequest: {
+            /** Recipient Email */
+            recipient_email: string;
+            /** Subject */
+            subject: string;
+            /** Body Text */
+            body_text: string;
+            /**
+             * Attach Resume
+             * @default false
+             */
+            attach_resume: boolean;
+            /** Resume Id */
+            resume_id?: string | null;
+            /** Attachment Sha256 */
+            attachment_sha256?: string | null;
+            /** Payload Hmac Sha256 */
+            payload_hmac_sha256: string;
+            /** Confirmed Review */
+            confirmed_review: boolean;
+            /**
+             * Acknowledge Unverified Recipient
+             * @default false
+             */
+            acknowledge_unverified_recipient: boolean;
+            /**
+             * Acknowledge Duplicate Recipient
+             * @default false
+             */
+            acknowledge_duplicate_recipient: boolean;
+            /** Explicit Consent Version */
+            explicit_consent_version: string;
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * GmailDraftPrepareRequest
+         * @description POST /api/v1/jobs/{job_id}/gmail/prepare editable draft & opt-in attachment input.
+         */
+        GmailDraftPrepareRequest: {
+            /** Recipient Email */
+            recipient_email: string;
+            /** Subject */
+            subject: string;
+            /** Body Text */
+            body_text: string;
+            /**
+             * Attach Resume
+             * @default false
+             */
+            attach_resume: boolean;
+            /** Resume Id */
+            resume_id?: string | null;
+        };
+        /**
+         * GmailDraftStateResponse
+         * @description GET / POST prepare & approve response for P2-M6a job application email drafts.
+         */
+        GmailDraftStateResponse: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Application Id */
+            application_id?: string | null;
+            /** Dispatch Id */
+            dispatch_id?: string | null;
+            /** Dispatch Status */
+            dispatch_status?: ("prepared" | "approved" | "sending" | "sent" | "failed" | "unknown") | null;
+            /** Recipient Email */
+            recipient_email: string;
+            /**
+             * Recipient Source
+             * @enum {string}
+             */
+            recipient_source: "apply_url_mailto" | "manual_typed";
+            /** Recipient Unverified */
+            recipient_unverified: boolean;
+            /** Recipient Warnings */
+            recipient_warnings?: string[];
+            /** Duplicate Recipient Matches */
+            duplicate_recipient_matches?: components["schemas"]["DuplicateRecipientNotice"][];
+            /**
+             * Same Recipient Policy
+             * @enum {string}
+             */
+            same_recipient_policy: "warn" | "block";
+            /** Same Recipient Cooldown Days */
+            same_recipient_cooldown_days: number;
+            /**
+             * Same Recipient Blocked
+             * @default false
+             */
+            same_recipient_blocked: boolean;
+            /** Subject */
+            subject: string;
+            /** Body Text */
+            body_text: string;
+            /**
+             * Attach Resume
+             * @default false
+             */
+            attach_resume: boolean;
+            attachment?: components["schemas"]["GmailAttachmentPreview"] | null;
+            available_resume?: components["schemas"]["AvailableResumeAttachmentInfo"] | null;
+            /** Payload Hmac Sha256 */
+            payload_hmac_sha256?: string | null;
+            /** Open In Gmail Url */
+            open_in_gmail_url: string;
+            /**
+             * Compose Body Truncated
+             * @default false
+             */
+            compose_body_truncated: boolean;
+            /**
+             * Enable Gmail Send
+             * @default false
+             */
+            enable_gmail_send: boolean;
+            /** Required Consent Version */
+            required_consent_version: string;
+            /** Approved At */
+            approved_at?: string | null;
+            /** Approval Logs */
+            approval_logs?: components["schemas"]["ApprovalLogPublic"][];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -5139,6 +5399,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApplicationsListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_gmail_draft_api_v1_jobs__job_id__gmail_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GmailDraftStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prepare_job_gmail_draft_api_v1_jobs__job_id__gmail_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GmailDraftPrepareRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GmailDraftStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_job_gmail_draft_api_v1_jobs__job_id__gmail_approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GmailDraftApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GmailDraftStateResponse"];
                 };
             };
             /** @description Validation Error */

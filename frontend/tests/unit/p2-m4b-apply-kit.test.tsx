@@ -195,10 +195,19 @@ describe("P2-M4b ApplicationAnswersCard & ApplyKitPanel", () => {
 
   it("handles null apply_url, copies fields, marks applied with HMAC log, and supports undo", async () => {
     const syncSpy = vi.fn();
-    mockApi.GET.mockResolvedValueOnce({
-      data: BASE_KIT,
-      error: undefined,
-      response: new Response(null, { status: 200 }),
+    mockApi.GET.mockImplementation(async (path: string) => {
+      if (path.endsWith("/gmail")) {
+        return {
+          data: null,
+          error: undefined,
+          response: new Response(null, { status: 200 }),
+        };
+      }
+      return {
+        data: BASE_KIT,
+        error: undefined,
+        response: new Response(null, { status: 200 }),
+      };
     });
 
     const submittedKit: ApplyKitResponse = {

@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
+import { GmailDraftSection } from "@/components/gmail-draft-section";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -77,6 +78,16 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
     setConfirmedReview(false);
     setShowUndoForm(false);
     setUndoReason("");
+  }
+
+  async function refreshKit() {
+    const { data, error, response } = await apiClient.GET("/api/v1/jobs/{job_id}/apply-kit", {
+      params: { path: { job_id: jobId } },
+    });
+    if (!error && response.ok && data) {
+      setKit(data);
+      syncFormFromKit(data);
+    }
   }
 
   useEffect(() => {
@@ -437,6 +448,13 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
               </div>
             ) : null}
 
+            {/* P2-M6a: Email application & Open in Gmail (zero-OAuth, opt-in resume attach) */}
+            <GmailDraftSection
+              jobId={jobId}
+              isSubmitted={isSubmitted}
+              onDraftApproved={() => void refreshKit()}
+            />
+
             {/* Mark as applied / Undo section */}
             {!isSubmitted ? (
               <div className="space-y-3 rounded-[10px] border border-border bg-bg p-4">
@@ -559,7 +577,13 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                             ? "Marked as applied"
                             : lg.event_type === "manual_applied_undone"
                               ? "Mark-as-applied undone"
-                              : lg.event_type}
+                              : lg.event_type === "gmail_send_approved"
+                                ? "Email draft approved (not sent yet)"
+                                : lg.event_type === "gmail_send_succeeded"
+                                  ? "Sent via Gmail"
+                                  : lg.event_type === "gmail_send_failed"
+                                    ? "Gmail send failed"
+                                    : lg.event_type}
                         </span>
                         <span>{formatTimestampIst(lg.approved_at)}</span>
                       </div>

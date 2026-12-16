@@ -411,3 +411,17 @@
 - `llm_daily_budgets`: adds `reserved_tokens INTEGER NOT NULL DEFAULT 0` and `spent_tokens INTEGER NOT NULL DEFAULT 0` (`>= 0`) for cross-worker atomic reservation/settlement on named feature token pools (starting with `groq:apply_match` capped at `15,000` TPD alongside global `groq`).
 - `llm_budget_reservations`: adds `reserved_tokens INTEGER NOT NULL DEFAULT 0` and `actual_tokens INTEGER NULL` (`>= 0`).
 
+---
+
+## Milestone P2-M6a Email Draft & Dispatch Schema (`0019_p2_m6a_gmail_drafts`)
+
+### `application_approval_logs` *(CHECK constraint widened in `0019`)*
+- Expands `ck_app_approval_logs_event_type` to `('manual_applied_confirmation', 'manual_applied_undone', 'extension_autofill_confirmed', 'gmail_send_approved', 'gmail_send_succeeded', 'gmail_send_failed')` so draft approval stays distinct from actual send success/failure.
+
+### `application_email_dispatches` (`0019_p2_m6a_gmail_drafts`)
+- `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`, `application_id` `UUID REFERENCES applications(id) ON DELETE CASCADE`, `user_id` `UUID REFERENCES users(id) ON DELETE CASCADE`, `job_id` `UUID REFERENCES jobs(id) ON DELETE CASCADE`, `UNIQUE (user_id, job_id)`
+- Normalized recipient & safety metadata: `recipient_email_norm VARCHAR(320)`, `recipient_domain VARCHAR(255)`, `recipient_source VARCHAR(24)` (`apply_url_mailto | manual_typed`), `recipient_unverified BOOLEAN DEFAULT TRUE`
+- Frozen payload & attachment integrity: `subject VARCHAR(250)`, `body_text TEXT`, `payload_hmac_sha256 VARCHAR(64)`, `attachment_resume_id UUID NULL ON DELETE SET NULL`, `attachment_filename VARCHAR(255) NULL`, `attachment_sha256 VARCHAR(64) NULL`, `attachment_size_bytes INTEGER NULL`
+- Delivery / ambiguous-state tracking (`P2-M6a`/`M6b`): `status VARCHAR(24)` (`prepared | approved | sending | sent | failed | unknown`), `gmail_message_id VARCHAR(128) NULL`, `gmail_thread_id VARCHAR(128) NULL`, `error_code VARCHAR(64) NULL`, `error_message VARCHAR(300) NULL`, `approved_at`, `send_started_at`, `sent_at`, `created_at`, `updated_at`
+- Indexes: `uq_app_email_dispatches_user_job (user_id, job_id)`, `ix_app_email_dispatches_recipient_cooldown (user_id, recipient_email_norm, created_at)`
+
