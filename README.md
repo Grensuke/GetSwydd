@@ -2,6 +2,14 @@
 
 AI-assisted internship and job discovery workspace built for students in India. Upload your PDF or DOCX resume once; GetSwydd extracts an evidence-verified profile, discovers opportunities from official Greenhouse/Lever career boards and Jobs by Adzuna (plus private student-captured roles via paste or an active-tab Chrome MV3 extension), ranks fit using local CPU embeddings and Groq (`200K` TPD free tier with ZDR, `~7–8` active users/day ceiling), and supports encrypted Apply Kits, review-gated form autofill, `"Open in Gmail"` drafts, and deadline alerts. GetSwydd never tailors resumes, writes AI cover letters, or auto-submits applications.
 
+### Project Status
+- **Status:** **Phase 1 complete, Phase 2 demo-ready** (`p2-m7-approved`, `phase2-demo-ready`)
+- **Deferred List:**
+  - **AI answer drafts (`P2-M4c`)** — strictly deferred (`0` LLM free-text drafting / cover letters)
+  - **Gmail OAuth send (`P2-M6b`)** — parked (`ENABLE_GMAIL_SEND=false`; zero-OAuth `"Open in Gmail"` draft preparation shipped in `P2-M6a`)
+  - **Internshala / Naukri** — blocked by terms (`source_policy.json` refuses server fetch and extension capture)
+  - **CSP nonces and launch infrastructure** — per-request nonces, custom HTTPS domain, production SMTP (`SPF`/`DKIM`/`DMARC`), paid Groq above `~7–8` active users/day, Web Store ID, and always-on worker heartbeat (`docs/checkpoints/P2-M7-hardening-release.md` Part B)
+
 ---
 
 ## Quickstart (5 Minutes)

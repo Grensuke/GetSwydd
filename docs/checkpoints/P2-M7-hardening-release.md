@@ -1,6 +1,6 @@
 # Milestone P2-M7 Checkpoint — Hardening, Security Review, Clean-Clone QA & Demo Readiness
 
-- **Status:** **READY FOR REVIEW — STOPPED AT CHECKPOINT** (`p2-m7-approved` NOT yet tagged; NOT merged into `main`)
+- **Status:** **APPROVED** (`p2-m7-approved`, `phase2-demo-ready`, merged into `main`)
 - **Branch:** `p2/m7-hardening-release` (branched from `main` / `p2-m6a-approved` at `f68ba27`)
 - **Latest Code Commit Verified in Clean Fresh Clone:** `4514e3c`
 - **Branch Commits:**
