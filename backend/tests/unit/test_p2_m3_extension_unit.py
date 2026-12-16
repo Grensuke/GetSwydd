@@ -11,6 +11,7 @@ from app.api.deps import get_extension_capture_auth
 from app.core.config import DEV_EXTENSION_ORIGIN, Settings, get_settings
 from app.core.errors import ForbiddenError
 from app.core.security import EXTENSION_TOKEN_PREFIX, generate_extension_token, hash_token
+from pydantic import ValidationError
 from starlette.requests import Request
 
 
@@ -51,14 +52,14 @@ def test_extension_allowed_origins_exact_and_fail_closed_in_production() -> None
         "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
     ]
 
-    # Wildcard or web origins are ignored cleanly.
-    prod_wildcard_ignored = Settings(
-        app_env="production",
-        jwt_secret="super-secure-production-jwt-secret-min-32-chars",
-        cookie_secure=True,
-        extension_allowed_origins_raw="chrome-extension://*,https://evil.example",
-    )
-    assert prod_wildcard_ignored.extension_allowed_origins == []
+    # Wildcard or non-extension origins fail closed in production (P2-M7).
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="production",
+            jwt_secret="super-secure-production-jwt-secret-min-32-chars",
+            cookie_secure=True,
+            extension_allowed_origins_raw="chrome-extension://*,https://evil.example",
+        )
 
 
 @pytest.mark.asyncio
