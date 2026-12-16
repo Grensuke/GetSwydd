@@ -19,7 +19,7 @@
 3. **Evaluation & Live Read-Only Benchmark Tooling:**
    - Extended [match_eval.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/evals/match_eval.py) with `--mode local` and `--local-model` (`all` benchmarks both candidates on LOPO CV blended AND pure deterministic `force_rerank=False` agreement + raw cosine grade separation).
    - Added read-only [embedding_benchmark.py](file:///c:/Users/STARK/Documents/GetSwydd/backend/evals/embedding_benchmark.py) measuring real Windows CPU speed, WorkingSet RSS RAM delta, disk footprint, `276` unembedded jobs breakdown, correlation vs baseline, and Hero's Top-15 spot check with zero DB mutations.
-   - Updated [P2-M4-plan.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/checkpoints/P2-M4-plan.md) and [research.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/research.md) (§12).
+   - Updated the P2-M4 plan notes *(superseded/pruned after P2-M4 completion)* and [research.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/research.md) (§12).
 
 ---
 
