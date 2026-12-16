@@ -37,7 +37,12 @@ APPLICATION_STATUS_CHECK = (
 APPLICATION_PROVIDER_CHECK = "provider_kind IN ('guided_form', 'automated_ats')"
 APPROVAL_EVENT_TYPE_CHECK = (
     "event_type IN ('manual_applied_confirmation', 'manual_applied_undone', "
-    "'extension_autofill_confirmed', 'gmail_send_approved')"
+    "'extension_autofill_confirmed', 'gmail_send_approved', "
+    "'gmail_send_succeeded', 'gmail_send_failed')"
+)
+EMAIL_DISPATCH_SOURCE_CHECK = "recipient_source IN ('apply_url_mailto', 'manual_typed')"
+EMAIL_DISPATCH_STATUS_CHECK = (
+    "status IN ('prepared', 'approved', 'sending', 'sent', 'failed', 'unknown')"
 )
 
 
@@ -168,3 +173,64 @@ class ApplicationApprovalLog(UUIDMixin, Base):
     approved_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ApplicationEmailDispatch(UUIDMixin, TimestampMixin, Base):
+    """Per-(user, job) frozen email draft & anti-spam/duplicate-send ledger."""
+
+    __tablename__ = "application_email_dispatches"
+    __table_args__ = (
+        CheckConstraint(EMAIL_DISPATCH_SOURCE_CHECK, name="ck_app_email_dispatches_source"),
+        CheckConstraint(
+            "attachment_size_bytes IS NULL OR attachment_size_bytes > 0",
+            name="ck_app_email_dispatches_att_size",
+        ),
+        CheckConstraint(EMAIL_DISPATCH_STATUS_CHECK, name="ck_app_email_dispatches_status"),
+        UniqueConstraint("user_id", "job_id", name="uq_app_email_dispatches_user_job"),
+        Index(
+            "ix_app_email_dispatches_recipient_cooldown",
+            "user_id",
+            "recipient_email_norm",
+            "created_at",
+        ),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    job_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("jobs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    application_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("applications.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    recipient_email_norm: Mapped[str] = mapped_column(String(320), nullable=False)
+    recipient_domain: Mapped[str] = mapped_column(String(255), nullable=False)
+    recipient_source: Mapped[str] = mapped_column(String(32), nullable=False)
+    recipient_unverified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    subject: Mapped[str] = mapped_column(String(250), nullable=False)
+    body_text: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_hmac_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    attachment_resume_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("resumes.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    attachment_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    attachment_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    attachment_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="prepared", server_default=text("'prepared'")
+    )
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    provider_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

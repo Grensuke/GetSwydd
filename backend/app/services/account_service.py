@@ -286,6 +286,27 @@ class AccountService:
             for lg in bundle.approval_logs
         ]
 
+        email_dispatches_out = [
+            {
+                "id": str(d.id),
+                "job_id": str(d.job_id),
+                "application_id": str(d.application_id),
+                "recipient_email_norm": d.recipient_email_norm,
+                "recipient_source": d.recipient_source,
+                "recipient_unverified": d.recipient_unverified,
+                "subject": d.subject,
+                "payload_hmac_sha256": d.payload_hmac_sha256,
+                "attachment_filename": d.attachment_filename,
+                "attachment_sha256": d.attachment_sha256,
+                "attachment_size_bytes": d.attachment_size_bytes,
+                "status": d.status,
+                "approved_at": d.approved_at.isoformat() if d.approved_at else None,
+                "sent_at": d.sent_at.isoformat() if d.sent_at else None,
+                "created_at": d.created_at.isoformat(),
+            }
+            for d in bundle.email_dispatches
+        ]
+
         await self.repo.add_audit_event(
             user_id=user_id,
             event="account_exported",
@@ -323,6 +344,7 @@ class AccountService:
             application_answers=app_answers_out,
             applications=applications_out,
             application_approval_logs=approval_logs_out,
+            application_email_dispatches=email_dispatches_out,
         )
 
     async def delete_account(

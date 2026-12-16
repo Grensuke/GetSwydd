@@ -101,6 +101,8 @@ def _normalize_event_type(raw: str) -> ApprovalEventType:
         "manual_applied_undone",
         "extension_autofill_confirmed",
         "gmail_send_approved",
+        "gmail_send_succeeded",
+        "gmail_send_failed",
     }:
         return raw  # type: ignore[return-value]
     return "manual_applied_confirmation"

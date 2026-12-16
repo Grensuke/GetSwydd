@@ -6,7 +6,12 @@ from uuid import UUID
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.application import Application, ApplicationAnswer, ApplicationApprovalLog
+from app.db.models.application import (
+    Application,
+    ApplicationAnswer,
+    ApplicationApprovalLog,
+    ApplicationEmailDispatch,
+)
 from app.db.models.job import Job
 from app.db.models.match import Match, MatchRun, UserJobStatus
 from app.db.models.notification import Notification
@@ -33,6 +38,7 @@ class ExportedAccountRows:
     application_answers: ApplicationAnswer | None
     applications: list[tuple[Application, Job]]
     approval_logs: list[ApplicationApprovalLog]
+    email_dispatches: list[ApplicationEmailDispatch]
 
 
 class AccountRepository:
@@ -173,6 +179,17 @@ class AccountRepository:
             .scalars()
             .all()
         )
+        email_dispatches = list(
+            (
+                await self.session.execute(
+                    select(ApplicationEmailDispatch)
+                    .where(ApplicationEmailDispatch.user_id == user_id)
+                    .order_by(ApplicationEmailDispatch.updated_at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
 
         return ExportedAccountRows(
             user=user,
@@ -187,6 +204,7 @@ class AccountRepository:
             application_answers=app_answers,
             applications=app_rows,
             approval_logs=approval_logs,
+            email_dispatches=email_dispatches,
         )
 
     async def list_resume_storage_keys(self, user_id: UUID) -> list[str]:
@@ -213,6 +231,9 @@ class AccountRepository:
         )
         await self.session.execute(
             delete(ApplicationApprovalLog).where(ApplicationApprovalLog.user_id == user_id)
+        )
+        await self.session.execute(
+            delete(ApplicationEmailDispatch).where(ApplicationEmailDispatch.user_id == user_id)
         )
         await self.session.execute(delete(Application).where(Application.user_id == user_id))
         await self.session.execute(

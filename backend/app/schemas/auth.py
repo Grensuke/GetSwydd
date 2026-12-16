@@ -148,3 +148,4 @@ class AccountExportResponse(BaseModel):
     application_answers: dict[str, Any] | None = None
     applications: list[dict[str, Any]] = Field(default_factory=list)
     application_approval_logs: list[dict[str, Any]] = Field(default_factory=list)
+    application_email_dispatches: list[dict[str, Any]] = Field(default_factory=list)

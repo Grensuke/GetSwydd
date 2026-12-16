@@ -246,6 +246,13 @@ class Settings(BaseSettings):
     apply_semantic_review_threshold: float = 0.85
     apply_semantic_min_confidence: float = 0.55
 
+    # Gmail Drafts & Optional gmail.send (P2-M6a / P2-M6b)
+    enable_gmail_send: bool = False
+    gmail_daily_send_limit: int = 5
+    gmail_same_recipient_cooldown_days: int = 14
+    gmail_same_recipient_policy: Literal["warn", "block"] = "warn"
+    gmail_compose_max_url_chars: int = 1800
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def allowed_origins(self) -> list[str]:
