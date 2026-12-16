@@ -92,4 +92,4 @@
 
 - **`P2-M4b` Approved (`p2-m4b-approved`):** Hero manually verified the encrypted Apply Kit answers store, checklist/copy UI, and `"Mark as applied"` / `"Undo"` approval logs and approved merging `p2/m4b-apply-kit` into `main`.
 - **Deferred to Backlog (`P2-M4c`):** On-demand Groq free-text answer drafting is **explicitly deferred** (`do not start`); zero AI calls exist in Apply Kit today.
-- **Next Milestone:** **`P2-M5` Planning** ([P2-M5-plan.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/checkpoints/P2-M5-plan.md)) — Chrome MV3 extension form autofill (5b/5c) using `activeTab` + on-click injection only.
+- **Next Milestone:** **`P2-M5`** ([P2-M5-autofill.md](file:///c:/Users/STARK/Documents/GetSwydd/docs/checkpoints/P2-M5-autofill.md)) — Chrome MV3 extension form autofill (5b/5c) using `activeTab` + on-click injection only.
