@@ -38,6 +38,7 @@ export interface OpportunityCardProps {
   item: MatchItemPublic;
   selected?: boolean;
   busyStatus?: boolean;
+  variant?: "default" | "schedule";
   onSelect?: (jobId: string) => void;
   onStatusChange: (jobId: string, nextStatus: UserJobStatus) => void;
 }
@@ -46,6 +47,7 @@ export function OpportunityCard({
   item,
   selected = false,
   busyStatus = false,
+  variant = "default",
   onSelect,
   onStatusChange,
 }: OpportunityCardProps) {
@@ -64,6 +66,172 @@ export function OpportunityCard({
   const hiddenCount =
     Math.max(0, (item.matched_skills?.length ?? 0) - visibleMatched.length) +
     Math.max(0, (item.missing_skills?.length ?? 0) - visibleMissing.length);
+
+  if (variant === "schedule") {
+    return (
+      <div
+        data-testid={`opportunity-card-${job.id}`}
+        className={cn(
+          "group flex flex-col gap-2.5 rounded-[14px] px-3.5 py-2.5 transition-all duration-150 sm:flex-row sm:items-center sm:justify-between",
+          selected
+            ? "bg-gradient-to-r from-[#b9e3df] via-[#cbece9] to-[#eaf4e6] text-[#102a42] ring-1 ring-[#277ea3]/45 shadow-[0_4px_14px_rgba(24,63,96,0.08)] dark:from-[#1f4d6e] dark:via-[#1b4361] dark:to-[#183F60] dark:text-[#eaf4e6] dark:ring-[#65bed0]/55"
+            : "border border-border/75 bg-surface-muted/75 text-text hover:border-[#277ea3]/45 hover:bg-surface-muted",
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          {/* Left Score & Priority Column matching Schedule time column */}
+          <div className="w-[62px] shrink-0">
+            <div className="tabular-mono text-[14px] font-bold leading-tight">
+              {Math.round(item.final_score)}%
+            </div>
+            <div
+              className={cn(
+                "truncate text-[11px] font-medium",
+                selected ? "text-[#183F60]/85 dark:text-[#b9e3df]" : "text-text-muted",
+              )}
+            >
+              {priorityMeta.label}
+            </div>
+          </div>
+
+          {/* Vertical Accent Strip matching Reference Schedule bar */}
+          <div
+            aria-hidden="true"
+            className={cn(
+              "h-8 w-[3px] shrink-0 rounded-full",
+              selected ? "bg-[#183F60] dark:bg-[#65bed0]" : "bg-[#65bed0]/45 dark:bg-[#277ea3]/60",
+            )}
+          />
+
+          {/* Role Title + Company + Location + Attribution */}
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate text-[13.5px] font-semibold leading-snug">
+              {onSelect ? (
+                <button
+                  type="button"
+                  onClick={() => onSelect(job.id)}
+                  className="hidden w-full truncate text-left hover:underline cursor-pointer lg:block"
+                >
+                  {job.title}
+                </button>
+              ) : null}
+              <Link
+                href={`/jobs/${job.id}`}
+                className={cn("block truncate hover:underline", onSelect ? "lg:hidden" : "")}
+              >
+                {job.title}
+              </Link>
+            </h3>
+            <div
+              className={cn(
+                "mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px]",
+                selected ? "text-[#183F60]/85 dark:text-[#b9e3df]" : "text-text-muted",
+              )}
+            >
+              <span className="truncate font-medium">{job.company}</span>
+              <span aria-hidden="true">·</span>
+              <span className="truncate">{locationText}</span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-mono shrink-0">{compText}</span>
+              <SourceAttribution
+                job={job}
+                parens
+                className={cn(
+                  "shrink-0 text-[11px]",
+                  selected ? "text-[#183F60]/75 dark:text-[#b9e3df]/85" : "text-text-muted",
+                )}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Right Controls & Status Pills */}
+        <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+          {item.llm_reranked ? (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium",
+                selected
+                  ? "bg-[#ffffff]/90 text-[#183F60] dark:bg-[#0b1c2c]/65 dark:text-[#eaf4e6]"
+                  : "border border-border/80 bg-surface text-text-muted",
+              )}
+            >
+              <Sparkles className="h-3 w-3 text-[#277ea3] dark:text-[#65bed0]" strokeWidth={1.75} aria-hidden="true" />
+              <span>AI reviewed</span>
+            </span>
+          ) : (
+            <span
+              className={cn(
+                "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium",
+                selected
+                  ? "bg-[#ffffff]/90 text-[#183F60] dark:bg-[#0b1c2c]/65 dark:text-[#eaf4e6]"
+                  : "border border-border/80 bg-surface text-text-muted",
+              )}
+            >
+              {item.semantic_score === null ? "Skill-only" : "Score match"}
+            </span>
+          )}
+
+          <button
+            type="button"
+            disabled={busyStatus}
+            aria-pressed={isSaved}
+            aria-label={isSaved ? `Saved ${job.title}` : `Save ${job.title}`}
+            onClick={() => onStatusChange(job.id, isSaved ? "new" : "saved")}
+            className={cn(
+              "inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              selected
+                ? isSaved
+                  ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
+                  : "bg-[#ffffff]/85 text-[#183F60] hover:bg-[#ffffff] dark:bg-[#0b1c2c]/65 dark:text-[#eaf4e6]"
+                : isSaved
+                  ? "bg-accent text-accent-fg"
+                  : "border border-border/80 bg-surface text-text-muted hover:text-text",
+            )}
+          >
+            {isSaved ? (
+              <BookmarkCheck className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <Bookmark className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+            )}
+          </button>
+
+          {applyHref ? (
+            <a
+              href={applyHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Apply ${job.title}`}
+              className={cn(
+                "inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                selected
+                  ? "bg-[#183F60] text-[#eaf4e6] hover:bg-[#277ea3] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
+                  : "border border-border/80 bg-surface text-text hover:bg-surface-muted",
+              )}
+            >
+              <span>Apply</span>
+              <ExternalLink className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+            </a>
+          ) : null}
+
+          <button
+            type="button"
+            disabled={busyStatus}
+            aria-label={`Dismiss ${job.title}`}
+            onClick={() => onStatusChange(job.id, "dismissed")}
+            className={cn(
+              "inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              selected
+                ? "bg-[#ffffff]/75 text-[#183F60] hover:bg-[#ffffff] dark:bg-[#0b1c2c]/55 dark:text-[#eaf4e6]"
+                : "text-text-muted hover:bg-surface hover:text-text",
+            )}
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <Card

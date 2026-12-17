@@ -7,22 +7,23 @@ import {
   Home,
   LogOut,
   MailWarning,
+  Search,
   Settings,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { BrandWordmark } from "@/components/brand-wordmark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { apiClient, extractApiError, type UserPublic } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
-const SIDEBAR_ITEMS = [
-  { href: "/dashboard", label: "Dashboard", icon: Home },
+const TOP_NAV_ITEMS = [
+  { href: "/dashboard", label: "Home", icon: Home },
   { href: "/saved", label: "Saved", icon: Bookmark },
-  { href: "/notifications", label: "Notifications", icon: Bell },
+  { href: "/notifications", label: "Alerts", icon: Bell },
   { href: "/profile", label: "Profile", icon: FileUser },
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;
@@ -48,6 +49,37 @@ export function dispatchUnreadCountUpdate(count: number) {
 
 function formatBadgeCount(count: number): string {
   return count > 99 ? "99+" : String(count);
+}
+
+function AppShellBrand({ compact = false }: { compact?: boolean }) {
+  return (
+    <Link
+      href="/dashboard"
+      className={cn(
+        "inline-flex items-center rounded-xl font-sans font-semibold tracking-[-0.03em] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+        compact ? "gap-2 text-[16px]" : "gap-2.5 py-1 pr-2 text-[17px]",
+      )}
+    >
+      <span
+        className={cn(
+          "inline-flex items-center justify-center bg-[#183F60] dark:bg-[#eaf4e6]",
+          compact ? "h-7 w-7 rounded-[8px]" : "h-8 w-8 rounded-[10px]",
+        )}
+      >
+        <Image
+          src="/Interlocking getSwydd Monogram Logo.png"
+          alt=""
+          width={1670}
+          height={942}
+          className={cn(
+            "h-auto invert dark:invert-0 select-none",
+            compact ? "w-4" : "w-5",
+          )}
+        />
+      </span>
+      <span>GetSwydd</span>
+    </Link>
+  );
 }
 
 export function AppShell({
@@ -139,68 +171,116 @@ export function AppShell({
     }
   }
 
+  const userInitial = initialUser.full_name.trim().charAt(0).toUpperCase() || "G";
+  const isDashboard = pathname === "/dashboard";
+
   return (
-    <div className="flex min-h-screen flex-col bg-bg text-text md:flex-row">
-      {/* Desktop Sidebar (240px) */}
-      <aside className="hidden md:flex md:w-[240px] md:shrink-0 md:flex-col md:border-r md:border-border md:bg-surface">
-        <div className="flex h-[64px] items-center justify-between border-b border-border px-5">
-          <BrandWordmark href="/dashboard" size="sm" />
-          <ThemeToggle />
-        </div>
-
-        <nav aria-label="Main navigation" className="flex-1 space-y-1 p-3">
-          {SIDEBAR_ITEMS.map(({ href, label, icon: Icon }) => {
-            const active = isRouteActive(pathname, href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex min-h-[44px] items-center gap-3 rounded-[8px] px-3 py-2 text-[14px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
-                  active
-                    ? "bg-accent-soft text-accent"
-                    : "text-text-muted hover:bg-surface-muted hover:text-text",
-                )}
-              >
-                <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                <span className="flex-1 truncate">{label}</span>
-                {href === "/notifications" && unreadCount > 0 ? (
-                  <span
-                    data-testid="sidebar-unread-badge"
-                    className="inline-flex min-w-[20px] items-center justify-center rounded-full bg-accent px-1.5 py-0.5 font-mono text-[12px] font-medium leading-none text-accent-fg tabular-nums"
-                  >
-                    {formatBadgeCount(unreadCount)}
-                    <span className="sr-only"> unread</span>
-                  </span>
-                ) : null}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="border-t border-border p-4">
-          <div className="mb-3 min-w-0">
-            <p className="truncate text-[14px] font-medium text-text">{initialUser.full_name}</p>
-            <p className="truncate text-[12px] text-text-muted">{initialUser.email}</p>
+    <div
+      className={cn(
+        "min-h-screen bg-bg text-text",
+        isDashboard ? "lg:flex lg:h-[100dvh] lg:min-h-0 lg:flex-col lg:overflow-hidden" : "",
+      )}
+    >
+      {/* Desktop Top Floating Navigation Header */}
+      <header className="sticky top-0 z-30 hidden shrink-0 border-b border-border/70 bg-bg/90 backdrop-blur-md md:block">
+        <div className="mx-auto flex h-[64px] w-full items-center justify-between gap-4 px-5 lg:px-7">
+          <div className="flex shrink-0 items-center">
+            <AppShellBrand />
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-[44px] w-full justify-start gap-2"
-            onClick={handleLogout}
-            disabled={signingOut}
+
+          <nav
+            aria-label="Main navigation"
+            className="flex items-center gap-1 rounded-full border border-border/80 bg-surface p-1 shadow-[0_2px_10px_rgba(24,63,96,0.05)]"
           >
-            <LogOut className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            <span>{signingOut ? "Signing out..." : "Sign out"}</span>
-          </Button>
+            {TOP_NAV_ITEMS.map(({ href, label }) => {
+              const active = isRouteActive(pathname, href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-4 py-1 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    active
+                      ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
+                      : "text-text-muted hover:text-text",
+                  )}
+                >
+                  <span>{label}</span>
+                  {href === "/notifications" && unreadCount > 0 ? (
+                    <span
+                      data-testid="sidebar-unread-badge"
+                      className={cn(
+                        "inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none tabular-nums",
+                        active
+                          ? "bg-[#65bed0] text-[#0b1c2c] dark:bg-[#183F60] dark:text-[#eaf4e6]"
+                          : "bg-accent text-accent-fg",
+                      )}
+                    >
+                      {formatBadgeCount(unreadCount)}
+                      <span className="sr-only"> unread</span>
+                    </span>
+                  ) : null}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <Link
+              href="/dashboard#quick-match-search"
+              className="hidden h-9 items-center gap-2 rounded-full border border-border/80 bg-surface px-3.5 text-[12px] text-text-muted shadow-[0_1px_4px_rgba(24,63,96,0.03)] transition-colors hover:text-text lg:inline-flex"
+            >
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#277ea3]" strokeWidth={1.75} aria-hidden="true" />
+              <span>Search openings...</span>
+            </Link>
+
+            <Link
+              href="/notifications"
+              aria-label="Notifications"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/80 bg-surface text-text-muted transition-colors hover:text-text"
+            >
+              <Bell className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              {unreadCount > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#277ea3] dark:bg-[#65bed0]"
+                />
+              ) : null}
+            </Link>
+
+            <ThemeToggle />
+
+            <div className="flex items-center gap-1.5 rounded-full border border-border/80 bg-surface py-1 pl-1.5 pr-1">
+              <span
+                title={`${initialUser.full_name} (${initialUser.email})`}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#b9e3df] text-[12px] font-bold text-[#183F60] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
+              >
+                {userInitial}
+              </span>
+              <span className="hidden max-w-[100px] truncate text-[12px] font-medium text-text xl:inline">
+                {initialUser.full_name.split(/\s+/)[0]}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Sign out"
+                title="Sign out"
+                onClick={handleLogout}
+                disabled={signingOut}
+                className="h-7 w-7 rounded-full text-text-muted hover:text-text"
+              >
+                <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
         </div>
-      </aside>
+      </header>
 
       {/* Mobile Top Bar */}
-      <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between border-b border-border bg-surface px-4 md:hidden">
-        <BrandWordmark href="/dashboard" size="sm" />
+      <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between border-b border-border bg-surface/95 px-4 backdrop-blur md:hidden">
+        <AppShellBrand compact />
         <div className="flex items-center gap-1">
           <Link
             href="/settings"
@@ -230,20 +310,20 @@ export function AppShell({
       </header>
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={cn("flex min-w-0 flex-1 flex-col", isDashboard ? "lg:min-h-0" : "")}>
         {!initialUser.email_verified ? (
           <div
             role="status"
-            className="border-b border-border bg-warning-soft px-4 py-3 text-warning-text sm:px-6 lg:px-8"
+            className="shrink-0 border-b border-border bg-warning-soft px-4 py-2 text-warning-text sm:px-6 lg:px-7"
           >
-            <div className="mx-auto flex max-w-[1120px] flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mx-auto flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-2.5 sm:items-center">
-                <MailWarning className="mt-0.5 h-5 w-5 shrink-0 sm:mt-0" strokeWidth={1.75} aria-hidden="true" />
-                <div className="text-[14px] leading-snug">
-                  <p className="font-medium">Verify your email address</p>
-                  <p className="text-[12px]">
+                <MailWarning className="mt-0.5 h-4 w-4 shrink-0 sm:mt-0" strokeWidth={1.75} aria-hidden="true" />
+                <div className="text-[13px] leading-snug">
+                  <span className="font-medium">Verify your email address: </span>
+                  <span className="text-[12px]">
                     Job alert emails are paused until you verify <span className="font-mono">{initialUser.email}</span>.
-                  </p>
+                  </span>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-3">
@@ -253,7 +333,7 @@ export function AppShell({
                   variant="outline"
                   onClick={handleResendVerification}
                   disabled={resending}
-                  className="min-h-[44px] border-current bg-surface/80 text-warning-text hover:bg-surface"
+                  className="min-h-[36px] border-current bg-surface/80 text-warning-text hover:bg-surface"
                 >
                   {resending ? "Sending..." : "Resend verification email"}
                 </Button>
@@ -263,7 +343,7 @@ export function AppShell({
               <p
                 aria-live="polite"
                 className={cn(
-                  "mx-auto mt-2 max-w-[1120px] text-[12px] font-medium",
+                  "mx-auto mt-1.5 w-full text-[12px] font-medium",
                   resendFeedback.kind === "error" ? "text-danger-text" : "text-success-text",
                 )}
               >
@@ -273,7 +353,14 @@ export function AppShell({
           </div>
         ) : null}
 
-        <main className="mx-auto w-full max-w-[1120px] flex-1 px-4 py-6 pb-24 sm:px-6 md:px-8 md:py-8 md:pb-8">
+        <main
+          className={cn(
+            "w-full flex-1 px-4 py-4 pb-24 sm:px-6 lg:px-7 md:pb-8",
+            isDashboard
+              ? "lg:flex lg:min-h-0 lg:flex-col lg:overflow-hidden lg:py-4 lg:pb-4"
+              : "mx-auto max-w-[1280px] md:py-6",
+          )}
+        >
           {children}
         </main>
       </div>

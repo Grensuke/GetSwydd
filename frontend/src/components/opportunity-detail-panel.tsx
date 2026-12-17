@@ -42,6 +42,7 @@ export interface OpportunityDetailPanelProps {
   errorMessage?: string | null;
   busyStatus?: boolean;
   showOpenFullLink?: boolean;
+  compact?: boolean;
   onStatusChange: (jobId: string, nextStatus: UserJobStatus) => void;
   onDeleteCaptured?: (jobId: string) => Promise<void> | void;
 }
@@ -57,6 +58,7 @@ export function OpportunityDetailPanel({
   errorMessage = null,
   busyStatus = false,
   showOpenFullLink = false,
+  compact = false,
   onStatusChange,
   onDeleteCaptured,
 }: OpportunityDetailPanelProps) {
@@ -312,7 +314,11 @@ export function OpportunityDetailPanel({
           </CardHeader>
           <CardContent className="space-y-4">
             {/* Score breakdown metrics */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div
+              className={
+                compact ? "grid grid-cols-2 gap-2.5" : "grid grid-cols-2 gap-3 sm:grid-cols-4"
+              }
+            >
               <div className="flex flex-col justify-between rounded-[8px] border border-border bg-surface-muted p-3">
                 <div className="text-[12px] text-text-muted">Skill overlap</div>
                 <div className="tabular-mono mt-1 text-[20px] font-semibold text-text">

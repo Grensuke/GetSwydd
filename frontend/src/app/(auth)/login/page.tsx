@@ -1,15 +1,18 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ArrowLeft } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, type CSSProperties } from "react";
 import { useForm } from "react-hook-form";
+import { useReducedMotion } from "motion/react";
 import * as z from "zod";
 
+import Heatwave from "@/app/(marketing)/Heatwave";
 import { PasswordInput } from "@/components/password-input";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { apiClient, extractApiError } from "@/lib/api-client";
 import { sanitizeNextPath } from "@/lib/redirect";
@@ -20,6 +23,20 @@ const loginSchema = z.object({
 });
 
 type LoginValues = z.infer<typeof loginSchema>;
+
+type ViewportTier = "mobile" | "desktop";
+
+const FORM_LIGHT_TOKENS = {
+  "--bg": "#ffffff",
+  "--surface": "#ffffff",
+  "--surface-muted": "#f1f3f5",
+  "--border": "rgba(17, 17, 17, 0.12)",
+  "--text": "#111111",
+  "--text-muted": "rgba(17, 17, 17, 0.62)",
+  "--accent": "#111111",
+  "--accent-fg": "#ffffff",
+  "--accent-soft": "#eef2f4",
+} as CSSProperties;
 
 function NextPathSync({ onChange }: { onChange: (nextPath: string) => void }) {
   const searchParams = useSearchParams();
@@ -32,8 +49,20 @@ function NextPathSync({ onChange }: { onChange: (nextPath: string) => void }) {
 
 export default function LoginPage() {
   const router = useRouter();
+  const shouldReduceMotion = useReducedMotion();
   const [nextPath, setNextPath] = useState("/dashboard");
   const [serverError, setServerError] = useState<string | null>(null);
+  const [tier, setTier] = useState<ViewportTier>("desktop");
+
+  useEffect(() => {
+    const update = () => {
+      setTier(window.innerWidth < 768 ? "mobile" : "desktop");
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(document.documentElement);
+    return () => ro.disconnect();
+  }, []);
 
   const form = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
@@ -56,74 +85,184 @@ export default function LoginPage() {
   const { errors, isSubmitting } = form.formState;
 
   return (
-    <Card>
-      <Suspense fallback={null}>
-        <NextPathSync onChange={setNextPath} />
-      </Suspense>
-      <CardHeader>
-        <CardTitle className="text-[24px]">Welcome back</CardTitle>
-        <CardDescription>Sign in to view today&apos;s ranked internships and cutoffs.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-4" noValidate>
-          {serverError ? (
-            <div
-              role="alert"
-              className="rounded-[8px] border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-[14px] text-danger-text"
-            >
-              {serverError}
-            </div>
+    <main
+      style={FORM_LIGHT_TOKENS}
+      className="relative isolate flex min-h-[100dvh] w-full items-center justify-center overflow-hidden bg-[#ffffff] px-4 py-6 text-[#111111] sm:px-8 sm:py-10"
+    >
+      {/* Full-viewport Heatwave background rising from the bottom edge across the entire screen on all devices */}
+      <div
+        className={`pointer-events-auto absolute inset-0 z-0 ${
+          tier === "desktop" ? "scale-105 blur-[10px] brightness-95" : ""
+        }`}
+      >
+        <Heatwave
+          colors={["#183F60", "#277ea3", "#65bed0", "#b9e3df", "#eaf4e6"]}
+          backgroundColor="#ffffffff"
+          source="bottom"
+          originX={0.5}
+          originY={0.02}
+          spacing={1}
+          spread={tier === "mobile" ? 1.35 : 2.1}
+          stretch={tier === "mobile" ? 1 : 0.85}
+          fill={0.38}
+          heat={1.08}
+          speed={1}
+          intro={!shouldReduceMotion}
+          paused={Boolean(shouldReduceMotion)}
+          mouseInteraction={true}
+          clickWave={true}
+        />
+      </div>
+
+      {/* Centered floating rounded white split card matching the shared reference */}
+      <div className="relative z-10 grid w-full max-w-[420px] grid-cols-1 overflow-hidden rounded-[24px] bg-[#ffffff] p-3 shadow-[0_32px_90px_rgba(16,46,71,0.28)] sm:p-4 md:max-w-[960px] md:grid-cols-[1.02fr_1fr]">
+        {/* Left pane inside card (desktop/tablet): crisp Heatwave instead of static photo */}
+        <div className="relative hidden min-h-[520px] overflow-hidden rounded-[18px] bg-[#ffffff] md:block lg:min-h-[560px]">
+          {tier === "desktop" ? (
+            <Heatwave
+              colors={["#183F60", "#277ea3", "#65bed0", "#b9e3df", "#eaf4e6"]}
+              backgroundColor="#ffffffff"
+              source="right"
+              originX={0.86}
+              originY={0.5}
+              spacing={1}
+              spread={1.08}
+              heat={1}
+              speed={-1}
+              intro={!shouldReduceMotion}
+              paused={Boolean(shouldReduceMotion)}
+              mouseInteraction={true}
+              clickWave={true}
+            />
           ) : null}
+        </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="login-email" className="text-[14px] font-medium">
-              Email
-            </label>
-            <Input
-              id="login-email"
-              type="email"
-              autoComplete="email"
-              placeholder="aarav@college.edu.in"
-              hasError={Boolean(errors.email)}
-              {...form.register("email")}
-            />
-            {errors.email ? (
-              <p className="text-[12px] text-danger-text">{errors.email.message}</p>
-            ) : null}
-          </div>
+        {/* Right pane: ← Back, Login to / headline, muted inputs, black Logo + GetSwydd lockup */}
+        <section
+          aria-label="Sign in to GetSwydd"
+          className="flex flex-col justify-between px-4 py-5 sm:px-7 sm:py-6 md:px-9 md:py-7 lg:px-11 lg:py-8"
+        >
+          <Suspense fallback={null}>
+            <NextPathSync onChange={setNextPath} />
+          </Suspense>
 
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="login-password" className="text-[14px] font-medium">
-                Password
-              </label>
-              <Link href="/forgot-password" className="text-[12px] font-medium text-accent hover:underline">
-                Forgot password?
-              </Link>
-            </div>
-            <PasswordInput
-              id="login-password"
-              autoComplete="current-password"
-              hasError={Boolean(errors.password)}
-              {...form.register("password")}
-            />
-            {errors.password ? (
-              <p className="text-[12px] text-danger-text">{errors.password.message}</p>
-            ) : null}
-          </div>
-
-          <Button type="submit" disabled={isSubmitting} className="w-full">
-            {isSubmitting ? "Signing in..." : "Log in"}
-          </Button>
-
-          <p className="text-center text-[14px] text-text-muted">
-            New to GetSwydd?{" "}
-            <Link href="/signup" className="font-medium text-accent hover:underline">
-              Create an account
+          {/* Top ← Back */}
+          <div>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#111111]/80 transition-colors hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Back</span>
             </Link>
-          </p>
-        </form>
-      </CardContent>
-    </Card>
+          </div>
+
+          {/* Center Headline + Form (consistent Geist Sans typography matching landing page) */}
+          <div className="my-auto py-6 md:py-8">
+            <p className="text-[14px] font-medium text-[#111111]/75">Login to</p>
+            <h1 className="mt-2 font-sans text-[clamp(1.85rem,3.2vw,2.5rem)] font-bold leading-[1.04] tracking-[-0.03em] text-[#000000]">
+              Where Your Skills
+              <br />
+              Meet Real Roles
+            </h1>
+
+            <form
+              onSubmit={form.handleSubmit(onSubmit)}
+              className="mt-6 flex flex-col gap-3"
+              noValidate
+            >
+              {serverError ? (
+                <div
+                  role="alert"
+                  className="rounded-[10px] border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-[13px] text-danger-text"
+                >
+                  {serverError}
+                </div>
+              ) : null}
+
+              <div>
+                <label htmlFor="login-email" className="sr-only">
+                  Email
+                </label>
+                <Input
+                  id="login-email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="Enter email"
+                  hasError={Boolean(errors.email)}
+                  className="h-11 rounded-[10px] border-transparent bg-[#f1f3f5] px-4 text-[14px] text-[#111111] placeholder:text-[#111111]/45 focus-visible:border-[#183F60]/40 focus-visible:bg-[#ffffff]"
+                  {...form.register("email")}
+                />
+                {errors.email ? (
+                  <p className="mt-1 text-[12px] text-danger-text">{errors.email.message}</p>
+                ) : null}
+              </div>
+
+              <div>
+                <label htmlFor="login-password" className="sr-only">
+                  Password
+                </label>
+                <PasswordInput
+                  id="login-password"
+                  autoComplete="current-password"
+                  placeholder="Enter password"
+                  hasError={Boolean(errors.password)}
+                  className="h-11 rounded-[10px] border-transparent bg-[#f1f3f5] px-4 text-[14px] text-[#111111] placeholder:text-[#111111]/45 focus-visible:border-[#183F60]/40 focus-visible:bg-[#ffffff]"
+                  {...form.register("password")}
+                />
+                {errors.password ? (
+                  <p className="mt-1 text-[12px] text-danger-text">{errors.password.message}</p>
+                ) : null}
+              </div>
+
+              <Button
+                type="submit"
+                disabled={isSubmitting}
+                className="mt-1 h-11 w-full rounded-[10px] bg-[#111111] text-[14px] font-medium text-[#ffffff] hover:bg-[#183F60]"
+              >
+                {isSubmitting ? "Signing in..." : "Log in"}
+              </Button>
+
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#111111]/65">
+                <p>
+                  Don&apos;t have an account?{" "}
+                  <Link href="/signup" className="font-medium text-[#277ea3] hover:underline">
+                    Sign up
+                  </Link>
+                </p>
+                <Link
+                  href="/forgot-password"
+                  className="font-medium text-[#111111]/70 hover:text-[#111111] hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
+            </form>
+          </div>
+
+          {/* Bottom black Monogram Logo + black GetSwydd wordmark lockup */}
+          <div className="flex items-center gap-3 pt-2">
+            <Image
+              src="/Interlocking getSwydd Monogram Logo.png"
+              alt="GetSwydd logo"
+              width={1670}
+              height={942}
+              priority
+              className="h-auto w-9 shrink-0 select-none brightness-0"
+            />
+            <span className="text-[20px] font-bold tracking-[-0.04em] text-[#000000]">
+              GetSwydd
+            </span>
+            <span
+              className="hidden border-l border-[#000000]/15 pl-3 text-[11px] leading-[1.3] text-[#000000]/65 sm:inline-block"
+            >
+              Verified Roles.
+              <br />
+              Built for Your Future.
+            </span>
+          </div>
+        </section>
+      </div>
+    </main>
   );
 }
