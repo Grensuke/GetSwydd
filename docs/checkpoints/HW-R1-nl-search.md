@@ -1,7 +1,7 @@
 # Hackathon Task R1 Checkpoint — Natural-Language Job Search
 
-- **Status:** **READY FOR REVIEW — STOPPED AT CHECKPOINT**
-- **Branch:** `hw/r1-nl-search` (branched from `main` at `5861b35`; not merged)
+- **Status:** **APPROVED** (`hw-r1-approved`, merged into `main`)
+- **Branch:** `hw/r1-nl-search` (branched from `main` at `5861b35`, merged into `main`)
 - **Commits on `hw/r1-nl-search`:**
   - `4862d93` — `docs(r1): record ADR-053 NL search architecture, QUERY_ANON_PRIVACY_CTX, and privacy disclosures`
   - `20d9c81` — `feat(search): add QUERY_ANON_PRIVACY_CTX and deterministic-first NL query parser`
@@ -85,4 +85,4 @@
 ## 4. Known Notes & Next Gate
 
 - During concurrent load testing (`perf_search.py`), `"React full-time jobs in Hyderabad paying 6 LPA"` leaves the word `"paying"` unresolved after stipend extraction and exercises the anonymous LLM fallback path on cold cache (`parse_p95=5330.6ms`), while repeated queries hit the normalized query hash cache and actual ranked job search (`/api/v1/search`) runs purely on SQL + precomputed embeddings (`search_p95=1188.6ms`).
-- Stopped at checkpoint as instructed; awaiting Hero's review before tagging or merging `hw/r1-nl-search` into `main` (and remember to re-check Alembic revision numbering if R2 merges first).
+- Approved (`hw-r1-approved`) and merged into `main`; remember to re-check Alembic revision numbering before creating any future migration.
