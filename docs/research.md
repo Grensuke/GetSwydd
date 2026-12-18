@@ -330,3 +330,9 @@ Total organization-wide ceiling on Groq free plan: **200,000 TPD** (`8,000 TPM` 
      - **Pinned Hugging Face Commit SHA:** `e9b6763023c676ca8431644204f50c2b100d9aab` (`2026-04-07`)
      - **Asymmetric Prefixes (required by Nomic BERT v1.5):** Query: `"search_query: "` + text; Document: `"search_document: "` + text.
 - **Python Cryptography (`cryptography`, latest verified `51.0.1`, `Apache-2.0 OR BSD-3-Clause`, `https://pypi.org/project/cryptography/`):** Planned for `P2-M4b` `AESGCM` (`256`-bit AEAD with per-user `associated_data`) encryption at rest on sensitive `application_answers` fields (`phone`, `mailing_address`, custom Q&A templates).
+
+---
+
+## 13. R1 Natural-Language Search & Load Testing Stack Verification (`2026-12-18`)
+
+- **No new third-party dependencies required:** All R1 search parsing, Postgres pgvector similarity ranking (`1 - (embedding <=> :query_vec)`), rate limiting (`slowapi`), and async 20-user concurrency load testing (`scripts/perf_search.py` via `asyncio` + `httpx.AsyncClient` pinned in `uv.lock`) reuse already-verified dependencies recorded in Sections 1–12.
