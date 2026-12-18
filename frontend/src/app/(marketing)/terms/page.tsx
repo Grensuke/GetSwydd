@@ -38,9 +38,11 @@ export default function TermsPage() {
               Unstop APIs.
             </p>
             <p>
-              GetSwydd does not generate cover letters, rewrite resumes per role, or automatically
-              submit applications or send email on your behalf. All outbound applications happen on
-              the original apply page or your own Gmail compose tab with your explicit review.
+              GetSwydd generates optional, evidence-grounded tailored resume sections and cover
+              letters strictly from facts you have confirmed in your profile (blocking unsupported
+              claims deterministically), and never automatically submits applications or sends email
+              on your behalf. All outbound applications happen on the original apply page or your
+              own Gmail compose tab with your explicit review.
             </p>
             <p>
               Deadlines and fit scores are decision aids only; always verify final eligibility and

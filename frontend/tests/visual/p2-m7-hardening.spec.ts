@@ -167,7 +167,9 @@ test.describe("P2-M7 Landing Axe Fix, Honest Copy & Extension Pairing QA", () =>
     await auditViewportAndCapture(page, "p2m7-privacy", ["light", "dark"]);
 
     await page.goto("/terms");
-    await expect(page.getByText(/never tailors resumes|does not generate cover letters/i)).toBeVisible();
+    await expect(
+      page.getByText(/never automatically submits applications|evidence-grounded tailored resume/i),
+    ).toBeVisible();
 
     expect(consoleErrors).toEqual([]);
   });

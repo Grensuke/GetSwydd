@@ -48,7 +48,8 @@ export default function PrivacyPage() {
             <section>
               <h2 className="text-[18px] font-semibold text-text">3. AI processors, local embeddings &amp; Apply Kit encryption</h2>
               <p className="mt-1.5">
-                Resume parsing, match explanation, and pasted-posting extraction use{" "}
+                Resume parsing, match explanation, role-grounded tailoring (with contact details
+                omitted from prompts), and pasted-posting extraction use{" "}
                 <strong>Groq</strong> as our primary LLM processor with{" "}
                 <strong>Zero Data Retention (ZDR)</strong> enabled (no customer model training, no
                 prompt retention). Semantic matching vectors are computed{" "}

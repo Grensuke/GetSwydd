@@ -336,3 +336,12 @@ Total organization-wide ceiling on Groq free plan: **200,000 TPD** (`8,000 TPM` 
 ## 13. R1 Natural-Language Search & Load Testing Stack Verification (`2026-12-18`)
 
 - **No new third-party dependencies required:** All R1 search parsing, Postgres pgvector similarity ranking (`1 - (embedding <=> :query_vec)`), rate limiting (`slowapi`), and async 20-user concurrency load testing (`scripts/perf_search.py` via `asyncio` + `httpx.AsyncClient` pinned in `uv.lock`) reuse already-verified dependencies recorded in Sections 1–12.
+
+---
+
+## 14. Hackathon Task R2 Research & Token Allocation Notes (`2026-12-19`)
+
+- **Groq ZDR-Only Strict Generation (`openai/gpt-oss-20b`, `ADR-054`):**
+  - Grounded tailoring uses `LLMRouter(..., disable_fallback=True)` so `GEMINI_TIER=free` is never reachable when formatting confirmed facts, and enforces a daily `20,000` TPD pool (`groq:tailor` + `groq` shared `PostgresDailyBudgetStore`) alongside a `10/day` per-user `AuditEvent` cap (`tailoring_generated`). On pool exhaustion or provider failure, deterministic verbatim fact assembly (`used_fallback=True`) generates a valid resume + templated cover letter without errors.
+- **Independent Taxonomy Audit (`skills_taxonomy.json`):**
+  - Reuses the canonical `data/skills_taxonomy.json` entries and aliases via `load_taxonomy_entries()` cleanly across both deterministic ATS scoring (`ats_score.py`), line-by-line verification (`verifier.py`), and `evals/tailor_eval.py`'s independent whole-document claim audit. Zero new PyPI/npm packages were introduced.

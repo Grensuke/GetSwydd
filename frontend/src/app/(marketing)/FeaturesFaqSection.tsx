@@ -52,11 +52,11 @@ const FEATURES_FAQ_ITEMS: FeatureFaqItem[] = [
   },
   {
     id: "efficient-application-process",
-    title: "Apply Kit, Extension & Email Drafts",
+    title: "Grounded Tailoring, Apply Kit & Drafts",
     summary:
-      "Prepare applications with encrypted Apply Kit details, review-gated browser autofill, or manual Open in Gmail drafts.",
+      "Prepare evidence-grounded resumes and cover letters alongside encrypted Apply Kit details, review-gated autofill, and Gmail drafts.",
     detail:
-      "GetSwydd never tailors resumes, writes AI cover letters, or auto-submits forms. You copy from your Apply Kit, approve extension fills on supported Greenhouse, Lever, or Unstop pages, or open a verified draft in Gmail yourself before recording submission.",
+      "Every tailored resume line and cover-letter sentence cites your confirmed profile facts and is checked deterministically to block ungrounded skills or claims — missing keywords appear only as manual prompts. You approve every extension fill or open a Gmail draft yourself, and GetSwydd never auto-submits forms.",
     Icon: Zap,
   },
   {
