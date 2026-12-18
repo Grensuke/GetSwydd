@@ -1,0 +1,342 @@
+"""Atomic confirmed-fact extractor from user-confirmed profiles (Method A)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from app.core.errors import ValidationDomainError
+from app.db.models.profile import Profile, ProfileSkill
+from app.schemas.profile import ResumeProfile
+from app.tailoring.taxonomy import extract_taxonomy_skills, normalize_skill_token
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateContact:
+    """Candidate contact metadata kept strictly outside LLM prompts and inserted in code."""
+
+    full_name: str
+    email: str | None = None
+    phone: str | None = None
+    location: str | None = None
+    links: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmedFact:
+    """Single atomic, user-confirmed resume fact with stable ID and stored evidence."""
+
+    fact_id: str
+    user_id: UUID
+    category: str
+    title: str
+    text: str
+    evidence: str
+    skills: tuple[str, ...]
+    grounding_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class AtomicFactSet:
+    """Complete confirmed-only atomic fact inventory for one user profile."""
+
+    user_id: UUID
+    profile_id: UUID
+    profile_hash: str
+    facts: tuple[ConfirmedFact, ...]
+    fact_map: dict[str, ConfirmedFact]
+    confirmed_skills: frozenset[str]
+    contact: CandidateContact
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", value.strip().lower()).strip("_")
+    return slug[:32] or "item"
+
+
+def _add_skills_from_items(raw_items: Sequence[str], target: set[str]) -> tuple[str, ...]:
+    out: list[str] = []
+    for raw in raw_items:
+        norm = normalize_skill_token(raw)
+        if norm:
+            target.add(norm)
+            if norm not in out:
+                out.append(norm)
+    return tuple(out)
+
+
+def extract_confirmed_facts(
+    *,
+    profile: Profile,
+    profile_skills: Sequence[ProfileSkill],
+    fallback_full_name: str = "Candidate",
+    fallback_email: str | None = None,
+) -> AtomicFactSet:
+    """Split a confirmed Profile + confirmed ProfileSkill rows into atomic, cited facts."""
+    if not profile.confirmed_by_user:
+        raise ValidationDomainError(
+            "Please review and confirm your profile before generating tailored documents.",
+            code="TAILORING_REQUIRES_CONFIRMED_PROFILE",
+        )
+
+    parsed = ResumeProfile.model_validate(profile.profile_json)
+    contact = CandidateContact(
+        full_name=(parsed.contact.full_name or fallback_full_name or "Candidate").strip(),
+        email=(parsed.contact.email or fallback_email or None),
+        phone=parsed.contact.phone,
+        location=parsed.contact.location,
+        links=tuple(
+            (str(k).strip(), str(v).strip())
+            for k, v in (parsed.contact.links or {}).items()
+            if str(v).strip()
+        ),
+    )
+
+    facts: list[ConfirmedFact] = []
+    confirmed_skills: set[str] = set()
+
+    # 1. User-confirmed skills strictly (skip unconfirmed inferred suggestions).
+    seen_skill_keys: set[str] = set()
+    for idx, sk in enumerate(profile_skills):
+        if not sk.user_confirmed:
+            continue
+        canon = normalize_skill_token(sk.normalized_name or sk.raw_name)
+        if not canon:
+            continue
+        confirmed_skills.add(canon)
+        key_low = canon.lower()
+        if key_low in seen_skill_keys:
+            continue
+        seen_skill_keys.add(key_low)
+        ev = (sk.evidence or f"Confirmed profile skill: {canon}")[:200]
+        raw_alias_note = (
+            f" ({sk.raw_name})"
+            if sk.raw_name.strip().lower() != canon.lower() and sk.raw_name.strip()
+            else ""
+        )
+        facts.append(
+            ConfirmedFact(
+                fact_id=f"skill:{idx}:{_slugify(canon)}",
+                user_id=profile.user_id,
+                category="skill",
+                title=f"Skill: {canon}",
+                text=f"{canon}{raw_alias_note}",
+                evidence=ev,
+                skills=(canon,),
+                grounding_text=f"{canon} {sk.raw_name} {ev}",
+            )
+        )
+
+    # 2. Confirmed experience bullets.
+    for exp_idx, exp in enumerate(parsed.experience):
+        date_span = " - ".join(part for part in (exp.start, exp.end) if part)
+        exp_header = f"{exp.role} at {exp.company}" + (f" ({date_span})" if date_span else "")
+        exp_skills = set(_add_skills_from_items(exp.skills_used, confirmed_skills))
+        if exp.summary:
+            for b_idx, bullet in enumerate(exp.summary):
+                clean_b = re.sub(r"\s+", " ", bullet).strip()
+                if not clean_b:
+                    continue
+                detected = extract_taxonomy_skills(clean_b)
+                confirmed_skills.update(detected)
+                row_skills = tuple(dict.fromkeys([*detected, *sorted(exp_skills)]))
+                facts.append(
+                    ConfirmedFact(
+                        fact_id=f"exp:{exp_idx}:{b_idx}",
+                        user_id=profile.user_id,
+                        category="experience",
+                        title=exp_header,
+                        text=f"{exp_header}: {clean_b}",
+                        evidence=clean_b[:200],
+                        skills=row_skills,
+                        grounding_text=f"{exp_header} {clean_b} {' '.join(exp.skills_used)}",
+                    )
+                )
+        else:
+            stack_note = f" (Tech: {', '.join(exp.skills_used)})" if exp.skills_used else ""
+            facts.append(
+                ConfirmedFact(
+                    fact_id=f"exp:{exp_idx}:0",
+                    user_id=profile.user_id,
+                    category="experience",
+                    title=exp_header,
+                    text=f"{exp_header}{stack_note}",
+                    evidence=f"{exp_header}{stack_note}"[:200],
+                    skills=tuple(sorted(exp_skills)),
+                    grounding_text=f"{exp_header} {' '.join(exp.skills_used)}",
+                )
+            )
+
+    # 3. Confirmed projects.
+    for p_idx, proj in enumerate(parsed.projects):
+        clean_desc = re.sub(r"\s+", " ", proj.description).strip()
+        tech_skills = _add_skills_from_items(proj.tech, confirmed_skills)
+        desc_skills = extract_taxonomy_skills(f"{proj.name} {clean_desc}")
+        confirmed_skills.update(desc_skills)
+        all_proj_skills = tuple(dict.fromkeys([*tech_skills, *desc_skills]))
+        tech_suffix = f" [Tech: {', '.join(proj.tech)}]" if proj.tech else ""
+        text = (
+            f"{proj.name}{tech_suffix}: {clean_desc}" if clean_desc else f"{proj.name}{tech_suffix}"
+        )
+        ev = (clean_desc or text)[:200]
+        facts.append(
+            ConfirmedFact(
+                fact_id=f"proj:{p_idx}",
+                user_id=profile.user_id,
+                category="project",
+                title=proj.name,
+                text=text,
+                evidence=ev,
+                skills=all_proj_skills,
+                grounding_text=f"{proj.name} {clean_desc} {' '.join(proj.tech)}",
+            )
+        )
+
+    # 4. Education.
+    for edu_idx, edu in enumerate(parsed.education):
+        parts = [
+            p
+            for p in (
+                edu.degree,
+                edu.field_of_study,
+                edu.institution,
+                (
+                    f"{edu.start_year}-{edu.end_year}"
+                    if edu.start_year and edu.end_year
+                    else (str(edu.end_year) if edu.end_year else None)
+                ),
+                (f"Grade: {edu.grade}" if edu.grade else None),
+            )
+            if p
+        ]
+        edu_text = ", ".join(parts)
+        if edu_text:
+            facts.append(
+                ConfirmedFact(
+                    fact_id=f"edu:{edu_idx}",
+                    user_id=profile.user_id,
+                    category="education",
+                    title=edu.institution,
+                    text=edu_text,
+                    evidence=edu_text[:200],
+                    skills=tuple(extract_taxonomy_skills(edu_text)),
+                    grounding_text=edu_text,
+                )
+            )
+
+    # 5. Certifications & achievements & optional summary.
+    for c_idx, cert in enumerate(parsed.certifications):
+        clean_c = re.sub(r"\s+", " ", cert).strip()
+        if clean_c:
+            c_skills = tuple(extract_taxonomy_skills(clean_c))
+            confirmed_skills.update(c_skills)
+            facts.append(
+                ConfirmedFact(
+                    fact_id=f"cert:{c_idx}",
+                    user_id=profile.user_id,
+                    category="certification",
+                    title="Certification",
+                    text=clean_c,
+                    evidence=clean_c[:200],
+                    skills=c_skills,
+                    grounding_text=clean_c,
+                )
+            )
+
+    for a_idx, ach in enumerate(parsed.achievements):
+        clean_a = re.sub(r"\s+", " ", ach).strip()
+        if clean_a:
+            a_skills = tuple(extract_taxonomy_skills(clean_a))
+            confirmed_skills.update(a_skills)
+            facts.append(
+                ConfirmedFact(
+                    fact_id=f"ach:{a_idx}",
+                    user_id=profile.user_id,
+                    category="achievement",
+                    title="Achievement",
+                    text=clean_a,
+                    evidence=clean_a[:200],
+                    skills=a_skills,
+                    grounding_text=clean_a,
+                )
+            )
+
+    if parsed.summary:
+        clean_sum = re.sub(r"\s+", " ", parsed.summary).strip()
+        if clean_sum:
+            s_skills = tuple(extract_taxonomy_skills(clean_sum))
+            confirmed_skills.update(s_skills)
+            facts.append(
+                ConfirmedFact(
+                    fact_id="summary:0",
+                    user_id=profile.user_id,
+                    category="summary",
+                    title="Profile summary",
+                    text=clean_sum,
+                    evidence=clean_sum[:200],
+                    skills=s_skills,
+                    grounding_text=clean_sum,
+                )
+            )
+
+    fact_map = {fact.fact_id: fact for fact in facts}
+    hash_payload = json.dumps(
+        [{"id": f.fact_id, "cat": f.category, "text": f.text, "ev": f.evidence} for f in facts],
+        sort_keys=True,
+        ensure_ascii=True,
+    )
+    profile_hash = hashlib.sha256(hash_payload.encode("utf-8")).hexdigest()
+
+    return AtomicFactSet(
+        user_id=profile.user_id,
+        profile_id=profile.id,
+        profile_hash=profile_hash,
+        facts=tuple(facts),
+        fact_map=fact_map,
+        confirmed_skills=frozenset(confirmed_skills),
+        contact=contact,
+    )
+
+
+def build_raw_resume_baseline_text(
+    *,
+    resume_extracted_text: str | None,
+    profile: Profile,
+) -> str:
+    """Return un-tailored original resume text used as the honest before-ATS baseline."""
+    if resume_extracted_text and resume_extracted_text.strip():
+        return resume_extracted_text.strip()
+    # Fallback strictly to non-inferred raw sections if extracted_text is unavailable.
+    parsed = ResumeProfile.model_validate(profile.profile_json)
+    chunks: list[str] = []
+    if parsed.summary:
+        chunks.append(parsed.summary)
+    for exp in parsed.experience:
+        chunks.append(f"{exp.role} {exp.company} " + " ".join(exp.summary))
+    for proj in parsed.projects:
+        chunks.append(f"{proj.name} {proj.description}")
+    for edu in parsed.education:
+        chunks.append(f"{edu.degree or ''} {edu.field_of_study or ''} {edu.institution}")
+    return "\n".join(chunks).strip()
+
+
+def compute_job_hash(
+    *,
+    title: str,
+    required_skills: Sequence[str],
+    preferred_skills: Sequence[str],
+    description_text: str,
+) -> str:
+    """Stable SHA-256 cache key component for job requirements."""
+    payload: dict[str, Any] = {
+        "title": title.strip(),
+        "req": sorted(normalize_skill_token(s) for s in required_skills if s.strip()),
+        "pref": sorted(normalize_skill_token(s) for s in preferred_skills if s.strip()),
+        "desc_hash": hashlib.sha256(description_text.encode("utf-8")).hexdigest()[:16],
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()

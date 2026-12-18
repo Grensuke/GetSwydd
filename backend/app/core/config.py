@@ -263,6 +263,13 @@ class Settings(BaseSettings):
     saved_search_max_per_user: int = 10
     saved_search_alert_max_per_search_per_run: int = 5
 
+    # Grounded Tailored Resumes & Cover Letters (HW-R2)
+    tailoring_daily_llm_tokens: int = 20_000
+    tailoring_user_daily_limit: int = 10
+    tailoring_max_output_tokens: int = 1_400
+    tailoring_max_reasoning_tokens: int = 500
+    tailoring_timeout_seconds: float = 30.0
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def allowed_origins(self) -> list[str]:
