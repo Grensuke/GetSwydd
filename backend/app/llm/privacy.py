@@ -12,6 +12,17 @@ class LLMPrivacyContext:
 
     is_real_user_data: bool = True
     is_owner_dev: bool = False
+    is_anonymous_query: bool = False
+    purpose: str = "general"
+
+
+# Strictly anonymous PII-scrubbed NL search query fallback (zero user_id, profile, or resume data).
+QUERY_ANON_PRIVACY_CTX = LLMPrivacyContext(
+    is_real_user_data=False,
+    is_owner_dev=False,
+    is_anonymous_query=True,
+    purpose="nl_search_query_anon",
+)
 
 
 def resolve_privacy_context(
@@ -30,6 +41,8 @@ def resolve_privacy_context(
     return LLMPrivacyContext(
         is_real_user_data=is_real_user_data,
         is_owner_dev=is_owner_dev,
+        is_anonymous_query=False,
+        purpose="user_scoped",
     )
 
 
@@ -37,7 +50,13 @@ def assert_gemini_privacy_allowed(
     privacy_ctx: LLMPrivacyContext,
     settings: Settings,
 ) -> None:
-    """Fail closed when GEMINI_TIER=free would otherwise receive non-owner real user data."""
+    """Fail closed when GEMINI_TIER=free would receive non-anonymous real user data."""
+    if (
+        privacy_ctx.is_anonymous_query
+        and not privacy_ctx.is_real_user_data
+        and privacy_ctx.purpose == "nl_search_query_anon"
+    ):
+        return
     if (
         settings.gemini_tier == "free"
         and privacy_ctx.is_real_user_data

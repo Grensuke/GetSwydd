@@ -42,6 +42,7 @@ from app.schemas.profile import (
     Project,
     SkillCategory,
 )
+from app.schemas.search import SearchParseLLMOutput
 
 _COMMON_SKILL_MAP: list[tuple[str, SkillCategory]] = [
     ("python", "language"),
@@ -770,6 +771,49 @@ class FakeLLMClient:
             )
         return ApplyFieldMatchLLMOutput(mappings=mappings)
 
+    def _fake_parse_search_query(self, user_content: str) -> SearchParseLLMOutput:
+        text = user_content.lower()
+        skills: list[str] = []
+        locations: list[str] = []
+        keywords: list[str] = []
+        opp_type = None
+        remote_only = None
+        min_stipend = None
+
+        if any(tok in text for tok in ("mlops", "ml ops", "machine learning ops")):
+            skills.extend(["Machine Learning", "Docker"])
+            keywords.append("mlops")
+        if any(tok in text for tok in ("genai", "gen ai", "llm", "rag")):
+            skills.append("Python")
+            keywords.extend(["llm", "rag"])
+        if any(tok in text for tok in ("aiml", "ai/ml", "ai ml")):
+            skills.append("Machine Learning")
+        if any(tok in text for tok in ("mern",)):
+            skills.extend(["MongoDB", "Express.js", "React", "Node.js"])
+        if any(tok in text for tok in ("fresher", "entry level", "entry-level", "new grad")):
+            opp_type = "job"
+            keywords.append("fresher")
+        if any(tok in text for tok in ("banglore", "bengalure", "bluru")):
+            locations.append("Bengaluru")
+        if any(tok in text for tok in ("hydrabad", "hyderbad")):
+            locations.append("Hyderabad")
+        if any(tok in text for tok in ("mimbai", "mumbay")):
+            locations.append("Mumbai")
+        if any(tok in text for tok in ("pune", "poona")):
+            locations.append("Pune")
+        if any(tok in text for tok in ("home-based", "telework", "anywhere")):
+            remote_only = True
+        if "paid" in text or "decent stipend" in text:
+            min_stipend = 10_000
+        return SearchParseLLMOutput(
+            skills=list(dict.fromkeys(skills)),
+            locations=list(dict.fromkeys(locations)),
+            opportunity_type=opp_type,
+            min_stipend_inr=min_stipend,
+            remote_only=remote_only,
+            keywords=list(dict.fromkeys(keywords)),
+        )
+
     async def extract_structured(
         self,
         *,
@@ -791,6 +835,8 @@ class FakeLLMClient:
             parsed = cast(TModel, self._fake_extract_capture(user_content))
         elif schema is ApplyFieldMatchLLMOutput:
             parsed = cast(TModel, self._fake_match_apply_fields(user_content))
+        elif schema is SearchParseLLMOutput:
+            parsed = cast(TModel, self._fake_parse_search_query(user_content))
         elif schema is NormalizedSkillBatch:
             parsed = cast(
                 TModel,

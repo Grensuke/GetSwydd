@@ -255,6 +255,14 @@ class Settings(BaseSettings):
     gmail_same_recipient_policy: Literal["warn", "block"] = "warn"
     gmail_compose_max_url_chars: int = 1800
 
+    # Natural-Language Job Search & Saved Searches (HW-R1)
+    search_parse_daily_llm_tokens: int = 20_000
+    search_parse_cache_ttl_seconds: int = 86_400
+    search_parse_max_query_chars: int = 400
+    search_parse_timeout_seconds: float = 8.0
+    saved_search_max_per_user: int = 10
+    saved_search_alert_max_per_search_per_run: int = 5
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def allowed_origins(self) -> list[str]:
