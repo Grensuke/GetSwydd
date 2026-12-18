@@ -1292,6 +1292,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{job_id}/tailor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job Tailoring
+         * @description Fetch cached tailored resume & cover letter alongside daily quota counts.
+         */
+        get: operations["get_job_tailoring_api_v1_jobs__job_id__tailor_get"];
+        put?: never;
+        /**
+         * Tailor Job Application
+         * @description Generate or return cached fact-cited tailored resume & cover letter.
+         */
+        post: operations["tailor_job_application_api_v1_jobs__job_id__tailor_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1356,6 +1380,10 @@ export interface components {
             }[];
             /** Saved Searches */
             saved_searches?: {
+                [key: string]: unknown;
+            }[];
+            /** Tailored Documents */
+            tailored_documents?: {
                 [key: string]: unknown;
             }[];
         };
@@ -1666,6 +1694,27 @@ export interface components {
             size_bytes: number;
             /** Content Sha256 */
             content_sha256: string;
+        };
+        /**
+         * BlockedTailoredLinePublic
+         * @description Ungrounded/hallucinated LLM proposal rejected by verify_line with exact reason codes.
+         */
+        BlockedTailoredLinePublic: {
+            /** Section */
+            section: string;
+            /** Original Text */
+            original_text: string;
+            /** Fact Ids */
+            fact_ids: string[];
+            /** Reason Codes */
+            reason_codes: string[];
+            /** Reason Messages */
+            reason_messages: string[];
+            /**
+             * Resolution
+             * @enum {string}
+             */
+            resolution: "replaced_with_verbatim_fact" | "dropped";
         };
         /** Body_upload_resume_api_v1_resumes_post */
         Body_upload_resume_api_v1_resumes_post: {
@@ -3999,6 +4048,131 @@ export interface components {
             aliases: string[];
         };
         /**
+         * TailorGetResponse
+         * @description GET /api/v1/jobs/{job_id}/tailor response avoiding 404 noise before first generation.
+         */
+        TailorGetResponse: {
+            /** Exists */
+            exists: boolean;
+            document?: components["schemas"]["TailoredDocumentPublic"] | null;
+            /** Daily Used */
+            daily_used: number;
+            /** Daily Limit */
+            daily_limit: number;
+        };
+        /**
+         * TailorJobRequest
+         * @description Optional POST /api/v1/jobs/{job_id}/tailor body allowing cache bypass refresh.
+         */
+        TailorJobRequest: {
+            /**
+             * Force Refresh
+             * @default false
+             */
+            force_refresh: boolean;
+        };
+        /**
+         * TailoredDocumentPublic
+         * @description Full verified tailoring result rendered in /jobs/[id] and exported in /me/export.
+         */
+        TailoredDocumentPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Profile Id
+             * Format: uuid
+             */
+            profile_id: string;
+            /** Profile Hash */
+            profile_hash: string;
+            /** Job Hash */
+            job_hash: string;
+            /** Prompt Version */
+            prompt_version: string;
+            /** Model */
+            model: string;
+            /** Provider */
+            provider: string;
+            /** Cached */
+            cached: boolean;
+            /** Used Fallback */
+            used_fallback: boolean;
+            /** Fallback Reason */
+            fallback_reason?: string | null;
+            /** Ats Before */
+            ats_before: number;
+            /** Ats After */
+            ats_after: number;
+            /** Ats Gain */
+            ats_gain: number;
+            /** Ats Disclaimer */
+            ats_disclaimer: string;
+            /** Matched Keywords Before */
+            matched_keywords_before: string[];
+            /** Missing Keywords Before */
+            missing_keywords_before: string[];
+            /** Matched Keywords After */
+            matched_keywords_after: string[];
+            /** Missing Keywords After */
+            missing_keywords_after: string[];
+            /** Missing Required After */
+            missing_required_after: string[];
+            /** Missing Preferred After */
+            missing_preferred_after: string[];
+            /** Resume Lines */
+            resume_lines: components["schemas"]["VerifiedTailoredLinePublic"][];
+            /** Cover Letter Greeting */
+            cover_letter_greeting: string;
+            /** Cover Letter Body Lines */
+            cover_letter_body_lines: components["schemas"]["VerifiedTailoredLinePublic"][];
+            /** Cover Letter Closing */
+            cover_letter_closing: string;
+            /** Cover Letter Full Text */
+            cover_letter_full_text: string;
+            /** Resume Markdown */
+            resume_markdown: string;
+            /** Resume Text */
+            resume_text: string;
+            /** Blocked Lines */
+            blocked_lines: components["schemas"]["BlockedTailoredLinePublic"][];
+            /** Facts */
+            facts: components["schemas"]["TailoringFactPublic"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * TailoringFactPublic
+         * @description Atomic confirmed fact exposed to the UI evidence chip drawer.
+         */
+        TailoringFactPublic: {
+            /** Fact Id */
+            fact_id: string;
+            /** Category */
+            category: string;
+            /** Title */
+            title: string;
+            /** Text */
+            text: string;
+            /** Evidence */
+            evidence: string;
+        };
+        /**
          * UndoAppliedRequest
          * @description POST /api/v1/jobs/{job_id}/apply-kit/undo-applied payload appending an undo event.
          */
@@ -4062,6 +4236,28 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * VerifiedTailoredLinePublic
+         * @description Verified output line guaranteed to link to user-confirmed facts.
+         */
+        VerifiedTailoredLinePublic: {
+            /** Section */
+            section: string;
+            /** Text */
+            text: string;
+            /** Fact Ids */
+            fact_ids: string[];
+            /**
+             * Repaired From Retry
+             * @default false
+             */
+            repaired_from_retry: boolean;
+            /**
+             * Fallback Verbatim
+             * @default false
+             */
+            fallback_verbatim: boolean;
         };
         /**
          * VerifyEmailRequest
@@ -6218,6 +6414,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GmailDraftStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_tailoring_api_v1_jobs__job_id__tailor_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TailorGetResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tailor_job_application_api_v1_jobs__job_id__tailor_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TailorJobRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TailoredDocumentPublic"];
                 };
             };
             /** @description Validation Error */

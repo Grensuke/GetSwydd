@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { ApplyKitPanel } from "@/components/apply-kit-panel";
 import { OpportunityDetailPanel } from "@/components/opportunity-detail-panel";
+import { TailoringPanel } from "@/components/tailoring-panel";
 import { Button } from "@/components/ui/button";
 import {
   apiClient,
@@ -92,6 +93,8 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
         onStatusChange={handleStatusChange}
         onDeleteCaptured={handleDeleteCaptured}
       />
+
+      <TailoringPanel jobId={detail.job.id} />
 
       <ApplyKitPanel
         jobId={detail.job.id}

@@ -82,6 +82,11 @@ export type SavedSearchCreateRequest = components["schemas"]["SavedSearchCreateR
 export type SavedSearchUpdateRequest = components["schemas"]["SavedSearchUpdateRequest"];
 export type SavedSearchPublic = components["schemas"]["SavedSearchPublic"];
 export type SavedSearchListResponse = components["schemas"]["SavedSearchListResponse"];
+export type TailorGetResponse = components["schemas"]["TailorGetResponse"];
+export type TailoredDocumentPublic = components["schemas"]["TailoredDocumentPublic"];
+export type VerifiedTailoredLinePublic = components["schemas"]["VerifiedTailoredLinePublic"];
+export type BlockedTailoredLinePublic = components["schemas"]["BlockedTailoredLinePublic"];
+export type TailoringFactPublic = components["schemas"]["TailoringFactPublic"];
 
 export interface ApiErrorBody {
   error?: {
