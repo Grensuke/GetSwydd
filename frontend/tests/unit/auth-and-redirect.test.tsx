@@ -61,16 +61,26 @@ describe("PasswordInput", () => {
   });
 });
 
-describe("SignupPage consent validation", () => {
-  it("requires explicit consent checkbox before submitting", async () => {
+describe("SignupPage step flow and consent validation", () => {
+  it("validates full name before advancing to email, password, and explicit consent", async () => {
     render(<SignupPage />);
 
-    expect(screen.getByText(/Groq/i)).toBeInTheDocument();
+    // Requires full name before advancing via Next button
+    fireEvent.click(screen.getByRole("button", { name: /Next/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Please enter your full name.")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Full name/i), { target: { value: "Rohan Kulkarni" } });
+    fireEvent.click(screen.getByRole("button", { name: /Next/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Groq/i)).toBeInTheDocument();
+    });
     expect(screen.getByText(/Google Gemini/i)).toBeInTheDocument();
     expect(screen.getByText(/30 days/i)).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/Full name/i), { target: { value: "Rohan Kulkarni" } });
-    fireEvent.change(screen.getByLabelText(/Email/i), { target: { value: "rohan@example.edu" } });
+    fireEvent.change(screen.getByLabelText(/Enter mail/i), { target: { value: "rohan@example.edu" } });
     fireEvent.change(screen.getByLabelText("Password", { selector: "input" }), {
       target: { value: "StrongPass123!" },
     });

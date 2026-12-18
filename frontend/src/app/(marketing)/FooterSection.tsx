@@ -114,7 +114,7 @@ export function FooterSection() {
             glow={1}
             followMouse
             proximity={250}
-            onClick={() => router.push("/signup")}
+            onClick={() => router.push("/login")}
           >
             <LogIn className="h-4 w-4" strokeWidth={1.75} />
             Get Started
