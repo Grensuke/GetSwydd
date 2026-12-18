@@ -14,6 +14,7 @@ from app.db.models.profile import (
     Skill,
 )
 from app.db.models.resume import Resume
+from app.db.models.search import SavedSearch
 from app.db.models.user import AuditEvent, AuthToken, ExtensionToken, User
 
 __all__ = [
@@ -36,6 +37,7 @@ __all__ = [
     "Profile",
     "ProfileSkill",
     "Resume",
+    "SavedSearch",
     "Skill",
     "User",
     "UserJobStatus",

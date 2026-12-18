@@ -21,6 +21,7 @@ from app.db.repositories.notification_repo import NotificationRepository
 from app.jobs.http import redact_sensitive_text
 from app.notifications.dispatcher import DispatchSummary, NotificationDispatcher
 from app.notifications.rules import RulesEvaluationSummary, run_notification_rules
+from app.search.alerts import run_saved_search_alerts
 from app.services.job_enrichment_service import JobEnrichmentService
 from app.services.job_ingestion_service import JobIngestionService
 from app.services.match_service import MatchService
@@ -342,7 +343,14 @@ class DailyPipelineRunner:
                         settings=self.settings,
                         dry_run=dry_run,
                     )
-                    summary.notify_queued = rules_res.queued_total
+                    saved_search_res = await run_saved_search_alerts(
+                        self.session_factory,
+                        settings=self.settings,
+                        now_utc=datetime.now(UTC),
+                        include_test_users=include_test_users,
+                        dry_run=dry_run,
+                    )
+                    summary.notify_queued = rules_res.queued_total + saved_search_res.queued_total
                     dispatch_res = await NotificationDispatcher(
                         session_factory=self.session_factory,
                         settings=self.settings,

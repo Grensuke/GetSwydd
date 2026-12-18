@@ -25,6 +25,8 @@ from app.api.notifications import router as notifications_router
 from app.api.preferences import router as preferences_router
 from app.api.profiles import profile_router, skills_router
 from app.api.resumes import router as resumes_router
+from app.api.search import router as search_router
+from app.api.search import saved_router as saved_searches_router
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, get_logger, request_id_ctx
@@ -113,6 +115,8 @@ def create_app() -> FastAPI:
                 or request.url.path.startswith("/api/v1/extension")
                 or request.url.path.startswith("/api/v1/apply-answers")
                 or request.url.path.startswith("/api/v1/applications")
+                or request.url.path.startswith("/api/v1/search")
+                or request.url.path.startswith("/api/v1/saved-searches")
                 or request.url.path.endswith("/apply-kit")
                 or "/apply-kit/" in request.url.path
                 or request.url.path.endswith("/gmail")
@@ -135,6 +139,8 @@ def create_app() -> FastAPI:
     app.include_router(skills_router, prefix="/api/v1")
     app.include_router(preferences_router, prefix="/api/v1")
     app.include_router(matches_router, prefix="/api/v1")
+    app.include_router(search_router, prefix="/api/v1")
+    app.include_router(saved_searches_router, prefix="/api/v1")
     app.include_router(jobs_router, prefix="/api/v1")
     app.include_router(captures_router, prefix="/api/v1")
     app.include_router(extension_tokens_router, prefix="/api/v1")

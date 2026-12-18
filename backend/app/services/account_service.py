@@ -306,6 +306,19 @@ class AccountService:
             }
             for d in bundle.email_dispatches
         ]
+        saved_searches_out = [
+            {
+                "id": str(s.id),
+                "name": s.name,
+                "query_text": s.query_text,
+                "filters": dict(s.filters_json or {}),
+                "is_active": s.is_active,
+                "last_run_at": s.last_run_at.isoformat() if s.last_run_at else None,
+                "created_at": s.created_at.isoformat(),
+                "updated_at": s.updated_at.isoformat(),
+            }
+            for s in bundle.saved_searches
+        ]
 
         await self.repo.add_audit_event(
             user_id=user_id,
@@ -316,6 +329,7 @@ class AccountService:
                 "matches": len(matches_out),
                 "captured_jobs": len(captured_jobs_out),
                 "applications": len(applications_out),
+                "saved_searches": len(saved_searches_out),
             },
         )
         await self.repo.session.commit()
@@ -345,6 +359,7 @@ class AccountService:
             applications=applications_out,
             application_approval_logs=approval_logs_out,
             application_email_dispatches=email_dispatches_out,
+            saved_searches=saved_searches_out,
         )
 
     async def delete_account(

@@ -23,7 +23,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, TimestampMixin, UUIDMixin
 
 NOTIFICATION_KIND_CHECK = (
-    "kind IN ('new_strong_match', 'deadline_reminder', 'daily_digest', 'saved_nudge')"
+    "kind IN ('new_strong_match', 'deadline_reminder', 'daily_digest', "
+    "'saved_nudge', 'saved_search_match')"
 )
 NOTIFICATION_CHANNEL_CHECK = "channel IN ('inapp', 'email')"
 NOTIFICATION_STATUS_CHECK = "status IN ('pending', 'sent', 'failed', 'skipped')"

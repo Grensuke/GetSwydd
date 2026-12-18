@@ -166,6 +166,64 @@ def render_notification_email(
         )
         return subject, text_body, html_body
 
+    if notification.kind == "saved_search_match":
+        title = str(payload.get("title") or "New matching job")
+        company = str(payload.get("company") or "Company")
+        search_name = str(payload.get("search_name") or "Saved search")
+        raw_score = payload.get("final_score")
+        score_text = (
+            f"{int(round(float(raw_score)))}% fit" if raw_score is not None else "New match"
+        )
+        loc_text = _format_location(payload)
+        reasons = [str(r) for r in (payload.get("reasons") or [])[:2] if str(r).strip()]
+        detail_url = (
+            f"{base_url}/jobs/{notification.job_id}"
+            if notification.job_id
+            else f"{base_url}/search"
+        )
+        apply_url = sanitize_http_url(
+            str(payload.get("apply_url")) if payload.get("apply_url") else None
+        )
+
+        subject = f"Saved search alert ({search_name}): {title} at {company}"
+        reason_lines_txt = (
+            "\n".join(f"- {r}" for r in reasons) or "- Matches your saved search criteria."
+        )
+        apply_line_txt = f"\nApply directly: {apply_url}" if apply_url else ""
+        text_body = (
+            f"Hi {first},\n\n"
+            f'A new opportunity matched your saved search "{search_name}":\n'
+            f"{title} — {company} ({loc_text}, {score_text})\n\n"
+            f"Why it fits:\n{reason_lines_txt}\n\n"
+            f"View details: {detail_url}{apply_line_txt}\n\n"
+            f"Manage notification settings: {settings_url}{footer_unsub_txt}\n"
+        )
+        reason_items_html = "".join(
+            f'<li style="margin:0 0 6px;">{escape(r)}</li>'
+            for r in (reasons or ["Matches your saved search filters."])
+        )
+        body_html = (
+            '<div style="background:#F5F7FA; border-radius:8px; padding:14px 16px;">'
+            f'<p style="font-size:12px; font-weight:600; color:#277ea3; margin:0 0 6px;">'
+            f"Saved search: {escape(search_name)}</p>"
+            f'<p style="font-size:15px; font-weight:600; margin:0 0 4px;">{escape(title)}</p>'
+            f'<p style="font-size:13px; color:#5B6178; margin:0;">'
+            f"{escape(company)} · {escape(loc_text)} · {escape(score_text)}</p>"
+            '<ul style="font-size:13px; color:#0F1222; padding-left:18px; margin:12px 0 0;">'
+            f"{reason_items_html}</ul></div>"
+        )
+        html_body = _render_email_shell(
+            title=subject,
+            greeting=f"Hi {first}",
+            intro=f'a new opening matched your saved search "{search_name}":',
+            body_html=body_html,
+            cta_label="View opportunity",
+            cta_url=detail_url,
+            settings_url=settings_url,
+            unsubscribe_url=unsubscribe_url,
+        )
+        return subject, text_body, html_body
+
     if notification.kind == "deadline_reminder":
         title = str(payload.get("title") or "Saved opportunity")
         company = str(payload.get("company") or "Company")

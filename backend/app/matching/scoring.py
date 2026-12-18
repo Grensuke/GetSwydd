@@ -295,6 +295,8 @@ def score_candidate_job(
     graduation_year: int | None = None,
     semantic_floor_override: float | None = None,
     semantic_ceil_override: float | None = None,
+    precomputed_semantic_cosine: float | None = None,
+    skip_job_embedding_lookup: bool = False,
 ) -> CandidateScoreBreakdown:
     """Compute calibrated hybrid or strict skill-only score with experience/seniority penalties."""
     desired_roles = list(preference.desired_roles) if preference is not None else []
@@ -306,8 +308,15 @@ def score_candidate_job(
     )
 
     semantic_score: float | None = None
-    if hybrid_mode and profile_embedding is not None and job.embedding is not None:
-        raw_cos = cosine_similarity(profile_embedding, job.embedding)
+    has_sem_signal = precomputed_semantic_cosine is not None or (
+        not skip_job_embedding_lookup and job.embedding is not None
+    )
+    if hybrid_mode and profile_embedding is not None and has_sem_signal:
+        raw_cos = (
+            float(precomputed_semantic_cosine)
+            if precomputed_semantic_cosine is not None
+            else cosine_similarity(profile_embedding, job.embedding or ())
+        )
         floor = (
             semantic_floor_override
             if semantic_floor_override is not None
