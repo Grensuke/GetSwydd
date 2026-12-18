@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -1064,7 +1064,8 @@ async def test_persisted_inapp_notifications_handle_null_apply_url_http_roundtri
             del notification, user
             return DeliveryResult(status="sent")
 
-    eval_now = datetime.now(UTC)
+    ist = ZoneInfo("Asia/Kolkata")
+    eval_now = datetime.combine(today_ist, time(20, 30), tzinfo=ist).astimezone(UTC)
     await run_notification_rules(sf, settings=settings, user_id=user_u.id, now_utc=eval_now)
     dispatcher = NotificationDispatcher(
         session_factory=sf,

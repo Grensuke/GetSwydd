@@ -42,7 +42,6 @@ def resolve_privacy_context(
         is_real_user_data=is_real_user_data,
         is_owner_dev=is_owner_dev,
         is_anonymous_query=False,
-        purpose="user_scoped",
     )
 
 
