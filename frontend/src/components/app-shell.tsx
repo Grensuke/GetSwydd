@@ -185,14 +185,14 @@ export function AppShell({
     >
       {/* Desktop Top Floating Navigation Header */}
       <header className="sticky top-0 z-30 hidden shrink-0 border-b border-border/70 bg-bg/90 backdrop-blur-md md:block">
-        <div className="mx-auto flex h-[64px] w-full items-center justify-between gap-4 px-5 lg:px-7">
+        <div className="mx-auto flex h-[64px] w-full items-center justify-between gap-2 px-4 lg:gap-4 lg:px-7">
           <div className="flex shrink-0 items-center">
             <AppShellBrand />
           </div>
 
           <nav
             aria-label="Main navigation"
-            className="flex items-center gap-1 rounded-full border border-border/80 bg-surface p-1 shadow-[0_2px_10px_rgba(24,63,96,0.05)]"
+            className="flex min-w-0 items-center gap-0.5 rounded-full border border-border/80 bg-surface p-1 shadow-[0_2px_10px_rgba(24,63,96,0.05)] lg:gap-1"
           >
             {TOP_NAV_ITEMS.map(({ href, label }) => {
               const active = isRouteActive(pathname, href);
@@ -202,7 +202,7 @@ export function AppShell({
                   href={href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-4 py-1 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    "inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:px-4",
                     active
                       ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
                       : "text-text-muted hover:text-text",
@@ -319,12 +319,12 @@ export function AppShell({
             className="shrink-0 border-b border-border bg-warning-soft px-4 py-2 text-warning-text sm:px-6 lg:px-7"
           >
             <div className="mx-auto flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-2.5 sm:items-center">
+              <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
                 <MailWarning className="mt-0.5 h-4 w-4 shrink-0 sm:mt-0" strokeWidth={1.75} aria-hidden="true" />
-                <div className="text-[13px] leading-snug">
+                <div className="min-w-0 text-[13px] leading-snug">
                   <span className="font-medium">Verify your email address: </span>
                   <span className="text-[12px]">
-                    Job alert emails are paused until you verify <span className="font-mono">{initialUser.email}</span>.
+                    Job alert emails are paused until you verify <span className="break-all font-mono">{initialUser.email}</span>.
                   </span>
                 </div>
               </div>
@@ -372,7 +372,7 @@ export function AppShell({
         aria-label="Mobile navigation"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur md:hidden"
       >
-        <div className="grid grid-cols-4 gap-1 px-2 py-1.5">
+        <div className="grid grid-cols-5 gap-0.5 px-1.5 py-1.5">
           {MOBILE_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
             const active = isRouteActive(pathname, href);
             return (
@@ -381,7 +381,7 @@ export function AppShell({
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-2 py-1.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                  "flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-1 py-1.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                   active ? "bg-accent-soft text-accent" : "text-text-muted hover:text-text",
                 )}
               >
