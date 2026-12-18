@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import "./landing-sections.css";
@@ -125,21 +125,28 @@ export function StatementCapabilitiesSection() {
       const ctx = gsap.context(() => {
         const words = root.querySelectorAll<HTMLElement>("[data-stmt-word]");
         if (words.length > 0 && statementRef.current) {
-          gsap.fromTo(
-            words,
-            { y: 6 },
-            {
-              y: 0,
-              stagger: 0.08,
-              ease: "none",
-              scrollTrigger: {
-                trigger: statementRef.current,
-                start: "top 82%",
-                end: "bottom 42%",
-                scrub: true,
-              },
+          gsap.set(words, { color: "#7e9fb7", y: 6 });
+          const statementTl = gsap.timeline({
+            scrollTrigger: {
+              trigger: statementRef.current,
+              start: "top 82%",
+              end: "bottom 42%",
+              scrub: true,
+              invalidateOnRefresh: true,
             },
-          );
+          });
+          words.forEach((word, index) => {
+            statementTl.to(
+              word,
+              {
+                color: word.dataset.accent === "true" ? "#65bed0" : "#eaf4e6",
+                y: 0,
+                duration: 0.45,
+                ease: "none",
+              },
+              index * 0.08,
+            );
+          });
         }
 
         const lines = root.querySelectorAll<HTMLElement>("[data-cap-line]");
@@ -255,15 +262,18 @@ export function StatementCapabilitiesSection() {
           className="max-w-5xl text-[clamp(1.85rem,4.4vw,3.75rem)] font-semibold leading-[1.14] tracking-[-0.03em] text-[#eaf4e6]"
         >
           {STATEMENT_WORDS.map((word, idx) => (
-            <span
-              key={`${word.text}-${idx}`}
-              data-stmt-word
-              className={`inline-block mr-[0.26em] ${
-                word.accent ? "text-[#65bed0]" : "text-[#eaf4e6]"
-              }`}
-            >
-              {word.text}
-            </span>
+            <Fragment key={`${word.text}-${idx}`}>
+              <span
+                data-stmt-word
+                data-accent={word.accent ? "true" : undefined}
+                className={`inline-block ${
+                  word.accent ? "text-[#65bed0]" : "text-[#eaf4e6]"
+                }`}
+              >
+                {word.text}
+              </span>
+              {idx < STATEMENT_WORDS.length - 1 ? " " : ""}
+            </Fragment>
           ))}
         </p>
 
