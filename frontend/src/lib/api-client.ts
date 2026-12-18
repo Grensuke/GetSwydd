@@ -71,6 +71,17 @@ export type DuplicateRecipientNotice = components["schemas"]["DuplicateRecipient
 export type GmailDraftPrepareRequest = components["schemas"]["GmailDraftPrepareRequest"];
 export type GmailDraftApproveRequest = components["schemas"]["GmailDraftApproveRequest"];
 export type GmailDraftStateResponse = components["schemas"]["GmailDraftStateResponse"];
+export type SearchFilters = components["schemas"]["SearchFilters"];
+export type SearchFieldConfidence = components["schemas"]["SearchFieldConfidence"];
+export type SearchParseRequest = components["schemas"]["SearchParseRequest"];
+export type ParsedQuery = components["schemas"]["ParsedQuery"];
+export type SearchExecuteRequest = components["schemas"]["SearchExecuteRequest"];
+export type SearchResultItem = components["schemas"]["SearchResultItem"];
+export type SearchExecuteResponse = components["schemas"]["SearchExecuteResponse"];
+export type SavedSearchCreateRequest = components["schemas"]["SavedSearchCreateRequest"];
+export type SavedSearchUpdateRequest = components["schemas"]["SavedSearchUpdateRequest"];
+export type SavedSearchPublic = components["schemas"]["SavedSearchPublic"];
+export type SavedSearchListResponse = components["schemas"]["SavedSearchListResponse"];
 
 export interface ApiErrorBody {
   error?: {

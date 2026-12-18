@@ -11,6 +11,7 @@ import type {
   ResumeDetail,
   ResumePublic,
   SavedJobsListResponse,
+  SavedSearchListResponse,
   SkillTaxonomyItem,
   UserJobStatus,
   UserPublic,
@@ -309,6 +310,28 @@ export async function getServerNotifications(params?: {
       return { data: null, errorStatus: res.status };
     }
     return { data: (await res.json()) as NotificationListResponse, errorStatus: null };
+  } catch {
+    return { data: null, errorStatus: 503 };
+  }
+}
+
+export async function getServerSavedSearches(): Promise<{
+  data: SavedSearchListResponse | null;
+  errorStatus: number | null;
+}> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return { data: null, errorStatus: 401 };
+  }
+  try {
+    const res = await fetch(`${BACKEND_INTERNAL_URL}/api/v1/saved-searches`, {
+      headers: { Cookie: cookieHeader },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { data: null, errorStatus: res.status };
+    }
+    return { data: (await res.json()) as SavedSearchListResponse, errorStatus: null };
   } catch {
     return { data: null, errorStatus: 503 };
   }

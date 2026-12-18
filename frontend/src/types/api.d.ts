@@ -588,6 +588,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/search/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Parse Nl Search Query
+         * @description Parse an NL query into editable filter chips with deterministic-first + anon LLM fallback.
+         */
+        post: operations["parse_nl_search_query_api_v1_search_parse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Execute Nl Search
+         * @description Execute job search using parsed/edited filters ranked by resume fit score.
+         */
+        post: operations["execute_nl_search_api_v1_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/saved-searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Saved Searches
+         * @description List saved searches owned by the current authenticated student.
+         */
+        get: operations["list_saved_searches_api_v1_saved_searches_get"];
+        put?: never;
+        /**
+         * Create Saved Search
+         * @description Save a parsed/edited job search (capped at 10 per user) for daily new-job alerts.
+         */
+        post: operations["create_saved_search_api_v1_saved_searches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/saved-searches/{search_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Saved Search
+         * @description Delete one owner-scoped saved search (404 when owned by another user).
+         */
+        delete: operations["delete_saved_search_api_v1_saved_searches__search_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Saved Search
+         * @description Update one owner-scoped saved search (404 when owned by another user).
+         */
+        patch: operations["update_saved_search_api_v1_saved_searches__search_id__patch"];
+        trace?: never;
+    };
     "/api/v1/jobs/saved": {
         parameters: {
             query?: never;
@@ -1264,6 +1352,10 @@ export interface components {
             }[];
             /** Application Email Dispatches */
             application_email_dispatches?: {
+                [key: string]: unknown;
+            }[];
+            /** Saved Searches */
+            saved_searches?: {
                 [key: string]: unknown;
             }[];
         };
@@ -2822,7 +2914,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "new_strong_match" | "deadline_reminder" | "daily_digest" | "saved_nudge";
+            kind: "new_strong_match" | "deadline_reminder" | "daily_digest" | "saved_nudge" | "saved_search_match";
             /**
              * Channel
              * @enum {string}
@@ -2870,6 +2962,44 @@ export interface components {
             notification: components["schemas"]["NotificationPublic"];
             /** Unread Count */
             unread_count: number;
+        };
+        /**
+         * ParsedQuery
+         * @description Parsed natural-language query returned as editable filter chips with confidence.
+         */
+        ParsedQuery: {
+            /** Raw Query */
+            raw_query: string;
+            /** Masked Query */
+            masked_query: string;
+            /** Normalized Query */
+            normalized_query: string;
+            filters: components["schemas"]["SearchFilters"];
+            confidence: components["schemas"]["SearchFieldConfidence"];
+            /** Unresolved Spans */
+            unresolved_spans?: string[];
+            /**
+             * Used Llm
+             * @default false
+             */
+            used_llm: boolean;
+            /**
+             * Cached
+             * @default false
+             */
+            cached: boolean;
+            /**
+             * Llm Fallback Failed
+             * @default false
+             */
+            llm_fallback_failed: boolean;
+            /** Note */
+            note?: string | null;
+            /**
+             * Tokens Used
+             * @default 0
+             */
+            tokens_used: number;
         };
         /**
          * PreferencesPublic
@@ -3462,6 +3592,254 @@ export interface components {
             items: components["schemas"]["SavedJobItemPublic"][];
             /** Total */
             total: number;
+        };
+        /**
+         * SavedSearchCreateRequest
+         * @description POST /api/v1/saved-searches request body.
+         */
+        SavedSearchCreateRequest: {
+            /** Name */
+            name: string;
+            /** Query Text */
+            query_text: string;
+            filters: components["schemas"]["SearchFilters"];
+        };
+        /**
+         * SavedSearchListResponse
+         * @description List of saved searches owned by the authenticated user.
+         */
+        SavedSearchListResponse: {
+            /** Items */
+            items: components["schemas"]["SavedSearchPublic"][];
+            /** Max Saved Searches */
+            max_saved_searches: number;
+        };
+        /**
+         * SavedSearchPublic
+         * @description Saved search serialized for owner listing and management.
+         */
+        SavedSearchPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Query Text */
+            query_text: string;
+            filters: components["schemas"]["SearchFilters"];
+            /** Is Active */
+            is_active: boolean;
+            /** Last Run At */
+            last_run_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * SavedSearchUpdateRequest
+         * @description PATCH /api/v1/saved-searches/{search_id} request body.
+         */
+        SavedSearchUpdateRequest: {
+            /** Name */
+            name?: string | null;
+            /** Query Text */
+            query_text?: string | null;
+            filters?: components["schemas"]["SearchFilters"] | null;
+            /** Is Active */
+            is_active?: boolean | null;
+        };
+        /**
+         * SearchExecuteRequest
+         * @description POST /api/v1/search request body accepting edited filter chips.
+         */
+        SearchExecuteRequest: {
+            /** Query Text */
+            query_text?: string | null;
+            filters?: components["schemas"]["SearchFilters"];
+            /**
+             * Limit
+             * @default 20
+             */
+            limit: number;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+        };
+        /**
+         * SearchExecuteResponse
+         * @description Ranked search results plus preference-override disclosure and query timing.
+         */
+        SearchExecuteResponse: {
+            /** Items */
+            items: components["schemas"]["SearchResultItem"][];
+            /** Total */
+            total: number;
+            /** Active Job Pool Size */
+            active_job_pool_size: number;
+            /** Has Confirmed Profile */
+            has_confirmed_profile: boolean;
+            /**
+             * Overrides Preferences
+             * @default true
+             */
+            overrides_preferences: boolean;
+            /** Override Note */
+            override_note: string;
+            /** Latency Ms */
+            latency_ms: number;
+            filters: components["schemas"]["SearchFilters"];
+        };
+        /**
+         * SearchFieldConfidence
+         * @description Per-field parser confidence scores in [0.0, 1.0].
+         */
+        SearchFieldConfidence: {
+            /**
+             * Skills
+             * @default 0
+             */
+            skills: number;
+            /**
+             * Locations
+             * @default 0
+             */
+            locations: number;
+            /**
+             * Opportunity Type
+             * @default 0
+             */
+            opportunity_type: number;
+            /**
+             * Min Stipend Inr
+             * @default 0
+             */
+            min_stipend_inr: number;
+            /**
+             * Remote Only
+             * @default 0
+             */
+            remote_only: number;
+        };
+        /**
+         * SearchFilters
+         * @description Structured search filters parsed from NL queries and edited interactively via chips.
+         */
+        SearchFilters: {
+            /** Skills */
+            skills?: string[];
+            /** Locations */
+            locations?: string[];
+            /** Opportunity Type */
+            opportunity_type?: ("internship" | "job") | null;
+            /** Min Stipend Inr */
+            min_stipend_inr?: number | null;
+            /** Remote Only */
+            remote_only?: boolean | null;
+            /** Keywords */
+            keywords?: string[];
+        };
+        /**
+         * SearchParseRequest
+         * @description POST /api/v1/search/parse request body.
+         */
+        SearchParseRequest: {
+            /** Query */
+            query: string;
+        };
+        /**
+         * SearchResultItem
+         * @description Single ranked job search result with personalized resume fit score and reasons.
+         */
+        SearchResultItem: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Title */
+            title: string;
+            /** Company */
+            company: string;
+            /** Location */
+            location: string | null;
+            /** Location Raw */
+            location_raw: string;
+            /** Is Remote */
+            is_remote: boolean;
+            /**
+             * Opportunity Type
+             * @enum {string}
+             */
+            opportunity_type: "internship" | "job";
+            /** Stipend Min */
+            stipend_min: number | null;
+            /** Stipend Max */
+            stipend_max: number | null;
+            /** Salary Min */
+            salary_min: number | null;
+            /** Salary Max */
+            salary_max: number | null;
+            /** Currency */
+            currency: string | null;
+            /** Compensation Period */
+            compensation_period: string;
+            /** Apply Url */
+            apply_url: string | null;
+            /** Source Attribution */
+            source_attribution: string | null;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "official_api" | "user_capture" | "manual_csv";
+            /** Source Label */
+            source_label: string | null;
+            /**
+             * Visibility
+             * @default shared
+             * @enum {string}
+             */
+            visibility: "shared" | "private";
+            /** Deadline */
+            deadline: string | null;
+            /** Deadline Source */
+            deadline_source: string;
+            /** Posted At */
+            posted_at: string | null;
+            /** Match Score */
+            match_score: number | null;
+            /** Skill Overlap Score */
+            skill_overlap_score: number;
+            /** Semantic Score */
+            semantic_score: number | null;
+            /** Query Relevance */
+            query_relevance: number;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "apply_soon" | "good_fit" | "ok";
+            /** Reasons */
+            reasons: string[];
+            /** Matched Skills */
+            matched_skills: string[];
+            /** Missing Skills */
+            missing_skills: string[];
+            /** Red Flags */
+            red_flags: string[];
+            /** User Status */
+            user_status?: ("new" | "saved" | "dismissed" | "applied") | null;
         };
         /**
          * SemanticFieldCandidate
@@ -4619,6 +4997,191 @@ export interface operations {
             };
         };
     };
+    parse_nl_search_query_api_v1_search_parse_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchParseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParsedQuery"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_nl_search_api_v1_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchExecuteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchExecuteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_saved_searches_api_v1_saved_searches_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchListResponse"];
+                };
+            };
+        };
+    };
+    create_saved_search_api_v1_saved_searches_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedSearchCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_saved_search_api_v1_saved_searches__search_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                search_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_saved_search_api_v1_saved_searches__search_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                search_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedSearchUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_saved_jobs_api_v1_jobs_saved_get: {
         parameters: {
             query?: {
@@ -5268,7 +5831,7 @@ export interface operations {
                 limit?: number;
                 offset?: number;
                 unread_only?: boolean;
-                kind?: ("new_strong_match" | "deadline_reminder" | "daily_digest" | "saved_nudge") | null;
+                kind?: ("new_strong_match" | "deadline_reminder" | "daily_digest" | "saved_nudge" | "saved_search_match") | null;
             };
             header?: never;
             path?: never;

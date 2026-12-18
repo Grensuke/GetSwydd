@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 
 const TOP_NAV_ITEMS = [
   { href: "/dashboard", label: "Home", icon: Home },
+  { href: "/search", label: "Search", icon: Search },
   { href: "/saved", label: "Saved", icon: Bookmark },
   { href: "/notifications", label: "Alerts", icon: Bell },
   { href: "/profile", label: "Profile", icon: FileUser },
@@ -30,6 +31,7 @@ const TOP_NAV_ITEMS = [
 
 const MOBILE_NAV_ITEMS = [
   { href: "/dashboard", label: "Home", icon: Home },
+  { href: "/search", label: "Search", icon: Search },
   { href: "/saved", label: "Saved", icon: Bookmark },
   { href: "/notifications", label: "Alerts", icon: Bell },
   { href: "/profile", label: "Profile", icon: FileUser },

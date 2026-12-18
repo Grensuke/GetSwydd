@@ -9,6 +9,7 @@ import {
   Clock,
   ExternalLink,
   Mail,
+  Search,
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
@@ -37,6 +38,7 @@ import {
   readReasonsList,
   readStringField,
 } from "@/lib/notification-format";
+import { SEARCH_STRINGS } from "@/lib/i18n/search-strings";
 import { cn } from "@/lib/utils";
 
 function formatLocationLabel(payload: Record<string, unknown>): string {
@@ -62,6 +64,21 @@ function NotificationTypeBadge({ item }: { item: NotificationPublic }) {
           </Badge>
         ) : null}
         {priority === "apply_soon" ? <Badge variant="warning">Apply soon</Badge> : null}
+      </div>
+    );
+  }
+  if (item.kind === "saved_search_match") {
+    const searchName = readStringField(payload, "search_name");
+    const score = readNumberField(payload, "final_score");
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="accent">{SEARCH_STRINGS.savedSearchNotificationBadge}</Badge>
+        {searchName ? <Badge variant="neutral">{searchName}</Badge> : null}
+        {score !== null ? (
+          <Badge variant="neutral" className="font-mono tabular-nums">
+            {Math.round(score)}% fit
+          </Badge>
+        ) : null}
       </div>
     );
   }
@@ -103,6 +120,13 @@ function NotificationKindIcon({ kind }: { kind: NotificationPublic["kind"] }) {
     return (
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-accent-soft text-accent">
         <Sparkles className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+      </div>
+    );
+  }
+  if (kind === "saved_search_match") {
+    return (
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-accent-soft text-accent">
+        <Search className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
       </div>
     );
   }
