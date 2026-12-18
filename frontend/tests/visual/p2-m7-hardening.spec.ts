@@ -189,7 +189,8 @@ test.describe("P2-M7 Landing Axe Fix, Honest Copy & Extension Pairing QA", () =>
     try {
       await page.goto("/signup");
       await page.getByLabel(/Full name/i).fill("Hero M7");
-      await page.getByLabel(/Email/i).fill(testEmail);
+      await page.getByRole("button", { name: /^Next$/i }).click();
+      await page.getByLabel(/Enter mail/i).fill(testEmail);
       await page.getByLabel("Password", { exact: true }).fill("M7QaPass!2026");
       await page.getByRole("checkbox").click();
       await page.getByRole("button", { name: /Create account/i }).click();

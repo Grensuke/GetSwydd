@@ -48,6 +48,10 @@ _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
 _SAFE_CAPITALIZED_WORDS: frozenset[str] = frozenset(
     {
         "technical",
+        "relevant",
+        "core",
+        "highlights",
+        "background",
         "skills",
         "confirmed",
         "summary",
