@@ -78,8 +78,8 @@ def get_taxonomy_matcher() -> TaxonomyMatcherData:
                 r"(?=\s*(?:,|/|programming\b|language\b|\band\b|\bdeveloper\b)|\.\s|\.$|$)"
             )
         elif s_low in _COMMON_LOWER_FALSE_POSITIVES:
-            # Match capitalized framework names ("Spring", "Express", "Spark") only.
-            pat = re.compile(rf"{left_bound}{re.escape(surface)}{right_bound}")
+            # Match capitalized framework names ("Spring", "Express", "Spark", "Make") only.
+            pat = re.compile(rf"{left_bound}{re.escape(surface.title())}{right_bound}")
         else:
             pat = re.compile(rf"(?i){left_bound}{escaped}{right_bound}")
         compiled.append((surface, canon, pat))

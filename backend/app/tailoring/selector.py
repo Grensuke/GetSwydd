@@ -202,7 +202,7 @@ def render_cover_letter_framing(
     safe_title = job_title.strip() or "this role"
     greeting = (
         f"Dear {safe_company} Hiring Team,\n\n"
-        f"I am writing to express my interest in the {safe_title} position at {safe_company}."
+        f"Please consider my application for the {safe_title} position at {safe_company}."
     )
 
     sig_parts = ["Sincerely,", contact.full_name]

@@ -319,6 +319,29 @@ class AccountService:
             }
             for s in bundle.saved_searches
         ]
+        tailored_documents_out = [
+            {
+                "id": str(td.id),
+                "job_id": str(td.job_id),
+                "profile_id": str(td.profile_id),
+                "profile_hash": td.profile_hash,
+                "job_hash": td.job_hash,
+                "prompt_version": td.prompt_version,
+                "model": td.model,
+                "provider": td.provider,
+                "ats_before": td.ats_before,
+                "ats_after": td.ats_after,
+                "resume_lines": list(td.resume_lines_json or []),
+                "cover_letter_greeting": td.cover_letter_greeting,
+                "cover_letter_body_lines": list(td.cover_letter_lines_json or []),
+                "cover_letter_closing": td.cover_letter_closing,
+                "blocked_lines": list(td.blocked_lines_json or []),
+                "used_fallback": td.used_fallback,
+                "created_at": td.created_at.isoformat(),
+                "updated_at": td.updated_at.isoformat(),
+            }
+            for td in bundle.tailored_documents
+        ]
 
         await self.repo.add_audit_event(
             user_id=user_id,
@@ -330,6 +353,7 @@ class AccountService:
                 "captured_jobs": len(captured_jobs_out),
                 "applications": len(applications_out),
                 "saved_searches": len(saved_searches_out),
+                "tailored_documents": len(tailored_documents_out),
             },
         )
         await self.repo.session.commit()
@@ -360,6 +384,7 @@ class AccountService:
             application_approval_logs=approval_logs_out,
             application_email_dispatches=email_dispatches_out,
             saved_searches=saved_searches_out,
+            tailored_documents=tailored_documents_out,
         )
 
     async def delete_account(

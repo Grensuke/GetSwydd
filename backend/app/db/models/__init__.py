@@ -15,6 +15,7 @@ from app.db.models.profile import (
 )
 from app.db.models.resume import Resume
 from app.db.models.search import SavedSearch
+from app.db.models.tailoring import TailoredDocument
 from app.db.models.user import AuditEvent, AuthToken, ExtensionToken, User
 
 __all__ = [
@@ -39,6 +40,7 @@ __all__ = [
     "Resume",
     "SavedSearch",
     "Skill",
+    "TailoredDocument",
     "User",
     "UserJobStatus",
 ]

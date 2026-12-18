@@ -43,6 +43,7 @@ from app.schemas.profile import (
     SkillCategory,
 )
 from app.schemas.search import SearchParseLLMOutput
+from app.schemas.tailoring import TailoringLLMLine, TailoringLLMOutput
 
 _COMMON_SKILL_MAP: list[tuple[str, SkillCategory]] = [
     ("python", "language"),
@@ -814,6 +815,84 @@ class FakeLLMClient:
             keywords=list(dict.fromkeys(keywords)),
         )
 
+    def _fake_tailor_resume(self, user_content: str) -> TailoringLLMOutput:
+        facts_m = re.search(
+            r"<CONFIRMED_FACTS>\s*(.*?)\s*</CONFIRMED_FACTS>",
+            user_content,
+            flags=re.DOTALL,
+        )
+        raw_block = facts_m.group(1) if facts_m else ""
+        skill_entries: list[tuple[str, str]] = []
+        other_entries: list[tuple[str, str, str]] = []
+        for line in raw_block.splitlines():
+            m = re.match(
+                r"^\s*-\s*\[([^\]]+)\]\s*\(([^)]+)\):\s*(.*?)\s*\|\s*Evidence:",
+                line,
+            )
+            if not m:
+                continue
+            fid, cat, body = m.group(1).strip(), m.group(2).strip().lower(), m.group(3).strip()
+            if cat == "skill":
+                skill_name = body.split("(", 1)[0].strip()
+                skill_entries.append((fid, skill_name))
+            else:
+                other_entries.append((fid, cat, body))
+
+        cat_to_sec = {
+            "summary": "Summary",
+            "experience": "Experience",
+            "project": "Projects",
+            "education": "Education",
+            "certification": "Certifications",
+            "achievement": "Achievements",
+        }
+        resume_lines: list[TailoringLLMLine] = []
+        if skill_entries:
+            resume_lines.append(
+                TailoringLLMLine(
+                    section="Skills",
+                    text="Confirmed Relevant Skills: " + ", ".join(s for _, s in skill_entries),
+                    fact_ids=[fid for fid, _ in skill_entries[:12]],
+                )
+            )
+        for fid, cat, body in other_entries[:10]:
+            resume_lines.append(
+                TailoringLLMLine(
+                    section=cat_to_sec.get(cat, "Experience"),
+                    text=body[:440],
+                    fact_ids=[fid],
+                )
+            )
+
+        cover_lines: list[TailoringLLMLine] = []
+        if skill_entries:
+            top_skills = skill_entries[:6]
+            cover_lines.append(
+                TailoringLLMLine(
+                    section="Cover Letter",
+                    text="My confirmed technical skills include "
+                    + ", ".join(s for _, s in top_skills)
+                    + ".",
+                    fact_ids=[fid for fid, _ in top_skills],
+                )
+            )
+        for fid, cat, body in other_entries:
+            if cat in {"experience", "project"}:
+                cover_lines.append(
+                    TailoringLLMLine(
+                        section="Cover Letter",
+                        text=body[:440],
+                        fact_ids=[fid],
+                    )
+                )
+                if len(cover_lines) >= 3:
+                    break
+
+        return TailoringLLMOutput(
+            resume_lines=resume_lines,
+            cover_letter_body_lines=cover_lines,
+        )
+
     async def extract_structured(
         self,
         *,
@@ -837,6 +916,8 @@ class FakeLLMClient:
             parsed = cast(TModel, self._fake_match_apply_fields(user_content))
         elif schema is SearchParseLLMOutput:
             parsed = cast(TModel, self._fake_parse_search_query(user_content))
+        elif schema is TailoringLLMOutput:
+            parsed = cast(TModel, self._fake_tailor_resume(user_content))
         elif schema is NormalizedSkillBatch:
             parsed = cast(
                 TModel,

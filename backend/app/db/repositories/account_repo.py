@@ -19,6 +19,7 @@ from app.db.models.preference import Preference
 from app.db.models.profile import Profile, ProfileSkill
 from app.db.models.resume import Resume
 from app.db.models.search import SavedSearch
+from app.db.models.tailoring import TailoredDocument
 from app.db.models.user import (
     AuditEvent,
     AuthToken,
@@ -47,6 +48,7 @@ class ExportedAccountRows:
     approval_logs: list[ApplicationApprovalLog]
     email_dispatches: list[ApplicationEmailDispatch]
     saved_searches: list[SavedSearch]
+    tailored_documents: list[TailoredDocument]
 
 
 class AccountRepository:
@@ -209,6 +211,17 @@ class AccountRepository:
             .scalars()
             .all()
         )
+        tailored_documents = list(
+            (
+                await self.session.execute(
+                    select(TailoredDocument)
+                    .where(TailoredDocument.user_id == user_id)
+                    .order_by(TailoredDocument.updated_at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
 
         return ExportedAccountRows(
             user=user,
@@ -225,6 +238,7 @@ class AccountRepository:
             approval_logs=approval_logs,
             email_dispatches=email_dispatches,
             saved_searches=saved_searches,
+            tailored_documents=tailored_documents,
         )
 
     async def list_resume_storage_keys(self, user_id: UUID) -> list[str]:
@@ -265,6 +279,9 @@ class AccountRepository:
         await self.session.execute(delete(MatchRun).where(MatchRun.user_id == user_id))
         await self.session.execute(delete(Job).where(Job.owner_user_id == user_id))
         await self.session.execute(delete(SavedSearch).where(SavedSearch.user_id == user_id))
+        await self.session.execute(
+            delete(TailoredDocument).where(TailoredDocument.user_id == user_id)
+        )
         await self.session.execute(delete(Preference).where(Preference.user_id == user_id))
         await self.session.execute(
             delete(ProfileSkill).where(ProfileSkill.profile_id.in_(profile_ids_sq))
