@@ -118,6 +118,10 @@ class TailoringRepository:
         output_tokens: int,
         used_fallback: bool,
         fallback_reason: str | None,
+        structured_resume_json: dict[str, object] | None,
+        no_improvement_possible: bool,
+        status_message: str | None,
+        first_pass_failure_rate: float,
     ) -> TailoredDocument:
         """Insert or update cached TailoredDocument row on unique key conflict."""
         now = datetime.now(UTC)
@@ -148,6 +152,10 @@ class TailoringRepository:
             output_tokens=output_tokens,
             used_fallback=used_fallback,
             fallback_reason=fallback_reason,
+            structured_resume_json=structured_resume_json,
+            no_improvement_possible=no_improvement_possible,
+            status_message=status_message,
+            first_pass_failure_rate=first_pass_failure_rate,
             updated_at=now,
         )
         upsert = stmt.on_conflict_do_update(
@@ -174,6 +182,10 @@ class TailoringRepository:
                 "output_tokens": output_tokens,
                 "used_fallback": used_fallback,
                 "fallback_reason": fallback_reason,
+                "structured_resume_json": structured_resume_json,
+                "no_improvement_possible": no_improvement_possible,
+                "status_message": status_message,
+                "first_pass_failure_rate": first_pass_failure_rate,
                 "updated_at": now,
             },
         ).returning(TailoredDocument)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 import subprocess
 import sys
@@ -11,6 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import docx
+import pdfplumber
 import pytest
 from app.core.config import Settings, get_settings
 from app.core.security import hash_password
@@ -29,6 +32,7 @@ from app.llm.base import (
 from app.llm.router import LLMRouter
 from app.schemas.tailoring import TailoringLLMLine, TailoringLLMOutput
 from app.services.tailoring_service import TailoringService
+from app.tailoring.ats_score import compute_ats_score
 from app.tailoring.verifier import independent_profile_skill_audit
 from httpx import AsyncClient
 from sqlalchemy import select, text
@@ -604,7 +608,79 @@ async def test_tailoring_http_csrf_cache_idor_daily_cap_export_and_delete(
     assert idor_shared_get.status_code == 200
     assert idor_shared_get.json()["exists"] is False
 
-    # 8. Log back in as User A and test DELETE /api/v1/me cascades tailored_documents
+    # 8. Log back in as User A for DOCX/PDF export tests (verified only, no-store, round-trip)
+    await pg_client.post(
+        "/api/v1/auth/login",
+        json={"email": "r2.usera@example.edu", "password": "StudentPass!2026"},
+        headers=csrf,
+    )
+    res_docx = await pg_client.get(
+        f"/api/v1/jobs/{job_shared.id}/tailor/export",
+        params={"format": "docx", "doc": "resume"},
+    )
+    assert res_docx.status_code == 200
+    assert res_docx.headers.get("cache-control") == "no-store"
+    assert "attachment;" in res_docx.headers.get("content-disposition", "")
+
+    res_pdf = await pg_client.get(
+        f"/api/v1/jobs/{job_shared.id}/tailor/export",
+        params={"format": "pdf", "doc": "resume"},
+    )
+    assert res_pdf.status_code == 200
+    assert res_pdf.headers.get("cache-control") == "no-store"
+
+    cl_docx = await pg_client.get(
+        f"/api/v1/jobs/{job_shared.id}/tailor/export",
+        params={"format": "docx", "doc": "cover_letter"},
+    )
+    assert cl_docx.status_code == 200
+    cl_pdf = await pg_client.get(
+        f"/api/v1/jobs/{job_shared.id}/tailor/export",
+        params={"format": "pdf", "doc": "cover_letter"},
+    )
+    assert cl_pdf.status_code == 200
+
+    d_txt = "\n".join(p.text for p in docx.Document(io.BytesIO(res_docx.content)).paragraphs)
+    with pdfplumber.open(io.BytesIO(res_pdf.content)) as pdf:
+        p_txt = "\n".join((page.extract_text() or "") for page in pdf.pages)
+    assert (
+        body["ats_before"]
+        <= compute_ats_score(
+            document_text=d_txt,
+            required_skills=job_shared.required_skills,
+            preferred_skills=job_shared.preferred_skills,
+        ).score
+    )
+    assert (
+        body["ats_before"]
+        <= compute_ats_score(
+            document_text=p_txt,
+            required_skills=job_shared.required_skills,
+            preferred_skills=job_shared.preferred_skills,
+        ).score
+    )
+    for b in body["blocked_lines"]:
+        assert b["original_text"] not in d_txt
+        assert b["original_text"] not in p_txt
+
+    # User B export IDOR check (private job -> 404; shared job not tailored by B -> 404)
+    await pg_client.post(
+        "/api/v1/auth/login",
+        json={"email": "r2.userb@example.edu", "password": "StudentPass!2026"},
+        headers=csrf,
+    )
+    idor_exp_priv = await pg_client.get(
+        f"/api/v1/jobs/{priv_job_a.id}/tailor/export",
+        params={"format": "pdf", "doc": "resume"},
+    )
+    assert idor_exp_priv.status_code == 404
+    idor_exp_shared = await pg_client.get(
+        f"/api/v1/jobs/{job_shared.id}/tailor/export",
+        params={"format": "docx", "doc": "resume"},
+    )
+    assert idor_exp_shared.status_code == 404
+
+    # 9. Log back in as User A and test DELETE /api/v1/me cascades tailored_documents
     await pg_client.post(
         "/api/v1/auth/login",
         json={"email": "r2.usera@example.edu", "password": "StudentPass!2026"},
@@ -629,3 +705,180 @@ async def test_tailoring_http_csrf_cache_idor_daily_cap_export_and_delete(
             .all()
         )
         assert rem == []
+
+
+@pytest.mark.asyncio
+async def test_synthetic_hevodata_score_regression_guard_and_poor_fit_message(
+    pg_client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """Reproduce BTech CSE synthetic profile vs Associate SDE Intern: never regress score."""
+    bind = db_session.bind
+    assert isinstance(bind, AsyncEngine)
+    sf = async_sessionmaker(bind=bind, expire_on_commit=False)
+    now = datetime.now(UTC)
+    uid = uuid.uuid4()
+    res_id = uuid.uuid4()
+    pid = uuid.uuid4()
+    src_id = uuid.uuid4()
+    job_id = uuid.uuid4()
+
+    async with sf() as db, db.begin():
+        db.add(
+            User(
+                id=uid,
+                email="devak.hevo@example.edu",
+                password_hash=hash_password("StudentPass!2026"),
+                full_name="Devak Synth",
+                timezone="Asia/Kolkata",
+                email_verified=True,
+                is_active=True,
+                consent_version="2026-12-15-v3",
+                consent_at=now,
+                notification_baseline_at=now,
+            )
+        )
+        await db.flush()
+        db.add(
+            Resume(
+                id=res_id,
+                user_id=uid,
+                original_filename="devak_synth.pdf",
+                mime_type="application/pdf",
+                size_bytes=1024,
+                file_sha256=uuid.uuid4().hex + uuid.uuid4().hex,
+                storage_key=f"test/{res_id}.pdf",
+                extracted_text="Devak Synth | B.Tech CSE",
+                status="confirmed",
+                is_active=True,
+            )
+        )
+        await db.flush()
+        prof = Profile(
+            id=pid,
+            user_id=uid,
+            resume_id=res_id,
+            version_number=1,
+            generation_key="hevo-prof-1",
+            is_active=True,
+            confirmed_by_user=True,
+            confirmed_at=now,
+            profile_text=(
+                "BTech CSE Competitive Programming Pandas scikit-learn Vite Python React Node"
+            ),
+            profile_json={
+                "contact": {
+                    "full_name": "Devak Synth",
+                    "email": "devak.hevo@example.edu",
+                    "phone": "+919900011122",
+                    "location": "Hyderabad, India",
+                    "links": {"github": "https://github.com/devak-synth"},
+                },
+                "summary": "B.Tech CSE student building React and Python applications.",
+                "education": [
+                    {
+                        "institution": "IIIT Demo",
+                        "degree": "B.Tech",
+                        "field_of_study": "Computer Science",
+                        "start_year": 2023,
+                        "end_year": 2027,
+                    }
+                ],
+                "experience": [],
+                "projects": [
+                    {
+                        "name": "StudyBuddy AI",
+                        "description": "Built assistant using Python, Groq API, and JSON storage.",
+                        "tech": ["Python", "Groq API", "JSON"],
+                    },
+                    {
+                        "name": "CampusPortal",
+                        "description": (
+                            "Developed React+Vite UI and Node.js Express REST API "
+                            "with MongoDB and JWT."
+                        ),
+                        "tech": ["React", "Vite", "Node.js", "Express", "MongoDB", "JWT"],
+                    },
+                ],
+            },
+        )
+        db.add(prof)
+        await db.flush()
+        for raw in ("Competitive Programming", "Pandas", "scikit-learn", "Vite"):
+            db.add(
+                ProfileSkill(
+                    id=uuid.uuid4(),
+                    profile_id=pid,
+                    raw_name=raw,
+                    normalized_name=raw,
+                    category="framework" if raw in ("Pandas", "scikit-learn") else "concept",
+                    evidence=raw,
+                    source="explicit",
+                    confidence=0.95,
+                    user_confirmed=True,
+                )
+            )
+        db.add(
+            JobSource(
+                id=src_id,
+                name="hevo-test-src",
+                kind="greenhouse",
+                base_url="https://boards-api.greenhouse.io/v1/boards/demo/jobs",
+                enabled=True,
+            )
+        )
+        await db.flush()
+        db.add(
+            Job(
+                id=job_id,
+                source_id=src_id,
+                external_id="hevo-assoc-sde",
+                canonical_key=f"ck-hevo-{uuid.uuid4().hex[:8]}",
+                title="Associate Software Development Engineer (SDE) Intern",
+                company="Hevodata",
+                location="Bengaluru",
+                location_raw="Bengaluru, India",
+                country="India",
+                is_remote=False,
+                opportunity_type="internship",
+                description_text=(
+                    "Associate SDE Intern needing Java, TypeScript, Python, DSA, OOP, JSON, REST."
+                ),
+                apply_url="https://boards.greenhouse.io/hevodata/jobs/1",
+                origin="official_api",
+                visibility="shared",
+                required_skills=[
+                    "REST APIs",
+                    "Technical Writing",
+                    "Object-Oriented Programming",
+                    "Data Engineering",
+                    "Java",
+                    "TypeScript",
+                    "Python",
+                    "Data Structures & Algorithms",
+                    "JSON",
+                    "Concurrency & Multithreading",
+                ],
+                preferred_skills=[],
+                content_hash=uuid.uuid4().hex,
+                is_active=True,
+            )
+        )
+
+    csrf = {"X-Requested-With": "GetSwydd"}
+    login = await pg_client.post(
+        "/api/v1/auth/login",
+        json={"email": "devak.hevo@example.edu", "password": "StudentPass!2026"},
+        headers=csrf,
+    )
+    assert login.status_code == 200
+    res = await pg_client.post(f"/api/v1/jobs/{job_id}/tailor", json={}, headers=csrf)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ats_after"] >= data["ats_before"]
+    assert data["no_improvement_possible"] is True
+    assert data["status_message"] == "No improvement possible: you don't have these required skills"
+    assert set(data["matched_keywords_before"]).issubset(set(data["matched_keywords_after"]))
+    assert data["structured_resume"]["project_entries"]
+    assert "[Tech:" not in data["resume_text"]
+    assert "[Tech:" not in data["cover_letter_full_text"]

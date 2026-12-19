@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Request, Response
+from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.api.deps import get_current_user
@@ -70,4 +71,34 @@ async def tailor_job_application(
         user_id=current_user.id,
         job_id=job_id,
         force_refresh=payload.force_refresh,
+    )
+
+
+@router.get("/jobs/{job_id}/tailor/export")
+@limiter.limit("30/minute", key_func=get_user_or_ip_rate_limit_key)
+async def export_tailored_document(
+    request: Request,
+    job_id: UUID,
+    format: Literal["docx", "pdf"] = Query(..., description="Export file format"),
+    doc: Literal["resume", "cover_letter"] = Query("resume", description="Document to export"),
+    current_user: User = Depends(get_current_user),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_resume_session_factory),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    """Download verified tailored resume or cover letter as ATS-friendly DOCX or PDF."""
+    del request
+    payload, media_type, filename = await _service(session_factory, settings).export_for_job(
+        user_id=current_user.id,
+        job_id=job_id,
+        fmt=format,
+        doc_kind=doc,
+    )
+    return Response(
+        content=payload,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )

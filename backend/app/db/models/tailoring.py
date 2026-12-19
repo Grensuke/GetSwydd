@@ -109,3 +109,12 @@ class TailoredDocument(UUIDMixin, TimestampMixin, Base):
         Boolean, nullable=False, default=False, server_default=text("FALSE")
     )
     fallback_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+    structured_resume_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    no_improvement_possible: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("FALSE")
+    )
+    status_message: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    first_pass_failure_rate: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0, server_default=text("0.0")
+    )
