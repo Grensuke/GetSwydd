@@ -625,7 +625,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                   {doc.missing_required_after.map((kw) => (
                     <Badge key={`req-${kw}`} variant="warning">
                       <span>{kw}</span>
-                      <span className="opacity-80">({TAILORING_STRINGS.requiredWeightTag})</span>
+                      <span className="font-normal">({TAILORING_STRINGS.requiredWeightTag})</span>
                     </Badge>
                   ))}
                   {doc.missing_preferred_after
@@ -633,7 +633,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                     .map((kw) => (
                       <Badge key={`pref-${kw}`} variant="neutral">
                         <span>{kw}</span>
-                        <span className="opacity-80">({TAILORING_STRINGS.preferredWeightTag})</span>
+                        <span className="font-normal">({TAILORING_STRINGS.preferredWeightTag})</span>
                       </Badge>
                     ))}
                 </div>
