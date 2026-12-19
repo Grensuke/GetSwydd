@@ -2,6 +2,9 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 
 import type {
+  AdminAuditLogListResponse,
+  AdminFlagListResponse,
+  AdminOverviewResponse,
   MatchDetailPublic,
   MatchListResponse,
   NotificationListResponse,
@@ -13,6 +16,8 @@ import type {
   SavedJobsListResponse,
   SavedSearchListResponse,
   SkillTaxonomyItem,
+  TrackerAnalyticsResponse,
+  TrackerBoardResponse,
   UserJobStatus,
   UserPublic,
 } from "@/lib/api-client";
@@ -332,6 +337,121 @@ export async function getServerSavedSearches(): Promise<{
       return { data: null, errorStatus: res.status };
     }
     return { data: (await res.json()) as SavedSearchListResponse, errorStatus: null };
+  } catch {
+    return { data: null, errorStatus: 503 };
+  }
+}
+
+export async function getServerTrackerData(): Promise<{
+  data: TrackerBoardResponse | null;
+  errorStatus: number | null;
+}> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return { data: null, errorStatus: 401 };
+  }
+  try {
+    const res = await fetch(`${BACKEND_INTERNAL_URL}/api/v1/tracker`, {
+      headers: { Cookie: cookieHeader },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { data: null, errorStatus: res.status };
+    }
+    return { data: (await res.json()) as TrackerBoardResponse, errorStatus: null };
+  } catch {
+    return { data: null, errorStatus: 503 };
+  }
+}
+
+export async function getServerTrackerAnalytics(): Promise<{
+  data: TrackerAnalyticsResponse | null;
+  errorStatus: number | null;
+}> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return { data: null, errorStatus: 401 };
+  }
+  try {
+    const res = await fetch(`${BACKEND_INTERNAL_URL}/api/v1/tracker/analytics`, {
+      headers: { Cookie: cookieHeader },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { data: null, errorStatus: res.status };
+    }
+    return { data: (await res.json()) as TrackerAnalyticsResponse, errorStatus: null };
+  } catch {
+    return { data: null, errorStatus: 503 };
+  }
+}
+
+export async function getServerAdminOverview(): Promise<{
+  data: AdminOverviewResponse | null;
+  errorStatus: number | null;
+}> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return { data: null, errorStatus: 401 };
+  }
+  try {
+    const res = await fetch(`${BACKEND_INTERNAL_URL}/api/v1/admin/overview`, {
+      headers: { Cookie: cookieHeader },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { data: null, errorStatus: res.status };
+    }
+    return { data: (await res.json()) as AdminOverviewResponse, errorStatus: null };
+  } catch {
+    return { data: null, errorStatus: 503 };
+  }
+}
+
+export async function getServerAdminFlags(
+  status: "open" | "resolved" | "dismissed" | "all" = "open",
+): Promise<{
+  data: AdminFlagListResponse | null;
+  errorStatus: number | null;
+}> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return { data: null, errorStatus: 401 };
+  }
+  try {
+    const res = await fetch(
+      `${BACKEND_INTERNAL_URL}/api/v1/admin/flags?status=${encodeURIComponent(status)}&limit=50`,
+      {
+        headers: { Cookie: cookieHeader },
+        cache: "no-store",
+      },
+    );
+    if (!res.ok) {
+      return { data: null, errorStatus: res.status };
+    }
+    return { data: (await res.json()) as AdminFlagListResponse, errorStatus: null };
+  } catch {
+    return { data: null, errorStatus: 503 };
+  }
+}
+
+export async function getServerAdminAuditLogs(): Promise<{
+  data: AdminAuditLogListResponse | null;
+  errorStatus: number | null;
+}> {
+  const cookieHeader = await getServerCookieHeader();
+  if (!cookieHeader) {
+    return { data: null, errorStatus: 401 };
+  }
+  try {
+    const res = await fetch(`${BACKEND_INTERNAL_URL}/api/v1/admin/audit-logs?limit=50`, {
+      headers: { Cookie: cookieHeader },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { data: null, errorStatus: res.status };
+    }
+    return { data: (await res.json()) as AdminAuditLogListResponse, errorStatus: null };
   } catch {
     return { data: null, errorStatus: 503 };
   }

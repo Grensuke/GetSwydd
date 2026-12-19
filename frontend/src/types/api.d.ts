@@ -736,6 +736,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{job_id}/flag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Flag Shared Job
+         * @description Allow an authenticated student to report a shared job posting (one open flag per job).
+         */
+        post: operations["flag_shared_job_api_v1_jobs__job_id__flag_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/captures/preview": {
         parameters: {
             query?: never;
@@ -1336,6 +1356,186 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tracker": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Tracker Board
+         * @description Return the authenticated student's 5-column application tracker board.
+         */
+        get: operations["get_tracker_board_api_v1_tracker_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tracker/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Move Tracker Card
+         * @description Move a job card between Kanban columns and/or change follow-up reminder cadence.
+         */
+        patch: operations["move_tracker_card_api_v1_tracker__job_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/tracker/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Tracker Analytics
+         * @description Return per-source application volume and response rate analytics.
+         */
+        get: operations["get_tracker_analytics_api_v1_tracker_analytics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/interview-prep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job Interview Prep
+         * @description Return cached or freshly generated 8-10 fact-cited interview questions for job_id.
+         */
+        get: operations["get_job_interview_prep_api_v1_jobs__job_id__interview_prep_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Admin Overview
+         * @description Return aggregate shared-job counts, moderation totals, and pipeline run statuses.
+         */
+        get: operations["get_admin_overview_api_v1_admin_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Admin Flags
+         * @description Return flagged shared job queue with zero student PII.
+         */
+        get: operations["list_admin_flags_api_v1_admin_flags_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/flags/{flag_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Admin Flag
+         * @description Resolve or dismiss a moderation flag, optionally deactivating the shared job.
+         */
+        post: operations["resolve_admin_flag_api_v1_admin_flags__flag_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/jobs/{job_id}/flag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Flag Shared Job
+         * @description Directly flag/deactivate a shared job listing from the admin console.
+         */
+        post: operations["admin_flag_shared_job_api_v1_admin_jobs__job_id__flag_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Admin Audit Logs
+         * @description Return read-only zero-PII audit events for admin review.
+         */
+        get: operations["list_admin_audit_logs_api_v1_admin_audit_logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1406,6 +1606,201 @@ export interface components {
             tailored_documents?: {
                 [key: string]: unknown;
             }[];
+            /** Stage Events */
+            stage_events?: {
+                [key: string]: unknown;
+            }[];
+            /** Interview Preps */
+            interview_preps?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * AdminAuditEventPublic
+         * @description Read-only zero-PII audit event returned to admins.
+         */
+        AdminAuditEventPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** User Id */
+            user_id?: string | null;
+            /** Event */
+            event: string;
+            /** Meta Json */
+            meta_json?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * AdminAuditLogListResponse
+         * @description Paginated read-only audit log list.
+         */
+        AdminAuditLogListResponse: {
+            /** Items */
+            items: components["schemas"]["AdminAuditEventPublic"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * AdminDirectJobFlagRequest
+         * @description Direct admin flag/deactivation action on any shared job listing.
+         */
+        AdminDirectJobFlagRequest: {
+            /**
+             * Reason
+             * @default other
+             * @enum {string}
+             */
+            reason: "expired" | "broken_link" | "spam_or_scam" | "wrong_location" | "other";
+            /**
+             * Deactivate
+             * @default true
+             */
+            deactivate: boolean;
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * AdminFlagItemPublic
+         * @description Admin moderation queue row — strictly shared job metadata and counts, zero student PII.
+         */
+        AdminFlagItemPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Job Title */
+            job_title: string;
+            /** Company */
+            company: string;
+            /** Source Kind */
+            source_kind: string;
+            /** Source Label */
+            source_label: string;
+            /** Apply Url */
+            apply_url?: string | null;
+            /** Job Is Active */
+            job_is_active: boolean;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "expired" | "broken_link" | "spam_or_scam" | "wrong_location" | "other";
+            /** Details Sanitized */
+            details_sanitized?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved" | "dismissed";
+            /** Resolution Action */
+            resolution_action?: string | null;
+            /** Resolution Note */
+            resolution_note?: string | null;
+            /** Reviewed At */
+            reviewed_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * AdminFlagListResponse
+         * @description Paginated moderation flags list.
+         */
+        AdminFlagListResponse: {
+            /** Items */
+            items: components["schemas"]["AdminFlagItemPublic"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * AdminFlagResolveRequest
+         * @description Moderator action on a job flag.
+         */
+        AdminFlagResolveRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "deactivate_job" | "flag_bad_link" | "dismiss_flag" | "resolve_only";
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * AdminOverviewResponse
+         * @description Aggregate system counts and moderation totals for /admin (zero PII).
+         */
+        AdminOverviewResponse: {
+            /** Total Shared Jobs */
+            total_shared_jobs: number;
+            /** Active Shared Jobs */
+            active_shared_jobs: number;
+            /** Inactive Shared Jobs */
+            inactive_shared_jobs: number;
+            /** Open Flags Count */
+            open_flags_count: number;
+            /** Resolved Flags Count */
+            resolved_flags_count: number;
+            /** Total Candidates */
+            total_candidates: number;
+            /** Total Admins */
+            total_admins: number;
+            /** Jobs By Source */
+            jobs_by_source: components["schemas"]["AdminSourceCountPublic"][];
+            /** Recent Pipeline Runs */
+            recent_pipeline_runs: components["schemas"]["AdminPipelineRunPublic"][];
+        };
+        /**
+         * AdminPipelineRunPublic
+         * @description Recent pipeline execution summary.
+         */
+        AdminPipelineRunPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Status */
+            status: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at?: string | null;
+        };
+        /**
+         * AdminSourceCountPublic
+         * @description Aggregate job volume per ingestion source (zero user data).
+         */
+        AdminSourceCountPublic: {
+            /** Source Kind */
+            source_kind: string;
+            /** Source Label */
+            source_label: string;
+            /** Active Count */
+            active_count: number;
+            /** Inactive Count */
+            inactive_count: number;
         };
         /**
          * ApplicationAnswersPublic
@@ -2628,6 +3023,126 @@ export interface components {
             status: string;
         };
         /**
+         * InterviewPrepResponse
+         * @description Cached or freshly built fact-cited interview prep questions for a job.
+         */
+        InterviewPrepResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Profile Id
+             * Format: uuid
+             */
+            profile_id: string;
+            /** Job Title */
+            job_title: string;
+            /** Company */
+            company: string;
+            /** Model */
+            model: string;
+            /** Provider */
+            provider: string;
+            /** Cached */
+            cached: boolean;
+            /** Used Fallback */
+            used_fallback: boolean;
+            /** Fallback Reason */
+            fallback_reason?: string | null;
+            /** Required Skills */
+            required_skills?: string[];
+            /** Questions */
+            questions: components["schemas"]["InterviewQuestionPublic"][];
+            /** Facts */
+            facts: components["schemas"]["TailoringFactPublic"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * InterviewQuestionPublic
+         * @description Role-specific interview question linked strictly to confirmed profile facts.
+         */
+        InterviewQuestionPublic: {
+            /** Question */
+            question: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "technical" | "project_deep_dive" | "problem_solving" | "behavioral";
+            /** Why Asked */
+            why_asked: string;
+            /** Key Points */
+            key_points?: string[];
+            /** Fact Ids */
+            fact_ids?: string[];
+            /**
+             * Origin
+             * @default question_bank
+             * @enum {string}
+             */
+            origin: "llm" | "question_bank";
+        };
+        /**
+         * JobFlagCreateRequest
+         * @description Candidate request to flag a shared job listing for moderator review.
+         */
+        JobFlagCreateRequest: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "expired" | "broken_link" | "spam_or_scam" | "wrong_location" | "other";
+            /** Details */
+            details?: string | null;
+        };
+        /**
+         * JobFlagPublic
+         * @description Sanitized confirmation returned to the reporting student (no PII).
+         */
+        JobFlagPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "expired" | "broken_link" | "spam_or_scam" | "wrong_location" | "other";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved" | "dismissed";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
          * JobStatusUpdateRequest
          * @description Request body for PUT /api/v1/jobs/{job_id}/status.
          */
@@ -2983,7 +3498,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "new_strong_match" | "deadline_reminder" | "daily_digest" | "saved_nudge" | "saved_search_match";
+            kind: "new_strong_match" | "deadline_reminder" | "daily_digest" | "saved_nudge" | "saved_search_match" | "application_followup";
             /**
              * Channel
              * @enum {string}
@@ -4068,6 +4583,50 @@ export interface components {
             aliases: string[];
         };
         /**
+         * SourceAnalyticsRow
+         * @description Per-source application volume and response rate metrics.
+         */
+        SourceAnalyticsRow: {
+            /** Source Key */
+            source_key: string;
+            /** Source Label */
+            source_label: string;
+            /** Applied Count */
+            applied_count: number;
+            /** Responses Count */
+            responses_count: number;
+            /** Response Rate Pct */
+            response_rate_pct: number;
+            /**
+             * Small Sample
+             * @default false
+             */
+            small_sample: boolean;
+        };
+        /**
+         * StageHistoryItemPublic
+         * @description Single stage transition event on an application card.
+         */
+        StageHistoryItemPublic: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** From Stage */
+            from_stage?: ("saved" | "applied" | "interview" | "offer" | "rejected") | null;
+            /**
+             * To Stage
+             * @enum {string}
+             */
+            to_stage: "saved" | "applied" | "interview" | "offer" | "rejected";
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /**
          * StructuredEducationPublic
          * @description Single verbatim Education entry.
          */
@@ -4355,6 +4914,147 @@ export interface components {
             evidence: string;
         };
         /**
+         * TrackerAnalyticsResponse
+         * @description Aggregated response-rate analytics across all job sources.
+         */
+        TrackerAnalyticsResponse: {
+            /** Total Applied */
+            total_applied: number;
+            /** Total Responses */
+            total_responses: number;
+            /** Overall Response Rate Pct */
+            overall_response_rate_pct: number;
+            /**
+             * Small Sample Threshold
+             * @default 5
+             */
+            small_sample_threshold: number;
+            /** Small Sample Note */
+            small_sample_note: string;
+            /** Sources */
+            sources: components["schemas"]["SourceAnalyticsRow"][];
+        };
+        /**
+         * TrackerBoardResponse
+         * @description Full Kanban board payload grouped cleanly for rendering.
+         */
+        TrackerBoardResponse: {
+            /** Columns */
+            columns: components["schemas"]["TrackerColumnSummary"][];
+            /** Cards */
+            cards: components["schemas"]["TrackerCardPublic"][];
+            /**
+             * No Reply Threshold Days
+             * @default 14
+             */
+            no_reply_threshold_days: number;
+        };
+        /**
+         * TrackerCardPublic
+         * @description Single job card displayed in the 5-column Kanban application tracker.
+         */
+        TrackerCardPublic: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Title */
+            title: string;
+            /** Company */
+            company: string;
+            /** Location */
+            location?: string | null;
+            /**
+             * Is Remote
+             * @default false
+             */
+            is_remote: boolean;
+            /**
+             * Opportunity Type
+             * @default job
+             */
+            opportunity_type: string;
+            /** Apply Url */
+            apply_url?: string | null;
+            /**
+             * Source Kind
+             * @default unknown
+             */
+            source_kind: string;
+            /**
+             * Source Label
+             * @default Job Board
+             */
+            source_label: string;
+            /** Deadline */
+            deadline?: string | null;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "saved" | "applied" | "interview" | "offer" | "rejected";
+            /**
+             * No Reply Badge
+             * @default false
+             */
+            no_reply_badge: boolean;
+            /** Days Since Applied */
+            days_since_applied?: number | null;
+            /** Applied At */
+            applied_at?: string | null;
+            /** Stage Updated At */
+            stage_updated_at?: string | null;
+            /** Reminder Interval Days */
+            reminder_interval_days?: (3 | 7 | 14) | null;
+            /** Last Reminded At */
+            last_reminded_at?: string | null;
+            /** Next Reminder At */
+            next_reminder_at?: string | null;
+            /**
+             * Has Cached Interview Prep
+             * @default false
+             */
+            has_cached_interview_prep: boolean;
+            /** History */
+            history?: components["schemas"]["StageHistoryItemPublic"][];
+        };
+        /**
+         * TrackerColumnSummary
+         * @description Summary count for each fixed Kanban column.
+         */
+        TrackerColumnSummary: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "saved" | "applied" | "interview" | "offer" | "rejected";
+            /** Label */
+            label: string;
+            /** Count */
+            count: number;
+        };
+        /**
+         * TrackerMoveRequest
+         * @description Move a job card to a new stage and/or update follow-up reminder cadence.
+         */
+        TrackerMoveRequest: {
+            /** Stage */
+            stage?: ("saved" | "applied" | "interview" | "offer" | "rejected") | null;
+            /** Reminder Interval Days */
+            reminder_interval_days?: number | null;
+            /**
+             * Update Reminder
+             * @default false
+             */
+            update_reminder: boolean;
+        };
+        /**
          * UndoAppliedRequest
          * @description POST /api/v1/jobs/{job_id}/apply-kit/undo-applied payload appending an undo event.
          */
@@ -4391,6 +5091,12 @@ export interface components {
             full_name: string;
             /** Timezone */
             timezone: string;
+            /**
+             * Role
+             * @default candidate
+             * @enum {string}
+             */
+            role: "candidate" | "admin";
             /** Email Verified */
             email_verified: boolean;
             /** Consent Version */
@@ -5662,6 +6368,41 @@ export interface operations {
             };
         };
     };
+    flag_shared_job_api_v1_jobs__job_id__flag_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobFlagCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobFlagPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     preview_captured_job_api_v1_captures_preview_post: {
         parameters: {
             query?: never;
@@ -6214,7 +6955,7 @@ export interface operations {
                 limit?: number;
                 offset?: number;
                 unread_only?: boolean;
-                kind?: ("new_strong_match" | "deadline_reminder" | "daily_digest" | "saved_nudge" | "saved_search_match") | null;
+                kind?: ("new_strong_match" | "deadline_reminder" | "daily_digest" | "saved_nudge" | "saved_search_match" | "application_followup") | null;
             };
             header?: never;
             path?: never;
@@ -6703,6 +7444,270 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tracker_board_api_v1_tracker_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerBoardResponse"];
+                };
+            };
+        };
+    };
+    move_tracker_card_api_v1_tracker__job_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerMoveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerCardPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tracker_analytics_api_v1_tracker_analytics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerAnalyticsResponse"];
+                };
+            };
+        };
+    };
+    get_job_interview_prep_api_v1_jobs__job_id__interview_prep_get: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewPrepResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_admin_overview_api_v1_admin_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOverviewResponse"];
+                };
+            };
+        };
+    };
+    list_admin_flags_api_v1_admin_flags_get: {
+        parameters: {
+            query?: {
+                status?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFlagListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_admin_flag_api_v1_admin_flags__flag_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminFlagResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFlagItemPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_flag_shared_job_api_v1_admin_jobs__job_id__flag_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminDirectJobFlagRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminFlagItemPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_admin_audit_logs_api_v1_admin_audit_logs_get: {
+        parameters: {
+            query?: {
+                event?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAuditLogListResponse"];
                 };
             };
             /** @description Validation Error */

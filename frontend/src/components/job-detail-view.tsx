@@ -7,6 +7,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { ApplyKitPanel } from "@/components/apply-kit-panel";
+import { FlagJobButton } from "@/components/flag-job-button";
+import { InterviewPrepPanel } from "@/components/interview-prep-panel";
 import { OpportunityDetailPanel } from "@/components/opportunity-detail-panel";
 import { TailoringPanel } from "@/components/tailoring-panel";
 import { Button } from "@/components/ui/button";
@@ -82,9 +84,15 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
           </Link>
         </Button>
 
-        <Button asChild variant="ghost" size="sm" className="min-h-[44px]">
-          <Link href="/saved">View saved &amp; applied</Link>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <FlagJobButton jobId={detail.job.id} visibility={detail.job.visibility} />
+          <Button asChild variant="ghost" size="sm" className="min-h-[44px]">
+            <Link href="/tracker">Open application tracker</Link>
+          </Button>
+          <Button asChild variant="ghost" size="sm" className="min-h-[44px]">
+            <Link href="/saved">View saved &amp; applied</Link>
+          </Button>
+        </div>
       </div>
 
       <OpportunityDetailPanel
@@ -95,6 +103,8 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
       />
 
       <TailoringPanel jobId={detail.job.id} />
+
+      <InterviewPrepPanel jobId={detail.job.id} />
 
       <ApplyKitPanel
         jobId={detail.job.id}

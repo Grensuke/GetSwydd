@@ -108,6 +108,19 @@ function NotificationTypeBadge({ item }: { item: NotificationPublic }) {
       </div>
     );
   }
+  if (item.kind === "application_followup") {
+    const daysSinceApplied = readNumberField(payload, "days_since_applied");
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="warning">Follow-up reminder</Badge>
+        {daysSinceApplied !== null ? (
+          <Badge variant="neutral" className="font-mono tabular-nums">
+            {daysSinceApplied} {daysSinceApplied === 1 ? "day" : "days"} in Applied
+          </Badge>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Badge variant="neutral">Saved reminder</Badge>
@@ -130,7 +143,7 @@ function NotificationKindIcon({ kind }: { kind: NotificationPublic["kind"] }) {
       </div>
     );
   }
-  if (kind === "deadline_reminder") {
+  if (kind === "deadline_reminder" || kind === "application_followup") {
     return (
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-warning-soft text-warning-text">
         <Clock className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
@@ -499,6 +512,12 @@ export function NotificationsCenter({
                                 <p className="text-[14px] text-text-muted">
                                   You saved this opportunity over a week ago. Review details or mark
                                   applied once submitted.
+                                </p>
+                              ) : null}
+                              {item.kind === "application_followup" ? (
+                                <p className="text-[14px] text-text-muted">
+                                  This card is still in Applied. Check your inbox or update its stage on
+                                  the Tracker board if you received a response.
                                 </p>
                               ) : null}
                             </div>

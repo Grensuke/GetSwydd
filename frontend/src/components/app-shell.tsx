@@ -5,10 +5,12 @@ import {
   Bookmark,
   FileUser,
   Home,
+  Kanban,
   LogOut,
   MailWarning,
   Search,
   Settings,
+  ShieldCheck,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -24,6 +26,7 @@ const TOP_NAV_ITEMS = [
   { href: "/dashboard", label: "Home", icon: Home },
   { href: "/search", label: "Search", icon: Search },
   { href: "/saved", label: "Saved", icon: Bookmark },
+  { href: "/tracker", label: "Tracker", icon: Kanban },
   { href: "/notifications", label: "Alerts", icon: Bell },
   { href: "/profile", label: "Profile", icon: FileUser },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -33,6 +36,7 @@ const MOBILE_NAV_ITEMS = [
   { href: "/dashboard", label: "Home", icon: Home },
   { href: "/search", label: "Search", icon: Search },
   { href: "/saved", label: "Saved", icon: Bookmark },
+  { href: "/tracker", label: "Tracker", icon: Kanban },
   { href: "/notifications", label: "Alerts", icon: Bell },
   { href: "/profile", label: "Profile", icon: FileUser },
 ] as const;
@@ -202,7 +206,7 @@ export function AppShell({
                   href={href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:px-4",
+                    "inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:px-3.5",
                     active
                       ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
                       : "text-text-muted hover:text-text",
@@ -226,6 +230,21 @@ export function AppShell({
                 </Link>
               );
             })}
+            {initialUser.role === "admin" ? (
+              <Link
+                href="/admin"
+                aria-current={isRouteActive(pathname, "/admin") ? "page" : undefined}
+                className={cn(
+                  "inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:px-3.5",
+                  isRouteActive(pathname, "/admin")
+                    ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
+                    : "text-text-muted hover:text-text",
+                )}
+              >
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                <span>Admin</span>
+              </Link>
+            ) : null}
           </nav>
 
           <div className="flex shrink-0 items-center gap-2">
@@ -284,6 +303,20 @@ export function AppShell({
       <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between border-b border-border bg-surface/95 px-4 backdrop-blur md:hidden">
         <AppShellBrand compact />
         <div className="flex items-center gap-1">
+          {initialUser.role === "admin" ? (
+            <Link
+              href="/admin"
+              aria-label="Admin console"
+              className={cn(
+                "inline-flex h-11 w-11 items-center justify-center rounded-[8px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                isRouteActive(pathname, "/admin")
+                  ? "bg-accent-soft text-accent"
+                  : "text-text-muted hover:bg-surface-muted hover:text-text",
+              )}
+            >
+              <ShieldCheck className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+            </Link>
+          ) : null}
           <Link
             href="/settings"
             aria-label="Settings"
@@ -372,7 +405,7 @@ export function AppShell({
         aria-label="Mobile navigation"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur md:hidden"
       >
-        <div className="grid grid-cols-5 gap-0.5 px-1.5 py-1.5">
+        <div className="grid grid-cols-6 gap-0.5 px-1 py-1.5">
           {MOBILE_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
             const active = isRouteActive(pathname, href);
             return (
@@ -381,7 +414,7 @@ export function AppShell({
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-1 py-1.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                  "flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-0.5 py-1.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                   active ? "bg-accent-soft text-accent" : "text-text-muted hover:text-text",
                 )}
               >
