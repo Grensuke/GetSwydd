@@ -1,7 +1,7 @@
 # Hackathon Tasks R3 & R4 Checkpoint — Application Tracker Kanban, Prep & Analytics + Role-Based Admin Moderation
 
-- **Status:** **READY FOR REVIEW — STOPPED AT CHECKPOINT (NOT MERGED)**
-- **Branch:** `hw/r3-r4-tracker-admin` (branched from `main`; stop here for Hero's review before tagging or merging)
+- **Status:** **APPROVED** (`hw-r3-r4-approved`, pushed on branch for PR merge into `main`; not merged locally)
+- **Branch:** `hw/r3-r4-tracker-admin` (branched from `main`; pushed to origin without merging into `main`)
 - **Commits on `hw/r3-r4-tracker-admin`:**
   - `4a91b6c` — `docs(r3,r4): record HW-R3-R4 implementation plan and ADR-055/056`
   - `28a08a7` — `feat(db): add migration 0025 and ORM models for R3 tracker/prep and R4 roles/flags`
@@ -11,6 +11,7 @@
   - `3d56e82` — `feat(frontend): add /tracker Kanban, reminders, interview prep, analytics, flag UI, and /admin console`
   - `56b615d` — `test(visual): add Playwright Axe E2E and tablet navbar polish for R3 /tracker and R4 /admin`
   - `f77464c` — `fix(test): decouple 0019 migration reversibility test from 0025 User.role column`
+  - `bf3f04e` — `docs(r3,r4): add HW-R3-R4 tracker and admin checkpoint`
 - **Alembic Head:** `0025_r3_r4_tracker_admin` (chains off `0024_hw_r2_literal_alias`; reversible `upgrade` and `downgrade` verified in Postgres integration tests)
 
 ---
@@ -97,4 +98,4 @@
 
 ## 5. Next Gate
 
-- **STOPPED AT CHECKPOINT:** Awaiting Hero's review and explicit approval before tagging or merging `hw/r3-r4-tracker-admin` into `main`.
+- **APPROVED** (`hw-r3-r4-approved`) — branch `hw/r3-r4-tracker-admin` pushed to `origin` ready for PR merge into `main`.
