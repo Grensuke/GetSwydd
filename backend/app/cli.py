@@ -1266,7 +1266,8 @@ def seed_tracker_demo_cmd(
                             visibility="private" if is_priv else "shared",
                             owner_user_id=user.id if is_priv else None,
                             source_label=slabel,
-                            india_eligible=True,
+                            eligibility_json={"india_eligible": True},
+                            content_hash=uuid4().hex,
                             is_active=True,
                         )
                     )

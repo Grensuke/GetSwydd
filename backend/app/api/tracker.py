@@ -5,14 +5,15 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.api.deps import get_current_user
+from app.api.resumes import get_resume_session_factory
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import limiter
 from app.core.security import require_csrf
 from app.db.models.user import User
-from app.db.session import get_engine, get_session_factory
+from app.db.session import get_engine
 from app.schemas.tracker import (
     InterviewPrepResponse,
     TrackerAnalyticsResponse,
@@ -26,10 +27,11 @@ router = APIRouter(tags=["tracker"])
 
 
 def _tracker_service(
-    engine: AsyncEngine = Depends(get_engine),
-    session_factory: async_sessionmaker = Depends(get_session_factory),  # type: ignore[type-arg]
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_resume_session_factory),
     settings: Settings = Depends(get_settings),
 ) -> TrackerService:
+    bound = session_factory.kw.get("bind")
+    engine = bound if isinstance(bound, AsyncEngine) else get_engine()
     return TrackerService(engine=engine, session_factory=session_factory, settings=settings)
 
 

@@ -386,7 +386,7 @@ async def evaluate_user_notifications(
     # 3b. Application follow-up reminders (default 7d in Applied, only while still in Applied)
     followup_records = await repo.load_due_followup_applications(user_id=user.id)
     for frec in followup_records:
-        if _is_suppressed(frec.job):
+        if frec.job.deadline is not None and frec.job.deadline < local_today:
             continue
         interval = frec.status_row.reminder_interval_days
         if interval is None or interval <= 0:

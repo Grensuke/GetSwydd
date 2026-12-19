@@ -92,7 +92,7 @@ async def update_job_status(
     response_model=JobFlagPublic,
     dependencies=[Depends(require_csrf)],
 )
-@limiter.limit("5/minute", key_func=get_user_or_ip_rate_limit_key)
+@limiter.shared_limit("5/minute", scope="jobs_flag", key_func=get_user_or_ip_rate_limit_key)
 async def flag_shared_job(
     request: Request,
     job_id: UUID,
