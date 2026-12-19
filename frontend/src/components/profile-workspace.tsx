@@ -9,6 +9,7 @@ import {
   History,
   Save,
   Trash2,
+  Upload,
 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -440,13 +441,20 @@ export function ProfileWorkspace({
               Resume evidence
             </Button>
 
+            <Button asChild size="sm" variant="outline">
+              <Link href="/onboarding">
+                <Upload className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                Upload new resume
+              </Link>
+            </Button>
+
             <Button
               type="button"
               size="sm"
               variant="outline"
               onClick={() => setVersionsOpen(true)}
             >
-              <History className="h-4 w-4" strokeWidth={1.75} />
+              <History className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               Versions ({versions.length})
             </Button>
 

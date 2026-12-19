@@ -167,6 +167,10 @@ describe("ProfileWorkspace & Mappers", () => {
 
     expect(screen.getByText("Inferred")).toBeInTheDocument();
     expect(screen.getByText("Custom")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Upload new resume/i })).toHaveAttribute(
+      "href",
+      "/onboarding",
+    );
 
     // Mark form dirty via skill accept toggle and trigger unsaved-changes guard
     const acceptPg = screen.getByRole("button", { name: /Accept skill PostgreSQL/i });
