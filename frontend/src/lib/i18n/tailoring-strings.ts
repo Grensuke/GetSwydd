@@ -8,36 +8,56 @@
 export const TAILORING_STRINGS = {
   sectionTitle: "Grounded tailored resume & cover letter",
   sectionSubtitle:
-    "Reorganizes only facts confirmed in your profile against this role's requirements. Every line cites its source fact and is checked deterministically to block invented claims.",
+    "Reorganizes only facts confirmed in your profile against this role's requirements. Every item cites its source facts and passes deterministic verification.",
   tailorButton: "Tailor application",
   regenerateButton: "Regenerate tailored draft",
+  regeneratePausedLabel: "AI rewriting paused",
   generatingButton: "Tailoring & verifying...",
   loadingLabel: "Loading tailored workspace...",
-  quotaStatus: (used: number, limit: number) => `Daily generations used: ${used} of ${limit}`,
+  quotaStatus: (used: number, limit: number) => `Daily generations: ${used} of ${limit}`,
+  poolStatus: (remaining: number, limit: number) =>
+    `AI pool: ${remaining.toLocaleString()} / ${limit.toLocaleString()} tokens left`,
+  poolPausedBanner: (resetLabel: string) =>
+    `AI rewriting is paused until ${resetLabel}. This draft reorganizes your confirmed facts.`,
   cachedBadge: "Cached for current profile & job",
-  fallbackBannerTitle: "Built deterministically from confirmed facts",
+  fallbackBannerTitle: "AI rewriting paused — deterministic draft",
   noImprovementTitle: "Honest fit check",
-  noImprovementFallback: "No improvement possible: you don't have these required skills",
+  noImprovementAlreadyCovered: "Your resume already covers every keyword the job lists",
+  noImprovementMissingRequired:
+    "You are missing these required skills; GetSwydd will not add them",
   requiresConfirmedProfileHint:
     "Confirm your parsed profile before generating a tailored resume or cover letter.",
   goToProfileLabel: "Review profile",
 
   atsBeforeLabel: "Before tailoring",
   atsAfterLabel: "After tailoring",
+  coverageHeadline: (matched: number, total: number) =>
+    `Your resume covers ${matched} of ${total} job keywords`,
+  secondaryScoreLine: (literalPct: number, aliasPct: number) =>
+    `Literal match: ${literalPct.toFixed(1)}% · Including aliases: ${aliasPct.toFixed(1)}%`,
   atsDeltaLabel: (delta: number) =>
     delta > 0 ? `+${delta.toFixed(1)} pts` : `${delta.toFixed(1)} pts`,
-  atsPercentValue: (score: number) => `${score.toFixed(1)}%`,
-  atsDisclaimer:
-    "Keyword proxy only (required skill = 2x, preferred skill = 1x via taxonomy aliases), not a commercial ATS parser.",
+  howCalculatedButton: "How is this calculated?",
+  howCalculatedTitle: "Keyword proxy calculation",
+  howCalculatedRequired: "Required job keyword = 2 points; preferred job keyword = 1 point.",
+  howCalculatedLiteral:
+    "Primary score (literal match): exact whole-word or phrase match as basic ATS filters scan.",
+  howCalculatedAlias:
+    "Secondary score (including aliases): counts canonical taxonomy equivalents (such as Postgres for PostgreSQL).",
+  howCalculatedDisclaimer:
+    "This is a transparent keyword proxy for tailoring feedback, not a commercial ATS parser.",
 
+  matchedKeywordsLabel: "Matched keywords",
+  newlyMatchedPrefix: "+ ",
   missingHeading: "Add only if you really have them",
   missingSubtext:
     "These job keywords do not appear in your confirmed profile, so GetSwydd refused to add them automatically.",
-  missingRequiredPrefix: "Required:",
-  missingPreferredPrefix: "Preferred:",
-  missingNoneLabel: "Every extracted job skill keyword is already covered by your confirmed facts.",
+  requiredWeightTag: "Required · 2 pts",
+  preferredWeightTag: "Preferred · 1 pt",
+  missingNoneLabel: "Your resume already covers every keyword the job lists.",
 
   resumeTabHeading: "Tailored resume (fact-cited)",
+  relevantSkillsHeading: "Relevant skills for this role",
   summaryHeading: "Summary",
   skillsHeading: "Skills",
   experienceHeading: "Experience",
@@ -54,6 +74,10 @@ export const TAILORING_STRINGS = {
 
   evidenceChipCount: (count: number) =>
     count === 1 ? "Evidence: 1 fact" : `Evidence: ${count} facts`,
+  profileBlockChipCount: (count: number) =>
+    count === 1
+      ? "From your confirmed profile (1 fact)"
+      : `From your confirmed profile (${count} facts)`,
   evidenceHideLabel: "Hide evidence",
   rewrittenBadge: "Rewritten",
   verbatimBadge: "Verbatim",
@@ -75,5 +99,5 @@ export const TAILORING_STRINGS = {
   downloadedToast: (ext: string) => `Downloaded ${ext} file.`,
   generatedToast: "Tailored resume and cover letter verified.",
   readyEmptyPrompt:
-    "Click Tailor application to generate a verified resume layout, before/after ATS keyword proxy score, and cover letter strictly from your confirmed profile.",
+    "Click Tailor application to generate a verified resume layout, literal/alias keyword coverage breakdown, and cover letter strictly from your confirmed profile.",
 } as const;

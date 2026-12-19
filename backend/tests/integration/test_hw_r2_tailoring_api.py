@@ -83,7 +83,7 @@ async def _seed_student_and_shared_job(
             extracted_text=(
                 f"{full_name} | {email} | {phone}\n"
                 "B.Tech Computer Science NIT Pune\n"
-                "Built campus event API using Python and FastAPI."
+                "Built campus event API using py and postgres."
             ),
             status="confirmed",
             is_active=True,
@@ -438,8 +438,31 @@ async def test_tailoring_privacy_adversarial_retry_and_budget_fallback(
     assert degraded.fallback_reason is not None
     assert "Python" in degraded.resume_text
 
+    # Dedicated tailoring pool check: exhausting global "groq" must NOT starve groq:tailor!
+    from app.llm.rate_limit import PostgresDailyBudgetStore
+
+    real_budget_store = PostgresDailyBudgetStore(lambda: sf)
+    global_res = await real_budget_store.reserve_tokens(
+        pool_key="groq",
+        estimated_tokens=settings.groq_tpd_limit,
+        daily_token_cap=settings.groq_tpd_limit,
+    )
+    non_starved = await TailoringService(
+        engine=bind,
+        session_factory=sf,
+        settings=settings,
+        router_override=router,
+        budget_store_override=real_budget_store,
+    ).generate_for_job(user_id=user.id, job_id=job.id, force_refresh=True)
+    assert non_starved.used_fallback is False
+    assert non_starved.pool_exhausted is False
+    await real_budget_store.release_tokens(global_res)
+
     # Budget exhaustion also degrades cleanly without HTTP 500
     class _ExhaustedBudgetStore:
+        async def inspect_token_pool(self, _key: str, **_kwargs: Any) -> tuple[int, int, str, bool]:
+            return 0, 20000, "2026-12-20T00:00:00+00:00", True
+
         async def reserve_tokens(self, **_kwargs: Any) -> Any:
             raise LLMBudgetExceededError("Tailoring TPD pool exhausted")
 
@@ -454,7 +477,9 @@ async def test_tailoring_privacy_adversarial_retry_and_budget_fallback(
         user_id=user.id, job_id=job.id, force_refresh=True
     )
     assert degraded_budget.used_fallback is True
-    assert "token pool exhausted" in (degraded_budget.fallback_reason or "").lower()
+    assert degraded_budget.pool_exhausted is True
+    assert "AI rewriting is paused until" in (degraded_budget.fallback_reason or "")
+    assert "This draft reorganizes your confirmed facts." in (degraded_budget.fallback_reason or "")
 
 
 @pytest.mark.asyncio
@@ -748,7 +773,7 @@ async def test_synthetic_hevodata_score_regression_guard_and_poor_fit_message(
                 size_bytes=1024,
                 file_sha256=uuid.uuid4().hex + uuid.uuid4().hex,
                 storage_key=f"test/{res_id}.pdf",
-                extracted_text="Devak Synth | B.Tech CSE",
+                extracted_text="Devak Synth | B.Tech CSE | Built REST APIs with Python and JSON.",
                 status="confirmed",
                 is_active=True,
             )
@@ -876,9 +901,47 @@ async def test_synthetic_hevodata_score_regression_guard_and_poor_fit_message(
     assert res.status_code == 200
     data = res.json()
     assert data["ats_after"] >= data["ats_before"]
+    assert data["ats_alias_after"] >= data["ats_alias_before"]
     assert data["no_improvement_possible"] is True
-    assert data["status_message"] == "No improvement possible: you don't have these required skills"
+    assert (
+        data["status_message"]
+        == "You are missing these required skills; GetSwydd will not add them"
+    )
     assert set(data["matched_keywords_before"]).issubset(set(data["matched_keywords_after"]))
     assert data["structured_resume"]["project_entries"]
+    assert data["structured_resume"]["contact_fact_ids"]
     assert "[Tech:" not in data["resume_text"]
     assert "[Tech:" not in data["cover_letter_full_text"]
+
+    # Already-covered role triggers MSG_ALREADY_COVERED cleanly
+    async with sf() as db, db.begin():
+        all_cov_job_id = uuid.uuid4()
+        db.add(
+            Job(
+                id=all_cov_job_id,
+                source_id=src_id,
+                external_id="hevo-cov-sde",
+                canonical_key=f"ck-cov-{uuid.uuid4().hex[:8]}",
+                title="Python & REST Project Role",
+                company="Hevodata",
+                location="Bengaluru",
+                location_raw="Bengaluru, India",
+                country="India",
+                is_remote=False,
+                opportunity_type="internship",
+                description_text="Python and REST APIs.",
+                apply_url="https://boards.greenhouse.io/hevodata/jobs/2",
+                origin="official_api",
+                visibility="shared",
+                required_skills=["Python", "REST APIs"],
+                preferred_skills=["JSON"],
+                content_hash=uuid.uuid4().hex,
+                is_active=True,
+            )
+        )
+    cov_res = await pg_client.post(f"/api/v1/jobs/{all_cov_job_id}/tailor", json={}, headers=csrf)
+    assert cov_res.status_code == 200
+    cov_data = cov_res.json()
+    assert cov_data["no_improvement_possible"] is True
+    assert cov_data["status_message"] == "Your resume already covers every keyword the job lists"
+    assert cov_data["matched_count_after"] == cov_data["total_keywords_count"] == 3

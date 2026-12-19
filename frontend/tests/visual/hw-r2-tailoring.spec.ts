@@ -190,6 +190,14 @@ test.describe("HW-R2 Grounded Tailoring & ATS Proxy QA", () => {
       await expect(page.getByTestId("tailored-cover-letter-section")).toContainText(
         "NilaStack QA",
       );
+      await expect(page.getByTestId("ats-before-value")).toContainText("Your resume covers");
+      await expect(page.getByTestId("ats-after-value")).toContainText("Your resume covers");
+      await expect(page.getByTestId("how-calculated-button")).toBeVisible();
+      await page.getByTestId("how-calculated-button").click();
+      await expect(page.getByTestId("how-calculated-popover")).toBeVisible();
+      await expect(page.getByTestId("evidence-chip-block-Contact")).toBeVisible();
+      await expect(page.getByTestId("evidence-chip-block-Skills")).toBeVisible();
+      await expect(page.getByTestId("evidence-chip-block-Education")).toBeVisible();
       await expect(page.getByText("Repaired on retry")).toHaveCount(0);
       await expect(page.getByTestId("export-resume-docx-button")).toBeVisible();
       await expect(page.getByTestId("export-resume-pdf-button")).toBeVisible();

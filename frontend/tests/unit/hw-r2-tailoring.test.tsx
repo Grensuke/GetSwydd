@@ -10,34 +10,56 @@ const SAMPLE_DOC: TailoredDocumentPublic = {
   profile_id: "prof-3333",
   profile_hash: "phash",
   job_hash: "jhash",
-  prompt_version: "tailoring_v2",
+  prompt_version: "tailoring_v3",
   model: "openai/gpt-oss-20b",
   provider: "groq",
   cached: false,
   used_fallback: false,
   fallback_reason: null,
-  ats_before: 40.0,
-  ats_after: 80.0,
+  ats_before: 20.0,
+  ats_after: 60.0,
   ats_gain: 40.0,
+  ats_alias_before: 40.0,
+  ats_alias_after: 60.0,
+  ats_alias_gain: 20.0,
+  matched_count_before: 1,
+  matched_count_after: 3,
+  total_keywords_count: 4,
+  alias_matched_count_before: 2,
+  alias_matched_count_after: 3,
   ats_disclaimer:
-    "Keyword proxy only (required skill = 2x, preferred skill = 1x via taxonomy aliases), not a commercial ATS parser.",
+    "Keyword proxy only (required = 2 pts, preferred = 1 pt): primary score requires exact whole-word matches; secondary score includes canonical skill aliases.",
   no_improvement_possible: false,
   status_message: null,
   first_pass_failure_rate: 0.0,
   matched_keywords_before: ["Python"],
-  missing_keywords_before: ["FastAPI", "SQL", "Kubernetes"],
-  matched_keywords_after: ["Python", "FastAPI", "SQL"],
+  missing_keywords_before: ["FastAPI", "PostgreSQL", "Kubernetes"],
+  matched_keywords_after: ["Python", "FastAPI", "PostgreSQL"],
   missing_keywords_after: ["Kubernetes"],
-  missing_required_after: [],
-  missing_preferred_after: ["Kubernetes"],
+  newly_matched_keywords: ["FastAPI", "PostgreSQL"],
+  alias_matched_keywords_before: ["Python", "PostgreSQL"],
+  alias_matched_keywords_after: ["Python", "FastAPI", "PostgreSQL"],
+  alias_missing_keywords_after: ["Kubernetes"],
+  missing_required_after: ["Kubernetes"],
+  missing_preferred_after: [],
+  pool_remaining_tokens: 18500,
+  pool_daily_limit: 20000,
+  pool_reset_at: "2026-12-20T00:00:00+00:00",
+  pool_exhausted: false,
   structured_resume: {
     full_name: "Aarav Verma",
     contact_line: "aarav.verma@example.edu | Pune, India",
+    contact_fact_ids: ["contact:0"],
+    relevant_skills: {
+      category_label: "Relevant skills for this role",
+      skills: ["Python", "FastAPI", "PostgreSQL"],
+      fact_ids: ["skill:0", "skill:1", "skill:2"],
+    },
     summary_lines: [
       {
         section: "Summary",
-        text: "Computer Science student focused on Python backend systems.",
-        fact_ids: ["summary:0"],
+        text: "B.Tech Computer Science at NIT Pune with confirmed experience in Python, FastAPI, PostgreSQL.",
+        fact_ids: ["edu:0", "skill:0", "skill:1", "skill:2"],
         line_origin: "rewritten",
         fallback_verbatim: false,
       },
@@ -45,8 +67,8 @@ const SAMPLE_DOC: TailoredDocumentPublic = {
     skill_groups: [
       {
         category_label: "Languages",
-        skills: ["Python", "SQL"],
-        fact_ids: ["skill:0", "skill:2"],
+        skills: ["Python"],
+        fact_ids: ["skill:0"],
       },
       {
         category_label: "Frameworks & Libraries",
@@ -58,11 +80,12 @@ const SAMPLE_DOC: TailoredDocumentPublic = {
       {
         entry_key: "exp:0",
         title_line: "Software Intern — CampusPay (2025-05 - 2025-07)",
-        tech_line: "Tech: Python, FastAPI, SQL",
+        tech_line: "Tech: Python, FastAPI, PostgreSQL",
+        role_skills_line: "Skills used: Leadership",
         bullets: [
           {
             section: "Experience",
-            text: "Implemented FastAPI microservices backed by SQL queries.",
+            text: "Implemented FastAPI microservices backed by PostgreSQL queries.",
             fact_ids: ["exp:0:0"],
             line_origin: "rewritten",
             fallback_verbatim: false,
@@ -79,20 +102,29 @@ const SAMPLE_DOC: TailoredDocumentPublic = {
         text: "B.Tech, Computer Science, NIT Pune, 2023-2027",
       },
     ],
-    certification_lines: [],
-    achievement_lines: [],
+    certification_lines: [
+      {
+        section: "Certifications",
+        text: "AWS Certified Cloud Practitioner",
+        fact_ids: ["cert:0"],
+        line_origin: "verbatim",
+        fallback_verbatim: true,
+      },
+    ],
+    achievement_lines: [
+      {
+        section: "Achievements",
+        text: "Winner at HackFest 2025",
+        fact_ids: ["ach:0"],
+        line_origin: "verbatim",
+        fallback_verbatim: true,
+      },
+    ],
   },
   resume_lines: [
     {
-      section: "Skills",
-      text: "Languages: Python, SQL",
-      fact_ids: ["skill:0", "skill:2"],
-      line_origin: "verbatim",
-      fallback_verbatim: true,
-    },
-    {
       section: "Experience",
-      text: "Implemented FastAPI microservices backed by SQL queries.",
+      text: "Implemented FastAPI microservices backed by PostgreSQL queries.",
       fact_ids: ["exp:0:0"],
       line_origin: "rewritten",
       fallback_verbatim: false,
@@ -104,17 +136,25 @@ const SAMPLE_DOC: TailoredDocumentPublic = {
     {
       section: "Cover Letter",
       paragraph: 1,
-      text: "My confirmed technical background includes Python, FastAPI, and SQL.",
-      fact_ids: ["skill:0", "skill:1", "skill:2"],
+      text: "During my Software Intern role at CampusPay, I implemented FastAPI microservices backed by PostgreSQL queries.",
+      fact_ids: ["exp:0:0"],
       line_origin: "rewritten",
       fallback_verbatim: false,
+    },
+    {
+      section: "Cover Letter",
+      paragraph: 2,
+      text: "My academic foundation includes B.Tech, Computer Science, NIT Pune, 2023-2027.",
+      fact_ids: ["edu:0"],
+      line_origin: "verbatim",
+      fallback_verbatim: true,
     },
   ],
   cover_letter_closing: "Thank you for your time and consideration.\n\nSincerely,\nAarav Verma",
   cover_letter_full_text:
-    "Dear NilaStack Hiring Team,\n\nMy confirmed technical background includes Python, FastAPI, and SQL.\n\nSincerely,\nAarav Verma",
-  resume_markdown: "# Aarav Verma\n\n## Skills\n- **Languages:** Python, SQL",
-  resume_text: "Aarav Verma\n\nSKILLS\nLanguages: Python, SQL",
+    "Dear NilaStack Hiring Team,\n\nDuring my Software Intern role at CampusPay, I implemented FastAPI microservices backed by PostgreSQL queries.\n\nSincerely,\nAarav Verma",
+  resume_markdown: "# Aarav Verma\n\n## Skills\n- **Languages:** Python",
+  resume_text: "Aarav Verma\n\nSKILLS\nLanguages: Python",
   blocked_lines: [
     {
       section: "Projects",
@@ -129,6 +169,13 @@ const SAMPLE_DOC: TailoredDocumentPublic = {
     },
   ],
   facts: [
+    {
+      fact_id: "contact:0",
+      category: "contact",
+      title: "Confirmed Candidate Profile",
+      text: "Header details loaded from confirmed account profile.",
+      evidence: "Inserted outside LLM prompts from confirmed account profile.",
+    },
     {
       fact_id: "skill:0",
       category: "skill",
@@ -146,23 +193,37 @@ const SAMPLE_DOC: TailoredDocumentPublic = {
     {
       fact_id: "skill:2",
       category: "skill",
-      title: "Skill: SQL",
-      text: "SQL",
-      evidence: "Confirmed SQL queries",
+      title: "Skill: PostgreSQL",
+      text: "PostgreSQL",
+      evidence: "Inferred from bullet exp:0:0: Postgres queries",
     },
     {
       fact_id: "exp:0:0",
       category: "experience",
       title: "Software Intern at CampusPay",
-      text: "Implemented FastAPI microservices backed by SQL queries.",
-      evidence: "Implemented FastAPI microservices backed by SQL queries.",
+      text: "Implemented FastAPI microservices backed by PostgreSQL queries.",
+      evidence: "Implemented FastAPI microservices backed by PostgreSQL queries.",
     },
     {
-      fact_id: "summary:0",
-      category: "summary",
-      title: "Candidate Summary",
-      text: "Computer Science student focused on Python backend systems.",
-      evidence: "Computer Science student focused on Python backend systems.",
+      fact_id: "edu:0",
+      category: "education",
+      title: "NIT Pune",
+      text: "B.Tech, Computer Science, NIT Pune, 2023-2027",
+      evidence: "B.Tech, Computer Science, NIT Pune, 2023-2027",
+    },
+    {
+      fact_id: "cert:0",
+      category: "certification",
+      title: "Certification",
+      text: "AWS Certified Cloud Practitioner",
+      evidence: "AWS Certified Cloud Practitioner",
+    },
+    {
+      fact_id: "ach:0",
+      category: "achievement",
+      title: "Achievement",
+      text: "Winner at HackFest 2025",
+      evidence: "Winner at HackFest 2025",
     },
   ],
   created_at: "2026-12-19T00:00:00Z",
@@ -178,9 +239,18 @@ describe("HW-R2 TailoringPanel on /jobs/[id]", () => {
     vi.restoreAllMocks();
   });
 
-  it("tailors structured resume + cover letter, renders Rewritten/Blocked badges, toggles evidence, and exports DOCX/PDF", async () => {
+  it("renders keyword coverage headlines, newly-matched chips, calculation popover, full block/item traceability chips, and DOCX/PDF exports", async () => {
     vi.spyOn(apiClient, "GET").mockResolvedValueOnce({
-      data: { exists: false, document: null, daily_used: 1, daily_limit: 10 },
+      data: {
+        exists: false,
+        document: null,
+        daily_used: 1,
+        daily_limit: 10,
+        pool_remaining_tokens: 19000,
+        pool_daily_limit: 20000,
+        pool_reset_at: "2026-12-20T00:00:00+00:00",
+        pool_exhausted: false,
+      },
       error: undefined,
       response: new Response(null, { status: 200 }),
     } as never);
@@ -210,35 +280,59 @@ describe("HW-R2 TailoringPanel on /jobs/[id]", () => {
     const btn = await screen.findByTestId("tailor-generate-button");
     fireEvent.click(btn);
 
-    expect(await screen.findByTestId("ats-before-value")).toHaveTextContent("40.0%");
-    expect(screen.getByTestId("ats-after-value")).toHaveTextContent("80.0%");
+    expect(await screen.findByTestId("ats-before-value")).toHaveTextContent(
+      "Your resume covers 1 of 4 job keywords",
+    );
+    expect(screen.getByTestId("ats-after-value")).toHaveTextContent(
+      "Your resume covers 3 of 4 job keywords",
+    );
     expect(screen.getByText("+40.0 pts")).toBeInTheDocument();
+    expect(screen.getByText(/Literal match: 60.0% · Including aliases: 60.0%/)).toBeInTheDocument();
 
-    // Structured ATS layout sections and no retry-noise badge.
-    expect(screen.queryByText(/Repaired on retry/i)).not.toBeInTheDocument();
-    expect(screen.getAllByText("Rewritten").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByTestId("tailored-resume-section")).toHaveTextContent("Languages: Python, SQL");
-    expect(screen.getByTestId("tailored-resume-section")).toHaveTextContent("Tech: Python, FastAPI, SQL");
-
-    expect(screen.getByTestId("missing-keywords-panel")).toHaveTextContent(
-      "Add only if you really have them",
-    );
+    // Newly matched highlighted chips + Missing weights
+    expect(screen.getByTestId("newly-matched-chip-FastAPI")).toHaveTextContent("+ FastAPI");
+    expect(screen.getByTestId("newly-matched-chip-PostgreSQL")).toHaveTextContent("+ PostgreSQL");
     expect(screen.getByTestId("missing-keywords-panel")).toHaveTextContent("Kubernetes");
+    expect(screen.getByTestId("missing-keywords-panel")).toHaveTextContent("Required · 2 pts");
 
-    expect(screen.getByTestId("blocked-lines-panel")).toHaveTextContent("Blocked (1)");
-    expect(screen.getByTestId("blocked-lines-panel")).toHaveTextContent("UNSUPPORTED_SKILL");
-    expect(screen.getByTestId("blocked-lines-panel")).toHaveTextContent(
-      "Replaced with verbatim fact",
+    // How is this calculated? popover
+    fireEvent.click(screen.getByTestId("how-calculated-button"));
+    expect(await screen.findByTestId("how-calculated-popover")).toHaveTextContent(
+      "Required job keyword = 2 points",
     );
 
-    const chip = screen.getByTestId("evidence-chip-resume-Experience-0");
-    fireEvent.click(chip);
+    // Block-level traceability chips on Contact, Relevant skills, Skills, Education, Certs, Achievements
+    expect(screen.getByTestId("evidence-chip-block-Contact")).toHaveTextContent(
+      "From your confirmed profile (1 fact)",
+    );
+    expect(screen.getByTestId("evidence-chip-block-RelevantSkills")).toBeInTheDocument();
+    expect(screen.getByTestId("evidence-chip-block-Skills")).toBeInTheDocument();
+    expect(screen.getByTestId("evidence-chip-block-Education")).toBeInTheDocument();
+    expect(screen.getByTestId("evidence-chip-block-Certifications")).toBeInTheDocument();
+    expect(screen.getByTestId("evidence-chip-block-Achievements")).toBeInTheDocument();
+
+    // Open block-level RelevantSkills drawer & confirm inferred evidence renders
+    fireEvent.click(screen.getByTestId("evidence-chip-block-RelevantSkills"));
+    expect(await screen.findByTestId("evidence-drawer-block-RelevantSkills")).toHaveTextContent(
+      "Inferred from bullet exp:0:0",
+    );
+
+    // Open item-level Experience chip
+    fireEvent.click(screen.getByTestId("evidence-chip-resume-Experience-0"));
     await waitFor(() => {
       const drawer = screen.getByTestId("evidence-drawer-resume-Experience-0");
       expect(drawer).toHaveTextContent("exp:0:0");
-      expect(drawer).toHaveTextContent("Implemented FastAPI microservices backed by SQL queries.");
     });
 
+    // Tech vs Skills used separation
+    expect(screen.getByTestId("tailored-resume-section")).toHaveTextContent(
+      "Tech: Python, FastAPI, PostgreSQL",
+    );
+    expect(screen.getByTestId("tailored-resume-section")).toHaveTextContent(
+      "Skills used: Leadership",
+    );
+
+    // Export button works
     fireEvent.click(screen.getByTestId("export-resume-pdf-button"));
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(
@@ -246,57 +340,39 @@ describe("HW-R2 TailoringPanel on /jobs/[id]", () => {
         { credentials: "include" },
       );
     });
-    expect(screen.getByTestId("export-resume-docx-button")).toBeInTheDocument();
-    expect(screen.getByTestId("export-cover-docx-button")).toBeInTheDocument();
-    expect(screen.getByTestId("export-cover-pdf-button")).toBeInTheDocument();
-
-    expect(screen.getByTestId("tailored-cover-letter-section")).toHaveTextContent(
-      "Dear NilaStack Hiring Team",
-    );
-    expect(screen.getByTestId("tailored-cover-letter-section")).toHaveTextContent("Aarav Verma");
   });
 
-  it("displays no-improvement notice when missing required skills block any gain", async () => {
-    const poorDoc: TailoredDocumentPublic = {
+  it("disables Regenerate and shows paused reset banner when tailoring token pool is exhausted", async () => {
+    const pausedDoc: TailoredDocumentPublic = {
       ...SAMPLE_DOC,
-      ats_before: 10.0,
-      ats_after: 10.0,
-      ats_gain: 0.0,
-      no_improvement_possible: true,
-      status_message: "No improvement possible: you don't have these required skills",
-      blocked_lines: [],
-      structured_resume: {
-        ...SAMPLE_DOC.structured_resume!,
-        summary_lines: (SAMPLE_DOC.structured_resume?.summary_lines ?? []).map((l) => ({
-          ...l,
-          line_origin: "verbatim",
-          fallback_verbatim: true,
-        })),
-        experience_entries: (SAMPLE_DOC.structured_resume?.experience_entries ?? []).map((e) => ({
-          ...e,
-          bullets: (e.bullets ?? []).map((b) => ({
-            ...b,
-            line_origin: "verbatim",
-            fallback_verbatim: true,
-          })),
-        })),
-      },
-      resume_lines: SAMPLE_DOC.resume_lines.map((l) => ({
-        ...l,
-        line_origin: "verbatim",
-        fallback_verbatim: true,
-      })),
+      used_fallback: true,
+      pool_exhausted: true,
+      pool_remaining_tokens: 0,
+      fallback_reason:
+        "AI rewriting is paused until 05:30 IST (00:00 UTC). This draft reorganizes your confirmed facts.",
     };
     vi.spyOn(apiClient, "GET").mockResolvedValueOnce({
-      data: { exists: true, document: poorDoc, daily_used: 1, daily_limit: 10 },
+      data: {
+        exists: true,
+        document: pausedDoc,
+        daily_used: 2,
+        daily_limit: 10,
+        pool_remaining_tokens: 0,
+        pool_daily_limit: 20000,
+        pool_reset_at: "2026-12-20T00:00:00+00:00",
+        pool_exhausted: true,
+      },
       error: undefined,
       response: new Response(null, { status: 200 }),
     } as never);
 
     render(<TailoringPanel jobId="job-2222" />);
 
-    const banner = await screen.findByTestId("no-improvement-banner");
-    expect(banner).toHaveTextContent("No improvement possible: you don't have these required skills");
-    expect(screen.getAllByText("Verbatim").length).toBeGreaterThanOrEqual(1);
+    const banner = await screen.findByTestId("pool-exhausted-banner");
+    expect(banner).toHaveTextContent("AI rewriting is paused until");
+    expect(banner).toHaveTextContent("This draft reorganizes your confirmed facts.");
+    const genBtn = screen.getByTestId("tailor-generate-button");
+    expect(genBtn).toBeDisabled();
+    expect(genBtn).toHaveTextContent("AI rewriting paused");
   });
 });

@@ -1,4 +1,4 @@
-"""Deterministic job-to-fact selector & safe verbatim fallback builder (Method C)."""
+"""Deterministic job-to-fact selector & safe verbatim/template builder (Method C)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,12 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from app.tailoring.facts import AtomicFactSet, CandidateContact, ConfirmedFact
+from app.tailoring.facts import (
+    AtomicFactSet,
+    CandidateContact,
+    ConfirmedFact,
+    strip_raw_tech_markers,
+)
 from app.tailoring.taxonomy import extract_taxonomy_skills, normalize_skill_token
 
 _SECTION_ORDER: dict[str, int] = {
@@ -19,6 +24,24 @@ _SECTION_ORDER: dict[str, int] = {
     "Achievements": 6,
 }
 
+_PAST_TO_FIRST_PERSON_PREFIX = (
+    ("Designed and built ", "designed and built "),
+    ("Designed ", "designed "),
+    ("Built ", "built "),
+    ("Developed ", "developed "),
+    ("Implemented ", "implemented "),
+    ("Created ", "created "),
+    ("Automated ", "automated "),
+    ("Wrote ", "wrote "),
+    ("Trained ", "trained "),
+    ("Configured ", "configured "),
+    ("Containerized ", "containerized "),
+    ("Provisioned ", "provisioned "),
+    ("Integrated ", "integrated "),
+    ("Engineered ", "engineered "),
+    ("Constructed ", "constructed "),
+)
+
 
 @dataclass(frozen=True, slots=True)
 class SelectedFactsPlan:
@@ -28,12 +51,51 @@ class SelectedFactsPlan:
     llm_editable_facts: tuple[ConfirmedFact, ...]
     matched_required_skills: tuple[str, ...]
     matched_preferred_skills: tuple[str, ...]
+    raw_required_skills: tuple[str, ...]
+    raw_preferred_skills: tuple[str, ...]
     job_keywords: tuple[str, ...]
 
 
 def _role_tokens(title: str, description: str) -> set[str]:
     words = re.findall(r"[a-z0-9]{4,}", f"{title} {description[:800]}".lower())
     return set(words)
+
+
+def clean_cover_letter_clause(raw_text: str, project_or_role: str = "") -> str:
+    """Extract one concise grammatical first-person clause from a bullet without raw dumps."""
+    txt = strip_raw_tech_markers(re.sub(r"\s+", " ", raw_text or "").strip())
+    if not txt:
+        return ""
+
+    # Strip leading "<ProjectName>, <appositive> - <verb>" or "<ProjectName> - <verb>".
+    dash_split = re.split(r"\s+[-\u2013\u2014]\s+", txt, maxsplit=1)
+    if len(dash_split) == 2:
+        lhs, rhs = dash_split[0].strip(), dash_split[1].strip()
+        if (project_or_role and project_or_role.lower() in lhs.lower()) or len(lhs) <= 75:
+            txt = rhs
+
+    if project_or_role:
+        prefix_pat = rf"^{re.escape(project_or_role.strip())}\s*[:, -]\s*"
+        txt = re.sub(prefix_pat, "", txt, flags=re.IGNORECASE).strip()
+
+    # Keep only first crisp clause (split on sentence boundary or semicolon) capped cleanly.
+    first_clause = re.split(r"[.;]", txt, maxsplit=1)[0].strip()
+    if len(first_clause) > 125:
+        comma_cut = first_clause[:125].rfind(",")
+        if comma_cut >= 55:
+            first_clause = first_clause[:comma_cut].strip()
+        else:
+            first_clause = first_clause[:125].rsplit(" ", 1)[0].strip()
+
+    for orig, low in _PAST_TO_FIRST_PERSON_PREFIX:
+        if first_clause.startswith(orig):
+            first_clause = low + first_clause[len(orig) :]
+            break
+    else:
+        if len(first_clause) > 1 and not first_clause[:2].isupper():
+            first_clause = first_clause[0].lower() + first_clause[1:]
+
+    return first_clause.rstrip(".,;: ")
 
 
 def select_facts_for_job(
@@ -46,11 +108,23 @@ def select_facts_for_job(
     max_facts: int = 24,
 ) -> SelectedFactsPlan:
     """Deterministically rank facts; keep ALL keyword-matching facts without dropping."""
-    req_norm = tuple(dict.fromkeys(normalize_skill_token(s) for s in required_skills if s.strip()))
+    raw_req = tuple(
+        dict.fromkeys(re.sub(r"\s+", " ", s.strip()) for s in required_skills if s.strip())
+    )
+    raw_req_low = {s.lower() for s in raw_req}
+    raw_pref = tuple(
+        dict.fromkeys(
+            re.sub(r"\s+", " ", s.strip())
+            for s in preferred_skills
+            if s.strip() and re.sub(r"\s+", " ", s.strip()).lower() not in raw_req_low
+        )
+    )
+
+    req_norm = tuple(dict.fromkeys(normalize_skill_token(s) for s in raw_req if s.strip()))
     pref_norm = tuple(
         dict.fromkeys(
             normalize_skill_token(s)
-            for s in preferred_skills
+            for s in raw_pref
             if s.strip() and normalize_skill_token(s).lower() not in {r.lower() for r in req_norm}
         )
     )
@@ -97,19 +171,21 @@ def select_facts_for_job(
             seen_ids.add(fact.fact_id)
             chosen.append(fact)
 
-    llm_editable = tuple(f for f in chosen if f.category in {"summary", "experience", "project"})
+    llm_editable = tuple(f for f in chosen if f.category in {"experience", "project"})
     matched_req = tuple(
         s for s in req_norm if s.lower() in {cs.lower() for cs in fact_set.confirmed_skills}
     )
     matched_pref = tuple(
         s for s in pref_norm if s.lower() in {cs.lower() for cs in fact_set.confirmed_skills}
     )
-    combined_kws = tuple(dict.fromkeys([*req_norm, *pref_norm, *desc_skills]))
+    combined_kws = tuple(dict.fromkeys([*raw_req, *raw_pref, *req_norm, *pref_norm, *desc_skills]))
     return SelectedFactsPlan(
         selected_facts=tuple(chosen),
         llm_editable_facts=llm_editable,
         matched_required_skills=matched_req,
         matched_preferred_skills=matched_pref,
+        raw_required_skills=raw_req,
+        raw_preferred_skills=raw_pref,
         job_keywords=combined_kws,
     )
 
@@ -118,7 +194,6 @@ def build_verbatim_resume_lines(selected: SelectedFactsPlan) -> list[dict[str, o
     """Build deterministic verbatim lines strictly from selected editable facts."""
     lines: list[dict[str, object]] = []
     cat_to_section = {
-        "summary": "Summary",
         "experience": "Experience",
         "project": "Projects",
     }
@@ -137,51 +212,48 @@ def build_verbatim_resume_lines(selected: SelectedFactsPlan) -> list[dict[str, o
 
 
 def build_verbatim_cover_letter_body(selected: SelectedFactsPlan) -> list[dict[str, object]]:
-    """Build clean 2-paragraph deterministic body sentences from confirmed facts (no [Tech:])."""
+    """Build clean 2-paragraph templated cover-letter body from matched facts & short clauses."""
     body: list[dict[str, object]] = []
     work_facts = [f for f in selected.llm_editable_facts if f.category in {"experience", "project"}]
 
-    # Paragraph 1: primary aligned experience/project achievements.
-    for fact in work_facts[:2]:
-        prefix = (
-            f"During my {fact.entry_title} role at {fact.entry_org}, "
-            if fact.category == "experience" and fact.entry_title and fact.entry_org
-            else (
-                f"In my {fact.entry_title} project, " if fact.entry_title else "In my prior work, "
-            )
-        )
-        lowered = (
-            fact.text[0].lower() + fact.text[1:]
-            if len(fact.text) > 1 and not fact.text[:2].isupper()
-            else fact.text
-        )
+    # Paragraph 1: map 1-2 matched facts cleanly using project/role name + concise verb clause.
+    p1_facts = work_facts[:2]
+    for fact in p1_facts:
+        clause = clean_cover_letter_clause(fact.text, fact.entry_title or "")
+        if not clause:
+            continue
+        if fact.category == "experience" and fact.entry_title and fact.entry_org:
+            sentence = f"During my {fact.entry_title} role at {fact.entry_org}, I {clause}."
+        elif fact.entry_title:
+            sentence = f"In my {fact.entry_title} project, I {clause}."
+        else:
+            sentence = f"Through hands-on development, I {clause}."
         body.append(
             {
                 "section": "Cover Letter",
                 "paragraph": 1,
-                "text": f"{prefix}{lowered}".rstrip(".") + ".",
+                "text": sentence,
                 "fact_ids": [fact.fact_id],
             }
         )
 
-    # Paragraph 2: complementary project/skills/education alignment.
-    for fact in work_facts[2:3]:
-        prefix = (
-            f"Additionally, for {fact.entry_title}, I " if fact.entry_title else "Additionally, I "
-        )
-        lowered = (
-            fact.text[0].lower() + fact.text[1:]
-            if len(fact.text) > 1 and not fact.text[:2].isupper()
-            else fact.text
-        )
-        body.append(
-            {
-                "section": "Cover Letter",
-                "paragraph": 2,
-                "text": f"{prefix}{lowered}".rstrip(".") + ".",
-                "fact_ids": [fact.fact_id],
-            }
-        )
+    # Paragraph 2: one complementary fact + verified education background.
+    p2_fact = work_facts[2] if len(work_facts) > 2 else None
+    if p2_fact is not None:
+        clause2 = clean_cover_letter_clause(p2_fact.text, p2_fact.entry_title or "")
+        if clause2:
+            if p2_fact.entry_title:
+                s2 = f"Additionally, through {p2_fact.entry_title}, I {clause2}."
+            else:
+                s2 = f"Additionally, I {clause2}."
+            body.append(
+                {
+                    "section": "Cover Letter",
+                    "paragraph": 2,
+                    "text": s2,
+                    "fact_ids": [p2_fact.fact_id],
+                }
+            )
 
     edu_fact = next((f for f in selected.selected_facts if f.category == "education"), None)
     if edu_fact is not None:
@@ -189,10 +261,11 @@ def build_verbatim_cover_letter_body(selected: SelectedFactsPlan) -> list[dict[s
             {
                 "section": "Cover Letter",
                 "paragraph": 2,
-                "text": f"My academic background covers {edu_fact.text}.",
+                "text": f"My academic foundation includes {edu_fact.text}.",
                 "fact_ids": [edu_fact.fact_id],
             }
         )
+
     return body
 
 

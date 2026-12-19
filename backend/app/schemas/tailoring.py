@@ -71,11 +71,12 @@ class StructuredSkillGroupPublic(BaseModel):
 
 
 class StructuredResumeEntryPublic(BaseModel):
-    """Single Experience or Project block: title line, Tech line, and verified bullets."""
+    """Single Experience or Project block: title line, Tech/Skills lines, and verified bullets."""
 
     entry_key: str
     title_line: str
     tech_line: str | None = None
+    role_skills_line: str | None = None
     bullets: list[VerifiedTailoredLinePublic] = Field(default_factory=list)
     fact_ids: list[str] = Field(default_factory=list)
 
@@ -92,6 +93,8 @@ class StructuredResumePublic(BaseModel):
 
     full_name: str
     contact_line: str
+    contact_fact_ids: list[str] = Field(default_factory=list)
+    relevant_skills: StructuredSkillGroupPublic | None = None
     summary_lines: list[VerifiedTailoredLinePublic] = Field(default_factory=list)
     skill_groups: list[StructuredSkillGroupPublic] = Field(default_factory=list)
     experience_entries: list[StructuredResumeEntryPublic] = Field(default_factory=list)
@@ -127,13 +130,29 @@ class TailoredDocumentPublic(BaseModel):
     ats_before: float
     ats_after: float
     ats_gain: float
+    ats_alias_before: float = 0.0
+    ats_alias_after: float = 0.0
+    ats_alias_gain: float = 0.0
+    matched_count_before: int = 0
+    matched_count_after: int = 0
+    total_keywords_count: int = 0
+    alias_matched_count_before: int = 0
+    alias_matched_count_after: int = 0
     ats_disclaimer: str
     matched_keywords_before: list[str]
     missing_keywords_before: list[str]
     matched_keywords_after: list[str]
     missing_keywords_after: list[str]
+    newly_matched_keywords: list[str] = Field(default_factory=list)
+    alias_matched_keywords_before: list[str] = Field(default_factory=list)
+    alias_matched_keywords_after: list[str] = Field(default_factory=list)
+    alias_missing_keywords_after: list[str] = Field(default_factory=list)
     missing_required_after: list[str]
     missing_preferred_after: list[str]
+    pool_remaining_tokens: int = 0
+    pool_daily_limit: int = 20_000
+    pool_reset_at: str | None = None
+    pool_exhausted: bool = False
     resume_lines: list[VerifiedTailoredLinePublic]
     structured_resume: StructuredResumePublic | None = None
     cover_letter_greeting: str
@@ -155,3 +174,7 @@ class TailorGetResponse(BaseModel):
     document: TailoredDocumentPublic | None = None
     daily_used: int
     daily_limit: int
+    pool_remaining_tokens: int = 0
+    pool_daily_limit: int = 20_000
+    pool_reset_at: str | None = None
+    pool_exhausted: bool = False

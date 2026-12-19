@@ -4079,7 +4079,7 @@ export interface components {
         };
         /**
          * StructuredResumeEntryPublic
-         * @description Single Experience or Project block: title line, Tech line, and verified bullets.
+         * @description Single Experience or Project block: title line, Tech/Skills lines, and verified bullets.
          */
         StructuredResumeEntryPublic: {
             /** Entry Key */
@@ -4088,6 +4088,8 @@ export interface components {
             title_line: string;
             /** Tech Line */
             tech_line?: string | null;
+            /** Role Skills Line */
+            role_skills_line?: string | null;
             /** Bullets */
             bullets?: components["schemas"]["VerifiedTailoredLinePublic"][];
             /** Fact Ids */
@@ -4102,6 +4104,9 @@ export interface components {
             full_name: string;
             /** Contact Line */
             contact_line: string;
+            /** Contact Fact Ids */
+            contact_fact_ids?: string[];
+            relevant_skills?: components["schemas"]["StructuredSkillGroupPublic"] | null;
             /** Summary Lines */
             summary_lines?: components["schemas"]["VerifiedTailoredLinePublic"][];
             /** Skill Groups */
@@ -4141,6 +4146,23 @@ export interface components {
             daily_used: number;
             /** Daily Limit */
             daily_limit: number;
+            /**
+             * Pool Remaining Tokens
+             * @default 0
+             */
+            pool_remaining_tokens: number;
+            /**
+             * Pool Daily Limit
+             * @default 20000
+             */
+            pool_daily_limit: number;
+            /** Pool Reset At */
+            pool_reset_at?: string | null;
+            /**
+             * Pool Exhausted
+             * @default false
+             */
+            pool_exhausted: boolean;
         };
         /**
          * TailorJobRequest
@@ -4207,6 +4229,46 @@ export interface components {
             ats_after: number;
             /** Ats Gain */
             ats_gain: number;
+            /**
+             * Ats Alias Before
+             * @default 0
+             */
+            ats_alias_before: number;
+            /**
+             * Ats Alias After
+             * @default 0
+             */
+            ats_alias_after: number;
+            /**
+             * Ats Alias Gain
+             * @default 0
+             */
+            ats_alias_gain: number;
+            /**
+             * Matched Count Before
+             * @default 0
+             */
+            matched_count_before: number;
+            /**
+             * Matched Count After
+             * @default 0
+             */
+            matched_count_after: number;
+            /**
+             * Total Keywords Count
+             * @default 0
+             */
+            total_keywords_count: number;
+            /**
+             * Alias Matched Count Before
+             * @default 0
+             */
+            alias_matched_count_before: number;
+            /**
+             * Alias Matched Count After
+             * @default 0
+             */
+            alias_matched_count_after: number;
             /** Ats Disclaimer */
             ats_disclaimer: string;
             /** Matched Keywords Before */
@@ -4217,10 +4279,35 @@ export interface components {
             matched_keywords_after: string[];
             /** Missing Keywords After */
             missing_keywords_after: string[];
+            /** Newly Matched Keywords */
+            newly_matched_keywords?: string[];
+            /** Alias Matched Keywords Before */
+            alias_matched_keywords_before?: string[];
+            /** Alias Matched Keywords After */
+            alias_matched_keywords_after?: string[];
+            /** Alias Missing Keywords After */
+            alias_missing_keywords_after?: string[];
             /** Missing Required After */
             missing_required_after: string[];
             /** Missing Preferred After */
             missing_preferred_after: string[];
+            /**
+             * Pool Remaining Tokens
+             * @default 0
+             */
+            pool_remaining_tokens: number;
+            /**
+             * Pool Daily Limit
+             * @default 20000
+             */
+            pool_daily_limit: number;
+            /** Pool Reset At */
+            pool_reset_at?: string | null;
+            /**
+             * Pool Exhausted
+             * @default false
+             */
+            pool_exhausted: boolean;
             /** Resume Lines */
             resume_lines: components["schemas"]["VerifiedTailoredLinePublic"][];
             structured_resume?: components["schemas"]["StructuredResumePublic"] | null;

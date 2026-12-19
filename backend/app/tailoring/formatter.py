@@ -1,4 +1,4 @@
-"""Single-column ATS resume structuring, Experience/Projects dedupe, and a/an grammar."""
+"""Single-column ATS resume structuring, cross-section dedupe, alignment, and grammar."""
 
 from __future__ import annotations
 
@@ -14,11 +14,12 @@ from app.schemas.tailoring import (
     StructuredSkillGroupPublic,
     VerifiedTailoredLinePublic,
 )
-from app.tailoring.facts import AtomicFactSet, strip_raw_tech_markers
+from app.tailoring.facts import AtomicFactSet, ConfirmedFact, strip_raw_tech_markers
 from app.tailoring.taxonomy import (
     CATEGORY_DISPLAY_ORDER,
     extract_taxonomy_skills,
     get_skill_category_label,
+    is_soft_skill,
     normalize_skill_token,
 )
 
@@ -64,6 +65,31 @@ _VOWEL_SOUND_CONSONANT_ACRONYMS_ALLOW = frozenset(
 _ARTICLE_A_RE = re.compile(r"\b(a)\s+([A-Za-z][A-Za-z0-9-]*)\b", re.IGNORECASE)
 _ARTICLE_AN_RE = re.compile(r"\b(an)\s+([bcdfghjklmnpqrstvwxyz][A-Za-z0-9-]*)\b", re.IGNORECASE)
 
+_OBJECTIVE_SENTENCE_RE = re.compile(
+    r"(?i)^(?:seeking|looking\s+for|aspiring|objective\s*:|career\s+objective\s*:|"
+    r"to\s+obtain|aiming\s+to|passionate\s+about\s+securing)\b"
+)
+
+_FILLER_DEDUPE_RE = re.compile(
+    r"(?i)\b(?:certification|certificate|certified|completed|earned|awarded|course|training)\b"
+)
+
+# Common safe token alias rewrites when the job explicitly requests canonical terminology.
+_ALIAS_PHRASE_REWRITES: dict[str, tuple[str, ...]] = {
+    "postgresql": ("postgres", "psql"),
+    "kubernetes": ("k8s",),
+    "python": ("py", "python3"),
+    "javascript": ("js",),
+    "typescript": ("ts",),
+    "scikit-learn": ("sklearn",),
+    "react": ("reactjs", "react.js"),
+    "next.js": ("nextjs",),
+    "node.js": ("nodejs",),
+    "express.js": ("express", "expressjs"),
+    "tailwind css": ("tailwind", "tailwindcss"),
+    "go": ("golang",),
+}
+
 
 def fix_article_grammar(text: str) -> str:
     """Fix deterministic English a/an agreement without touching code/URLs."""
@@ -98,106 +124,292 @@ def fix_article_grammar(text: str) -> str:
         low = word.lower()
         if low in _AN_SILENT_H_WORDS:
             return f"{art} {word}"
-        # Keep 'an' for consonant acronyms pronounced with a vowel sound ('an SQL', 'an ML').
         if (len(word) >= 2 and word[:2].isupper() or word.isupper()) and word[
             0
-        ].upper() in _AN_ACRONYM_CHARS:
+        ] in _AN_ACRONYM_CHARS:
             return f"{art} {word}"
         fixed = "A" if art[0].isupper() else "a"
         return f"{fixed} {word}"
 
-    step1 = _ARTICLE_A_RE.sub(_fix_a, text)
-    return _ARTICLE_AN_RE.sub(_fix_an, step1)
+    out = _ARTICLE_A_RE.sub(_fix_a, text)
+    return _ARTICLE_AN_RE.sub(_fix_an, out)
 
 
-def _norm_compare(value: str) -> str:
-    return re.sub(r"[^a-z0-9 ]+", " ", value.lower()).strip()
+def is_objective_statement(text: str) -> bool:
+    """Return True if a summary sentence is an unrelated career objective snippet."""
+    cleaned = re.sub(r"\s+", " ", text or "").strip()
+    return bool(cleaned and _OBJECTIVE_SENTENCE_RE.match(cleaned))
 
 
-def _entries_duplicate(
-    exp: StructuredResumeEntryPublic,
-    proj: StructuredResumeEntryPublic,
-) -> bool:
-    exp_title = _norm_compare(exp.title_line.split("—", 1)[0])
-    proj_title = _norm_compare(proj.title_line.split("(", 1)[0])
-    if (
-        exp_title
-        and proj_title
-        and (exp_title == proj_title or exp_title in proj_title or proj_title in exp_title)
-    ):
-        return True
-    exp_body = _norm_compare(" ".join(b.text for b in exp.bullets))
-    proj_body = _norm_compare(" ".join(b.text for b in proj.bullets))
-    if not exp_body or not proj_body:
-        return False
-    if exp_body == proj_body:
-        return True
-    return float(fuzz.token_set_ratio(exp_body, proj_body)) >= 88.0
+def align_text_to_job_terminology(
+    text: str,
+    *,
+    fact: ConfirmedFact | None,
+    job_keywords: Sequence[str],
+) -> str:
+    """Phrase confirmed aliases using the job's exact requested keyword when backed by fact."""
+    if not text.strip() or not job_keywords:
+        return text
+    fact_skills_low = {s.lower() for s in fact.skills} if fact is not None else set()
+    updated = text
+    for raw_kw in job_keywords:
+        kw = raw_kw.strip()
+        if not kw:
+            continue
+        kw_canon_low = normalize_skill_token(kw).lower()
+        if fact_skills_low and kw_canon_low not in fact_skills_low:
+            continue
+        aliases = _ALIAS_PHRASE_REWRITES.get(kw_canon_low, ())
+        left_kw = r"(?<![A-Za-z0-9_+#])" if kw.startswith(".") else r"(?<![A-Za-z0-9_+#.])"
+        right_bound = r"(?![A-Za-z0-9_+#]|\.[A-Za-z0-9])"
+        for alias in aliases:
+            left_al = r"(?<![A-Za-z0-9_+#])" if alias.startswith(".") else r"(?<![A-Za-z0-9_+#.])"
+            pat = re.compile(rf"(?i){left_al}{re.escape(alias)}{right_bound}")
+            if pat.search(updated) and not re.search(
+                rf"(?i){left_kw}{re.escape(kw)}{right_bound}",
+                updated,
+            ):
+                updated = pat.sub(kw, updated, count=1)
+    return updated
+
+
+def _norm_for_dedupe(text: str, *, strip_cert_words: bool = False) -> str:
+    clean = strip_raw_tech_markers(text).lower()
+    if strip_cert_words:
+        clean = _FILLER_DEDUPE_RE.sub(" ", clean)
+    clean = re.sub(r"[^a-z0-9\s]+", " ", clean)
+    return re.sub(r"\s+", " ", clean).strip()
 
 
 def dedupe_experience_and_projects(
     exp_entries: list[StructuredResumeEntryPublic],
     proj_entries: list[StructuredResumeEntryPublic],
 ) -> tuple[list[StructuredResumeEntryPublic], list[StructuredResumeEntryPublic]]:
-    """Deduplicate identical/overlapping entries appearing in both Experience and Projects."""
-    kept_proj: list[StructuredResumeEntryPublic] = []
-    for proj in proj_entries:
-        matched_exp = next((e for e in exp_entries if _entries_duplicate(e, proj)), None)
-        if matched_exp is None:
-            kept_proj.append(proj)
-            continue
-        # Merge any extra fact citations / tech keywords onto Experience cleanly.
-        merged_fids = list(dict.fromkeys([*matched_exp.fact_ids, *proj.fact_ids]))
-        matched_exp.fact_ids = merged_fids
-        if proj.tech_line:
-            existing_tech = (
-                [t.strip() for t in matched_exp.tech_line.removeprefix("Tech:").split(",")]
-                if matched_exp.tech_line
-                else []
+    """Drop Project entries duplicating an Experience entry."""
+    if not exp_entries or not proj_entries:
+        return exp_entries, proj_entries
+
+    exp_sigs: list[str] = []
+    for e in exp_entries:
+        joined = " ".join(b.text for b in e.bullets)
+        exp_sigs.append(_norm_for_dedupe(f"{e.title_line} {joined}"))
+
+    kept_projs: list[StructuredResumeEntryPublic] = []
+    for p in proj_entries:
+        p_joined = " ".join(b.text for b in p.bullets)
+        p_norm = _norm_for_dedupe(f"{p.title_line} {p_joined}")
+        p_title_norm = _norm_for_dedupe(p.title_line.split("(", 1)[0])
+        is_dup = False
+        for e in exp_entries:
+            e_title_norm = _norm_for_dedupe(e.title_line.split("—", 1)[0].split("(", 1)[0])
+            if p_title_norm and e_title_norm and p_title_norm == e_title_norm:
+                is_dup = True
+                break
+        if not is_dup and p_norm:
+            for e_sig in exp_sigs:
+                if fuzz.token_set_ratio(p_norm, e_sig) >= 85:
+                    is_dup = True
+                    break
+        if not is_dup:
+            kept_projs.append(p)
+    return exp_entries, kept_projs
+
+
+def _dedupe_certifications_and_achievements(
+    cert_facts: Sequence[ConfirmedFact],
+    ach_facts: Sequence[ConfirmedFact],
+    other_bullets: Sequence[VerifiedTailoredLinePublic],
+) -> tuple[list[VerifiedTailoredLinePublic], list[VerifiedTailoredLinePublic]]:
+    """Keep distinct certifications and drop Achievements restating certs or work bullets (3c)."""
+    cert_lines = [
+        VerifiedTailoredLinePublic(
+            section="Certifications",
+            text=c.text,
+            fact_ids=[c.fact_id],
+            line_origin="verbatim",
+            fallback_verbatim=True,
+        )
+        for c in cert_facts
+    ]
+    cert_norms = [_norm_for_dedupe(c.text, strip_cert_words=True) for c in cert_facts]
+    bullet_norms = [_norm_for_dedupe(b.text) for b in other_bullets]
+
+    kept_achs: list[VerifiedTailoredLinePublic] = []
+    seen_ach_norms: list[str] = []
+    for ach in ach_facts:
+        ach_cert_norm = _norm_for_dedupe(ach.text, strip_cert_words=True)
+        ach_norm = _norm_for_dedupe(ach.text)
+        restates_cert = any(
+            cn
+            and ach_cert_norm
+            and (
+                cn in ach_cert_norm
+                or ach_cert_norm in cn
+                or fuzz.token_set_ratio(ach_cert_norm, cn) >= 82
             )
-            proj_tech = [t.strip() for t in proj.tech_line.removeprefix("Tech:").split(",")]
-            combined = list(dict.fromkeys([t for t in [*existing_tech, *proj_tech] if t]))
-            if combined:
-                matched_exp.tech_line = f"Tech: {', '.join(combined)}"
-    return exp_entries, kept_proj
+            for cn in cert_norms
+        )
+        restates_bullet = any(
+            bn
+            and ach_norm
+            and (len(bn) >= 12 and (bn in ach_norm or fuzz.token_set_ratio(ach_norm, bn) >= 82))
+            for bn in bullet_norms
+        )
+        restates_prior_ach = any(
+            sn and ach_norm and fuzz.token_set_ratio(ach_norm, sn) >= 85 for sn in seen_ach_norms
+        )
+        if not restates_cert and not restates_bullet and not restates_prior_ach:
+            seen_ach_norms.append(ach_norm)
+            kept_achs.append(
+                VerifiedTailoredLinePublic(
+                    section="Achievements",
+                    text=ach.text,
+                    fact_ids=[ach.fact_id],
+                    line_origin="verbatim",
+                    fallback_verbatim=True,
+                )
+            )
+    return cert_lines, kept_achs
 
 
-def _extract_bullet_skills_for_entry(
+def build_relevant_skills_group(
     *,
-    facts: Sequence[tuple[str, str, tuple[str, ...], tuple[str, ...]]],
-) -> list[tuple[str, list[str]]]:
-    """Return (skill_display, citing_fact_ids) grounded in skills or confirmed bullets."""
-    # Preserve skill display -> ordered unique fact_ids
-    skill_to_fids: dict[str, list[str]] = {}
-    canon_seen_lower: dict[str, str] = {}
+    fact_set: AtomicFactSet,
+    raw_required_skills: Sequence[str],
+    raw_preferred_skills: Sequence[str],
+) -> StructuredSkillGroupPublic | None:
+    """Build top 'Relevant skills for this role' from fact-supported matches (exact or alias)."""
+    # Index canonical skill -> all supporting fact_ids (skill facts, inferred source bullets, work).
+    canon_to_fids: dict[str, list[str]] = {}
+    for fact in fact_set.facts:
+        for sk in fact.skills:
+            c_low = sk.lower()
+            canon_to_fids.setdefault(c_low, [])
+            if fact.fact_id not in canon_to_fids[c_low]:
+                canon_to_fids[c_low].append(fact.fact_id)
+        for sfid in fact.source_fact_ids:
+            for sk in fact.skills:
+                c_low = sk.lower()
+                if sfid not in canon_to_fids[c_low]:
+                    canon_to_fids[c_low].append(sfid)
 
-    def _register(display: str, fid: str, canon_override: str | None = None) -> None:
-        canon_key = (canon_override or normalize_skill_token(display) or display).strip().lower()
-        if not canon_key:
-            return
-        if canon_key not in canon_seen_lower:
-            canon_seen_lower[canon_key] = display
-            skill_to_fids[canon_key] = [fid]
-        else:
-            if fid not in skill_to_fids[canon_key]:
-                skill_to_fids[canon_key].append(fid)
+    matched_terms: list[str] = []
+    seen_terms_low: set[str] = set()
+    all_fids: list[str] = []
 
-    for fid, raw_text, fact_skills, entry_tech in facts:
-        for t in entry_tech:
-            norm = normalize_skill_token(t)
-            # Keep literal acronym like JWT or Groq API when explicit, mapped under canon_key.
-            disp = (
-                t.strip()
-                if len(t.strip()) <= 16 and t.strip().upper() == t.strip()
-                else (norm or t.strip())
+    for raw_kw in [*raw_required_skills, *raw_preferred_skills]:
+        kw = re.sub(r"\s+", " ", raw_kw.strip())
+        if not kw or kw.lower() in seen_terms_low:
+            continue
+        kw_canon_low = normalize_skill_token(kw).lower()
+        supporting = canon_to_fids.get(kw_canon_low) or canon_to_fids.get(kw.lower())
+        if not supporting:
+            continue
+        seen_terms_low.add(kw.lower())
+        matched_terms.append(kw)
+        for fid in supporting:
+            if fid not in all_fids:
+                all_fids.append(fid)
+
+    if not matched_terms:
+        return None
+    return StructuredSkillGroupPublic(
+        category_label="Relevant skills for this role",
+        skills=matched_terms,
+        fact_ids=all_fids,
+    )
+
+
+def build_role_aligned_summary(
+    *,
+    fact_set: AtomicFactSet,
+    job_keywords: Sequence[str],
+    relevant_skills: StructuredSkillGroupPublic | None,
+) -> list[VerifiedTailoredLinePublic]:
+    """Rebuild factual role-aligned Summary dropping stored 'Seeking/Looking for' objectives."""
+    edu_fact = next((f for f in fact_set.facts if f.category == "education"), None)
+    work_facts = [f for f in fact_set.facts if f.category in {"experience", "project"}]
+    job_kw_low = {normalize_skill_token(k).lower() for k in job_keywords if k.strip()}
+
+    # If candidate already has a non-objective summary whose skills align with the role, use it.
+    summary_fact = fact_set.fact_map.get("summary:0")
+    if summary_fact is not None and not is_objective_statement(summary_fact.text):
+        sum_skills = {s.lower() for s in summary_fact.skills}
+        # Only reuse verbatim summary directly if no job mismatch or already matched.
+        if not job_kw_low or (sum_skills & job_kw_low):
+            aligned_sum = align_text_to_job_terminology(
+                summary_fact.text,
+                fact=summary_fact,
+                job_keywords=job_keywords,
             )
-            _register(disp, fid, canon_override=norm or t)
-        for sk in fact_skills:
-            _register(sk, fid, canon_override=sk)
-        for sk in extract_taxonomy_skills(raw_text):
-            _register(sk, fid, canon_override=sk)
+            return [
+                VerifiedTailoredLinePublic(
+                    section="Summary",
+                    text=fix_article_grammar(aligned_sum),
+                    fact_ids=[summary_fact.fact_id],
+                    line_origin="verbatim",
+                    fallback_verbatim=True,
+                )
+            ]
 
-    return [(canon_seen_lower[k], fids) for k, fids in skill_to_fids.items()]
+    # Deterministic rebuild strictly from verified facts around the job (no objective text).
+    clauses: list[str] = []
+    fids: list[str] = []
+    if edu_fact is not None:
+        clauses.append(edu_fact.text)
+        fids.append(edu_fact.fact_id)
+    elif summary_fact is not None and not is_objective_statement(summary_fact.text):
+        clauses.append(summary_fact.text.rstrip("."))
+        fids.append(summary_fact.fact_id)
+
+    matched_terms = relevant_skills.skills[:3] if relevant_skills is not None else []
+    if matched_terms and relevant_skills is not None:
+        for fid in relevant_skills.fact_ids:
+            if fid not in fids:
+                fids.append(fid)
+        clauses.append(f"confirmed experience in {', '.join(matched_terms)}")
+    else:
+        # Poor-fit / zero-keyword-overlap fallback: state top confirmed factual background cleanly.
+        top_skills = [
+            f.skill_display_name or f.text for f in fact_set.facts if f.category == "skill"
+        ][:3]
+        top_skill_fids = [f.fact_id for f in fact_set.facts if f.category == "skill"][:3]
+        if top_skills:
+            for fid in top_skill_fids:
+                if fid not in fids:
+                    fids.append(fid)
+            clauses.append(f"confirmed background in {', '.join(top_skills)}")
+
+    if work_facts and len(fids) < 5:
+        best_work = sorted(
+            work_facts,
+            key=lambda wf: len({s.lower() for s in wf.skills} & job_kw_low),
+            reverse=True,
+        )[0]
+        if best_work.fact_id not in fids:
+            fids.append(best_work.fact_id)
+        if best_work.entry_title:
+            clauses.append(f"applied work on {best_work.entry_title}")
+
+    if not clauses or not fids:
+        return []
+
+    if len(clauses) == 1:
+        summary_sentence = f"{clauses[0]}."
+    elif len(clauses) == 2:
+        summary_sentence = f"{clauses[0]} with {clauses[1]}."
+    else:
+        summary_sentence = f"{clauses[0]} with {clauses[1]} and {clauses[2]}."
+
+    return [
+        VerifiedTailoredLinePublic(
+            section="Summary",
+            text=fix_article_grammar(summary_sentence),
+            fact_ids=fids,
+            line_origin="rewritten",
+            fallback_verbatim=False,
+        )
+    ]
 
 
 def build_skill_groups(
@@ -205,49 +417,65 @@ def build_skill_groups(
     fact_set: AtomicFactSet,
     cited_bullets: Sequence[VerifiedTailoredLinePublic],
     job_keywords: Sequence[str],
-    include_bullet_derived_skills: bool,
+    include_bullet_derived_skills: bool = True,
 ) -> list[StructuredSkillGroupPublic]:
-    """Build grouped Skills section from confirmed profile skills + cited confirmed bullets."""
+    """Group explicit and bullet-derived confirmed skills (citing bullet & inferred fact_ids)."""
     job_kw_low = {normalize_skill_token(k).lower() for k in job_keywords if k.strip()}
+    skill_facts_map: dict[str, list[str]] = {}
+    display_map: dict[str, str] = {}
 
-    # Always include verbatim confirmed profile skill:* facts.
-    entries_source: list[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = []
     for f in fact_set.facts:
         if f.category == "skill":
-            disp = f.skill_display_name or f.text
-            entries_source.append((f.fact_id, disp, f.skills, (disp,)))
+            canon = f.text
+            c_low = canon.lower()
+            skill_facts_map.setdefault(c_low, [])
+            for fid in [f.fact_id, *f.source_fact_ids]:
+                if fid not in skill_facts_map[c_low]:
+                    skill_facts_map[c_low].append(fid)
+            display_map.setdefault(c_low, f.skill_display_name or canon)
 
     if include_bullet_derived_skills:
-        cited_fids = {fid for b in cited_bullets for fid in b.fact_ids}
-        for fid in sorted(cited_fids):
-            bullet_fact = fact_set.fact_map.get(fid)
-            if bullet_fact is None or bullet_fact.category not in {
-                "experience",
-                "project",
-                "summary",
-            }:
+        for bullet in cited_bullets:
+            cited_fids = list(dict.fromkeys(bullet.fact_ids))
+            if not cited_fids:
                 continue
-            entries_source.append(
-                (bullet_fact.fact_id, bullet_fact.text, bullet_fact.skills, bullet_fact.entry_tech)
-            )
+            found_here: list[str] = list(extract_taxonomy_skills(bullet.text))
+            for fid in cited_fids:
+                src = fact_set.fact_map.get(fid)
+                if src is not None:
+                    found_here.extend(src.skills)
+                    for t in src.entry_tech:
+                        norm_t = normalize_skill_token(t)
+                        if norm_t:
+                            found_here.append(norm_t)
+            for sk in found_here:
+                c_low = sk.lower()
+                skill_facts_map.setdefault(c_low, [])
+                for fid in cited_fids:
+                    if fid not in skill_facts_map[c_low]:
+                        skill_facts_map[c_low].append(fid)
+                display_map.setdefault(c_low, sk)
 
-    pairs = _extract_bullet_skills_for_entry(facts=entries_source)
-    if not pairs:
+    if not skill_facts_map:
         return []
+
+    pairs: list[tuple[str, list[str]]] = [
+        (display_map[c_low], fids) for c_low, fids in skill_facts_map.items() if fids
+    ]
 
     by_category: dict[str, list[tuple[str, list[str], bool]]] = {}
     categorized_count = 0
     for disp, fids in pairs:
-        cat_label = get_skill_category_label(disp)
-        if cat_label is None:
-            cat_label = "Other"
+        if is_soft_skill(disp):
+            cat_label = "Soft Skills"
         else:
+            cat_label = get_skill_category_label(disp) or "Other"
+        if cat_label != "Other":
             categorized_count += 1
         is_job_match = normalize_skill_token(disp).lower() in job_kw_low
         by_category.setdefault(cat_label, []).append((disp, fids, is_job_match))
 
     if categorized_count < 2 and len(by_category) <= 1:
-        # Uncategorized fallback: one clean comma-separated row.
         ordered = sorted(
             pairs, key=lambda item: normalize_skill_token(item[0]).lower() not in job_kw_low
         )
@@ -260,7 +488,6 @@ def build_skill_groups(
             )
         ]
 
-    # Order groups with job-matching skills first, then canonical taxonomy order.
     order_idx = {lbl: i for i, lbl in enumerate(CATEGORY_DISPLAY_ORDER)}
     sorted_groups = sorted(
         by_category.items(),
@@ -291,16 +518,27 @@ def _group_entries_from_facts_and_lines(
     lines: Sequence[VerifiedTailoredLinePublic],
     job_keywords: Sequence[str],
     reorder_by_relevance: bool,
+    align_aliases: bool,
 ) -> list[StructuredResumeEntryPublic]:
-    """Assemble clean Title + Tech + Bullets blocks for Experience or Projects."""
+    """Assemble clean Title + Tech + Skills-used + sorted Bullets for Experience or Projects."""
     job_kw_low = {normalize_skill_token(k).lower() for k in job_keywords if k.strip()}
 
-    # Index generated lines per entry_key (based on cited fact_id -> fact.entry_key).
     bullets_by_entry: dict[str, list[VerifiedTailoredLinePublic]] = {}
     for ln in lines:
+        primary_fact = next(
+            (fact_set.fact_map[fid] for fid in ln.fact_ids if fid in fact_set.fact_map),
+            None,
+        )
+        text_out = fix_article_grammar(strip_raw_tech_markers(ln.text))
+        if align_aliases:
+            text_out = align_text_to_job_terminology(
+                text_out,
+                fact=primary_fact,
+                job_keywords=job_keywords,
+            )
         ln_clean = VerifiedTailoredLinePublic(
             section=ln.section,
-            text=fix_article_grammar(strip_raw_tech_markers(ln.text)),
+            text=text_out,
             fact_ids=list(ln.fact_ids),
             line_origin=ln.line_origin,
             fallback_verbatim=ln.fallback_verbatim,
@@ -317,7 +555,6 @@ def _group_entries_from_facts_and_lines(
         if matched_entry_key:
             bullets_by_entry.setdefault(matched_entry_key, []).append(ln_clean)
 
-    # Preserve canonical entry inventory so NO matching entry is lost.
     entries_meta: dict[str, list[str]] = {}
     for f in fact_set.facts:
         if f.category == category and f.entry_key:
@@ -327,21 +564,39 @@ def _group_entries_from_facts_and_lines(
     for idx, (entry_key, entry_fids) in enumerate(entries_meta.items()):
         first_fact = fact_set.fact_map[entry_fids[0]]
         entry_bullets = bullets_by_entry.get(entry_key, [])
-        # Keep any fact bullet missing from LLM output verbatim so zero matching facts drop.
         cited_in_entry = {fid for b in entry_bullets for fid in b.fact_ids}
         for fid in entry_fids:
             if fid not in cited_in_entry:
                 orig = fact_set.fact_map[fid]
+                text_out = fix_article_grammar(orig.text)
+                if align_aliases:
+                    text_out = align_text_to_job_terminology(
+                        text_out,
+                        fact=orig,
+                        job_keywords=job_keywords,
+                    )
                 entry_bullets.append(
                     VerifiedTailoredLinePublic(
                         section="Experience" if category == "experience" else "Projects",
-                        text=fix_article_grammar(orig.text),
+                        text=text_out,
                         fact_ids=[fid],
                         line_origin="verbatim",
                         fallback_verbatim=True,
                         entry_key=entry_key,
                     )
                 )
+
+        if reorder_by_relevance and len(entry_bullets) > 1:
+            scored_bullets: list[tuple[int, int, VerifiedTailoredLinePublic]] = []
+            for b_idx, b in enumerate(entry_bullets):
+                b_skills = {s.lower() for s in extract_taxonomy_skills(b.text)}
+                for bf_id in b.fact_ids:
+                    bf = fact_set.fact_map.get(bf_id)
+                    if bf is not None:
+                        b_skills.update(s.lower() for s in bf.skills)
+                scored_bullets.append((len(b_skills & job_kw_low), -b_idx, b))
+            scored_bullets.sort(key=lambda row: (row[0], row[1]), reverse=True)
+            entry_bullets = [row[2] for row in scored_bullets]
 
         if category == "experience":
             title_parts = [p for p in (first_fact.entry_title, first_fact.entry_org) if p]
@@ -353,17 +608,29 @@ def _group_entries_from_facts_and_lines(
             if first_fact.entry_org:
                 title_line = f"{title_line} ({first_fact.entry_org})"
 
-        tech_items = list(
+        raw_skills_items = list(
             dict.fromkeys(
                 t for fid in entry_fids for t in fact_set.fact_map[fid].entry_tech if t.strip()
             )
         )
+        # Split strictly into technical stack vs soft skills (3d).
+        tech_items: list[str] = []
+        soft_items: list[str] = []
+        for item in raw_skills_items:
+            if is_soft_skill(item):
+                if item not in soft_items:
+                    soft_items.append(item)
+            else:
+                norm_tech = normalize_skill_token(item) if align_aliases else item
+                if norm_tech and norm_tech not in tech_items:
+                    tech_items.append(norm_tech)
+
         tech_line = f"Tech: {', '.join(tech_items)}" if tech_items else None
+        role_skills_line = f"Skills used: {', '.join(soft_items)}" if soft_items else None
         all_entry_fids = list(
             dict.fromkeys([*entry_fids, *(fid for b in entry_bullets for fid in b.fact_ids)])
         )
 
-        # Relevance score for job-first ordering.
         entry_sk_low = {sk.lower() for fid in entry_fids for sk in fact_set.fact_map[fid].skills}
         entry_sk_low.update(normalize_skill_token(t).lower() for t in tech_items)
         relevance = len(entry_sk_low & job_kw_low)
@@ -375,6 +642,7 @@ def _group_entries_from_facts_and_lines(
                     entry_key=entry_key,
                     title_line=title_line,
                     tech_line=tech_line,
+                    role_skills_line=role_skills_line,
                     bullets=entry_bullets,
                     fact_ids=all_entry_fids,
                 ),
@@ -391,10 +659,14 @@ def build_structured_resume(
     fact_set: AtomicFactSet,
     resume_lines: Sequence[VerifiedTailoredLinePublic],
     job_keywords: Sequence[str],
+    raw_required_skills: Sequence[str] = (),
+    raw_preferred_skills: Sequence[str] = (),
     include_bullet_derived_skills: bool = True,
     reorder_by_relevance: bool = True,
+    rebuild_role_summary: bool = True,
+    align_aliases: bool = True,
 ) -> StructuredResumePublic:
-    """Assemble the complete deduplicated, single-column ATS StructuredResumePublic."""
+    """Assemble deduplicated, single-column, fully traceable StructuredResumePublic."""
     header_parts = [
         p
         for p in (
@@ -407,28 +679,15 @@ def build_structured_resume(
     link_parts = [url for _, url in fact_set.contact.links[:3]]
     contact_line = " | ".join([*header_parts, *link_parts])
 
-    summary_lines = [
-        VerifiedTailoredLinePublic(
-            section="Summary",
-            text=fix_article_grammar(ln.text),
-            fact_ids=list(ln.fact_ids),
-            line_origin=ln.line_origin,
-            fallback_verbatim=ln.fallback_verbatim,
+    relevant_skills = (
+        build_relevant_skills_group(
+            fact_set=fact_set,
+            raw_required_skills=raw_required_skills,
+            raw_preferred_skills=raw_preferred_skills,
         )
-        for ln in resume_lines
-        if ln.section == "Summary"
-    ]
-    if not summary_lines and "summary:0" in fact_set.fact_map:
-        sfact = fact_set.fact_map["summary:0"]
-        summary_lines = [
-            VerifiedTailoredLinePublic(
-                section="Summary",
-                text=fix_article_grammar(sfact.text),
-                fact_ids=[sfact.fact_id],
-                line_origin="verbatim",
-                fallback_verbatim=True,
-            )
-        ]
+        if (raw_required_skills or raw_preferred_skills)
+        else None
+    )
 
     exp_lines = [ln for ln in resume_lines if ln.section == "Experience"]
     proj_lines = [ln for ln in resume_lines if ln.section == "Projects"]
@@ -439,6 +698,7 @@ def build_structured_resume(
         lines=exp_lines,
         job_keywords=job_keywords,
         reorder_by_relevance=reorder_by_relevance,
+        align_aliases=align_aliases,
     )
     proj_entries = _group_entries_from_facts_and_lines(
         category="project",
@@ -446,8 +706,31 @@ def build_structured_resume(
         lines=proj_lines,
         job_keywords=job_keywords,
         reorder_by_relevance=reorder_by_relevance,
+        align_aliases=align_aliases,
     )
     exp_entries, proj_entries = dedupe_experience_and_projects(exp_entries, proj_entries)
+
+    if rebuild_role_summary:
+        summary_lines = build_role_aligned_summary(
+            fact_set=fact_set,
+            job_keywords=job_keywords,
+            relevant_skills=relevant_skills,
+        )
+    else:
+        raw_sum = fact_set.fact_map.get("summary:0")
+        summary_lines = (
+            [
+                VerifiedTailoredLinePublic(
+                    section="Summary",
+                    text=fix_article_grammar(raw_sum.text),
+                    fact_ids=[raw_sum.fact_id],
+                    line_origin="verbatim",
+                    fallback_verbatim=True,
+                )
+            ]
+            if raw_sum is not None
+            else []
+        )
 
     all_active_bullets = [
         *[b for e in exp_entries for b in e.bullets],
@@ -466,32 +749,17 @@ def build_structured_resume(
         for f in fact_set.facts
         if f.category == "education"
     ]
-    cert_lines = [
-        VerifiedTailoredLinePublic(
-            section="Certifications",
-            text=f.text,
-            fact_ids=[f.fact_id],
-            line_origin="verbatim",
-            fallback_verbatim=True,
-        )
-        for f in fact_set.facts
-        if f.category == "certification"
-    ]
-    ach_lines = [
-        VerifiedTailoredLinePublic(
-            section="Achievements",
-            text=f.text,
-            fact_ids=[f.fact_id],
-            line_origin="verbatim",
-            fallback_verbatim=True,
-        )
-        for f in fact_set.facts
-        if f.category == "achievement"
-    ]
+    cert_facts = [f for f in fact_set.facts if f.category == "certification"]
+    ach_facts = [f for f in fact_set.facts if f.category == "achievement"]
+    cert_lines, ach_lines = _dedupe_certifications_and_achievements(
+        cert_facts, ach_facts, all_active_bullets
+    )
 
     return StructuredResumePublic(
         full_name=fact_set.contact.full_name,
         contact_line=contact_line,
+        contact_fact_ids=["contact:0"],
+        relevant_skills=relevant_skills,
         summary_lines=summary_lines,
         skill_groups=skill_groups,
         experience_entries=exp_entries,
@@ -503,20 +771,10 @@ def build_structured_resume(
 
 
 def build_baseline_structured_resume(fact_set: AtomicFactSet) -> StructuredResumePublic:
-    """Build untailored baseline StructuredResumePublic on the exact same ATS template."""
+    """Build untailored baseline StructuredResumePublic (no alias normalization or role summary)."""
     baseline_lines: list[VerifiedTailoredLinePublic] = []
     for f in fact_set.facts:
-        if f.category == "summary":
-            baseline_lines.append(
-                VerifiedTailoredLinePublic(
-                    section="Summary",
-                    text=f.text,
-                    fact_ids=[f.fact_id],
-                    line_origin="verbatim",
-                    fallback_verbatim=True,
-                )
-            )
-        elif f.category == "experience":
+        if f.category == "experience":
             baseline_lines.append(
                 VerifiedTailoredLinePublic(
                     section="Experience",
@@ -544,14 +802,20 @@ def build_baseline_structured_resume(fact_set: AtomicFactSet) -> StructuredResum
         job_keywords=(),
         include_bullet_derived_skills=False,
         reorder_by_relevance=False,
+        rebuild_role_summary=False,
+        align_aliases=False,
     )
 
 
 def render_structured_resume_text(structured: StructuredResumePublic) -> str:
-    """Render single-column plain-text ATS resume."""
+    """Render single-column plain-text ATS resume (Relevant skills right at top)."""
     chunks: list[str] = [structured.full_name]
     if structured.contact_line:
         chunks.append(structured.contact_line)
+
+    if structured.relevant_skills and structured.relevant_skills.skills:
+        chunks.append("\nRELEVANT SKILLS FOR THIS ROLE")
+        chunks.append(", ".join(structured.relevant_skills.skills))
 
     if structured.summary_lines:
         chunks.append("\nSUMMARY")
@@ -572,6 +836,8 @@ def render_structured_resume_text(structured: StructuredResumePublic) -> str:
             chunks.append(exp.title_line)
             if exp.tech_line:
                 chunks.append(exp.tech_line)
+            if exp.role_skills_line:
+                chunks.append(exp.role_skills_line)
             for b in exp.bullets:
                 chunks.append(f"* {b.text}")
 
@@ -581,6 +847,8 @@ def render_structured_resume_text(structured: StructuredResumePublic) -> str:
             chunks.append(proj.title_line)
             if proj.tech_line:
                 chunks.append(proj.tech_line)
+            if proj.role_skills_line:
+                chunks.append(proj.role_skills_line)
             for b in proj.bullets:
                 chunks.append(f"* {b.text}")
 
@@ -603,10 +871,14 @@ def render_structured_resume_text(structured: StructuredResumePublic) -> str:
 
 
 def render_structured_resume_markdown(structured: StructuredResumePublic) -> str:
-    """Render single-column Markdown ATS resume matching the exact text/DOCX/PDF structure."""
+    """Render single-column Markdown ATS resume matching exact text/DOCX/PDF structure."""
     chunks: list[str] = [f"# {structured.full_name}"]
     if structured.contact_line:
         chunks.append(structured.contact_line)
+
+    if structured.relevant_skills and structured.relevant_skills.skills:
+        chunks.append("\n## Relevant Skills for This Role")
+        chunks.append(", ".join(structured.relevant_skills.skills))
 
     if structured.summary_lines:
         chunks.append("\n## Summary")
@@ -627,6 +899,8 @@ def render_structured_resume_markdown(structured: StructuredResumePublic) -> str
             chunks.append(f"### {exp.title_line}")
             if exp.tech_line:
                 chunks.append(f"*{exp.tech_line}*")
+            if exp.role_skills_line:
+                chunks.append(f"*{exp.role_skills_line}*")
             for b in exp.bullets:
                 chunks.append(f"- {b.text}")
 
@@ -636,6 +910,8 @@ def render_structured_resume_markdown(structured: StructuredResumePublic) -> str
             chunks.append(f"### {proj.title_line}")
             if proj.tech_line:
                 chunks.append(f"*{proj.tech_line}*")
+            if proj.role_skills_line:
+                chunks.append(f"*{proj.role_skills_line}*")
             for b in proj.bullets:
                 chunks.append(f"- {b.text}")
 
@@ -662,6 +938,16 @@ def flatten_structured_resume_lines(
 ) -> list[VerifiedTailoredLinePublic]:
     """Flatten StructuredResumePublic sections into ordered citation-backed lines."""
     lines: list[VerifiedTailoredLinePublic] = []
+    if structured.relevant_skills and structured.relevant_skills.skills:
+        lines.append(
+            VerifiedTailoredLinePublic(
+                section="Relevant skills for this role",
+                text=", ".join(structured.relevant_skills.skills),
+                fact_ids=list(structured.relevant_skills.fact_ids),
+                line_origin="verbatim",
+                fallback_verbatim=True,
+            )
+        )
     lines.extend(structured.summary_lines)
     for grp in structured.skill_groups:
         txt = (

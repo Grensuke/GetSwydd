@@ -622,6 +622,37 @@ class PostgresDailyBudgetStore:
                 f"{pool_key} daily token budget storage is unavailable; failing closed."
             ) from exc
 
+    async def inspect_token_pool(
+        self,
+        pool_key: str,
+        *,
+        daily_token_cap: int,
+        utc_day: date | None = None,
+    ) -> tuple[int, int, str, bool]:
+        """Return (remaining_tokens, daily_cap, reset_at_iso, exhausted) for pool_key."""
+        target_day = utc_day or datetime.now(UTC).date()
+        reset_dt = datetime(
+            target_day.year, target_day.month, target_day.day, tzinfo=UTC
+        ) + timedelta(days=1)
+        cap = max(0, int(daily_token_cap))
+        factory = self._session_factory_provider()
+        try:
+            async with factory() as session:
+                row = (
+                    await session.execute(
+                        select(LLMDailyBudget).where(
+                            LLMDailyBudget.utc_day == target_day,
+                            LLMDailyBudget.provider == pool_key,
+                        )
+                    )
+                ).scalar_one_or_none()
+                used = int(row.spent_tokens) + int(row.reserved_tokens) if row is not None else 0
+        except SQLAlchemyError:
+            used = 0
+        remaining = max(0, cap - used)
+        exhausted = remaining <= 0
+        return remaining, cap, reset_dt.isoformat(), exhausted
+
     async def _finalize_tokens(
         self,
         reservation: TokenBudgetReservation,
