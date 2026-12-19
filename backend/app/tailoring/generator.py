@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import io
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
+
+import pdfplumber
 
 from app.core.config import Settings
 from app.core.logging import get_logger
@@ -30,6 +35,7 @@ from app.tailoring.ats_score import (
     _text_contains_literal_keyword,
     compute_ats_score,
 )
+from app.tailoring.exporter import render_tailored_resume_pdf
 from app.tailoring.facts import (
     AtomicFactSet,
     CandidateContact,
@@ -46,6 +52,7 @@ from app.tailoring.formatter import (
 from app.tailoring.selector import (
     SelectedFactsPlan,
     build_verbatim_cover_letter_body,
+    clean_cover_letter_clause,
     render_cover_letter_framing,
 )
 from app.tailoring.taxonomy import extract_taxonomy_skills
@@ -54,7 +61,8 @@ from app.tailoring.verifier import verify_line
 logger = get_logger(__name__)
 
 TAILOR_GROQ_POOL_KEY = "groq:tailor"
-NO_IMPROVEMENT_MSG = "No improvement possible: you don't have these required skills"
+MSG_ALREADY_COVERED = "Your resume already covers every keyword the job lists"
+MSG_MISSING_REQUIRED = "You are missing these required skills; GetSwydd will not add them"
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,9 +80,14 @@ class TailoringGenerationResult:
     cover_letter_full_text: str
     ats_before: AtsScoreResult
     ats_after: AtsScoreResult
+    newly_matched_keywords: list[str]
     no_improvement_possible: bool
     status_message: str | None
     first_pass_failure_rate: float
+    pool_remaining_tokens: int
+    pool_daily_limit: int
+    pool_reset_at: str
+    pool_exhausted: bool
     provider: str
     model: str
     prompt_version: str
@@ -82,6 +95,33 @@ class TailoringGenerationResult:
     output_tokens: int
     used_fallback: bool
     fallback_reason: str | None
+
+
+def _default_reset_iso_and_label() -> tuple[str, str]:
+    now = datetime.now(UTC)
+    reset_utc = datetime(now.year, now.month, now.day, tzinfo=UTC) + timedelta(days=1)
+    ist_reset = reset_utc + timedelta(hours=5, minutes=30)
+    return (
+        reset_utc.isoformat(),
+        f"{ist_reset.strftime('%H:%M')} IST ({reset_utc.strftime('%H:%M')} UTC)",
+    )
+
+
+def _format_reset_label(reset_iso: str) -> str:
+    try:
+        dt = datetime.fromisoformat(reset_iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        ist_dt = dt.astimezone(UTC) + timedelta(hours=5, minutes=30)
+        return f"{ist_dt.strftime('%H:%M')} IST ({dt.astimezone(UTC).strftime('%H:%M')} UTC)"
+    except ValueError:
+        return "midnight UTC"
+
+
+def extract_pdf_text(pdf_bytes: bytes) -> str:
+    """Extract selectable plain text from rendered resume PDF for ATS parity scoring."""
+    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        return "\n".join((page.extract_text() or "") for page in pdf.pages).strip()
 
 
 def render_tailored_resume_text(
@@ -102,6 +142,7 @@ def render_tailored_resume_text(
 
     by_section: dict[str, list[str]] = {}
     section_order = [
+        "Relevant skills for this role",
         "Summary",
         "Skills",
         "Experience",
@@ -185,6 +226,24 @@ def _clean_verified_text(text: str) -> str:
     return fix_article_grammar(strip_raw_tech_markers(text.strip()))
 
 
+def _looks_like_raw_bullet_paste(text: str, fact_set: AtomicFactSet, fact_ids: list[str]) -> bool:
+    if "[tech:" in text.lower():
+        return True
+    # Detect unedited "<Name>, <tagline> - <verb>..." appositive dumps inside cover letter lines.
+    if re.search(r",\s*[^,]{5,60}\s+[-\u2013\u2014]\s+", text):
+        return True
+    for fid in fact_ids:
+        f = fact_set.fact_map.get(fid)
+        if (
+            f is not None
+            and f.category in {"experience", "project"}
+            and len(f.text) > 85
+            and f.text.strip().rstrip(".") in text
+        ):
+            return True
+    return False
+
+
 def _verify_and_finalize_batch(
     *,
     proposed: TailoringLLMOutput,
@@ -241,7 +300,7 @@ def _verify_and_finalize_batch(
                         if fid in fact_set.fact_map
                         and fact_set.fact_map[fid].user_id == user_id
                         and fid not in emitted_fallback_fids
-                        and fact_set.fact_map[fid].category in {"summary", "experience", "project"}
+                        and fact_set.fact_map[fid].category in {"experience", "project"}
                     ),
                     None,
                 )
@@ -275,6 +334,23 @@ def _verify_and_finalize_batch(
     for idx, line in enumerate(proposed.cover_letter_body_lines):
         cleaned_cl = _clean_verified_text(line.text)
         para = line.paragraph if line.paragraph in (1, 2) else (1 if idx == 0 else 2)
+        if _looks_like_raw_bullet_paste(cleaned_cl, fact_set, list(line.fact_ids)):
+            primary_cl = next(
+                (fact_set.fact_map[fid] for fid in line.fact_ids if fid in fact_set.fact_map),
+                None,
+            )
+            if primary_cl is not None:
+                clause = clean_cover_letter_clause(primary_cl.text, primary_cl.entry_title or "")
+                if clause:
+                    if primary_cl.entry_title:
+                        cleaned_cl = fix_article_grammar(
+                            f"In my {primary_cl.entry_title} project, I {clause}."
+                            if primary_cl.category == "project"
+                            else f"During my {primary_cl.entry_title} role, I {clause}."
+                        )
+                    else:
+                        cleaned_cl = fix_article_grammar(f"In my prior work, I {clause}.")
+
         verdict = verify_line(
             section="Cover Letter",
             text=cleaned_cl,
@@ -312,10 +388,20 @@ def _verify_and_finalize_batch(
                 cl_resolution: Literal["replaced_with_verbatim_fact", "dropped"]
                 if replacement_fact is not None:
                     emitted_fallback_fids.add(f"cl:{replacement_fact.fact_id}")
+                    clause = clean_cover_letter_clause(
+                        replacement_fact.text, replacement_fact.entry_title or ""
+                    )
+                    templated_txt = (
+                        fix_article_grammar(
+                            f"In my {replacement_fact.entry_title} work, I {clause}."
+                        )
+                        if replacement_fact.entry_title and clause
+                        else _clean_verified_text(replacement_fact.text)
+                    )
                     verified_cover.append(
                         VerifiedTailoredLinePublic(
                             section="Cover Letter",
-                            text=_clean_verified_text(replacement_fact.text),
+                            text=templated_txt,
                             fact_ids=[replacement_fact.fact_id],
                             line_origin="verbatim",
                             fallback_verbatim=True,
@@ -397,21 +483,26 @@ def _ensure_cover_letter_body(
     cover_lines: list[VerifiedTailoredLinePublic],
     selected: SelectedFactsPlan,
 ) -> list[VerifiedTailoredLinePublic]:
+    fallback_items = build_verbatim_cover_letter_body(selected)
     if cover_lines:
         has_p1 = any((ln.paragraph or 1) == 1 for ln in cover_lines)
         has_p2 = any(ln.paragraph == 2 for ln in cover_lines)
-        if has_p1 and has_p2:
-            return cover_lines
-        fallback_items = build_verbatim_cover_letter_body(selected)
+        has_edu = any(any(fid.startswith("edu:") for fid in ln.fact_ids) for ln in cover_lines)
         out = list(cover_lines)
         for item in fallback_items:
             para = _extract_para_num(item.get("paragraph"))
-            if (para == 1 and not has_p1) or (para == 2 and not has_p2):
+            fids = [str(fid) for fid in item["fact_ids"]]  # type: ignore[attr-defined]
+            is_edu_item = any(fid.startswith("edu:") for fid in fids)
+            if (
+                (para == 1 and not has_p1)
+                or (para == 2 and not has_p2)
+                or (is_edu_item and not has_edu)
+            ):
                 out.append(
                     VerifiedTailoredLinePublic(
                         section="Cover Letter",
                         text=_clean_verified_text(str(item["text"])),
-                        fact_ids=[str(fid) for fid in item["fact_ids"]],  # type: ignore[attr-defined]
+                        fact_ids=fids,
                         line_origin="verbatim",
                         fallback_verbatim=True,
                         paragraph=para,
@@ -419,8 +510,10 @@ def _ensure_cover_letter_body(
                 )
                 if para == 1:
                     has_p1 = True
-                else:
+                if para == 2:
                     has_p2 = True
+                if is_edu_item:
+                    has_edu = True
         return out
 
     return [
@@ -432,7 +525,7 @@ def _ensure_cover_letter_body(
             fallback_verbatim=True,
             paragraph=_extract_para_num(item.get("paragraph")),
         )
-        for item in build_verbatim_cover_letter_body(selected)
+        for item in fallback_items
     ]
 
 
@@ -444,6 +537,7 @@ async def _call_tailoring_with_budget(
     privacy_ctx: LLMPrivacyContext,
     budget_store: PostgresDailyBudgetStore | None,
 ) -> tuple[TailoringLLMOutput, str, str, int, int]:
+    """Reserve strictly from dedicated groq:tailor allotment so search/rerank never starve it."""
     est_tokens = (
         estimate_tokens(
             SYSTEM_PROMPT + "\n" + user_content,
@@ -453,22 +547,12 @@ async def _call_tailoring_with_budget(
         + settings.tailoring_max_reasoning_tokens
     )
     pool_res: TokenBudgetReservation | None = None
-    global_res: TokenBudgetReservation | None = None
     if budget_store is not None:
         pool_res = await budget_store.reserve_tokens(
             pool_key=TAILOR_GROQ_POOL_KEY,
             estimated_tokens=est_tokens,
             daily_token_cap=settings.tailoring_daily_llm_tokens,
         )
-        try:
-            global_res = await budget_store.reserve_tokens(
-                pool_key="groq",
-                estimated_tokens=est_tokens,
-                daily_token_cap=settings.groq_tpd_limit,
-            )
-        except Exception:
-            await budget_store.release_tokens(pool_res)
-            raise
 
     ctx = LLMCallContext(
         purpose="tailor_application",
@@ -486,19 +570,13 @@ async def _call_tailoring_with_budget(
             model_override=settings.llm_primary_model_fast,
         )
     except Exception:
-        if budget_store is not None:
-            if global_res is not None:
-                await budget_store.release_tokens(global_res)
-            if pool_res is not None:
-                await budget_store.release_tokens(pool_res)
+        if budget_store is not None and pool_res is not None:
+            await budget_store.release_tokens(pool_res)
         raise
 
     used_toks = max(1, res.usage.input_tokens + res.usage.output_tokens)
-    if budget_store is not None:
-        if pool_res is not None:
-            await budget_store.settle_tokens(pool_res, actual_tokens=used_toks)
-        if global_res is not None:
-            await budget_store.settle_tokens(global_res, actual_tokens=used_toks)
+    if budget_store is not None and pool_res is not None:
+        await budget_store.settle_tokens(pool_res, actual_tokens=used_toks)
 
     return (
         res.data,
@@ -518,12 +596,13 @@ async def generate_grounded_tailoring(
     required_skills: list[str],
     preferred_skills: list[str],
     job_description_text: str = "",
+    original_resume_text: str | None = None,
     router: LLMRouter,
     settings: Settings,
     privacy_ctx: LLMPrivacyContext,
     budget_store: PostgresDailyBudgetStore | None = None,
 ) -> TailoringGenerationResult:
-    """Propose tailored editable lines via Groq ZDR only, verify, format, and guard score."""
+    """Propose tailored editable lines via dedicated Groq allotment, verify, format, and score."""
     greeting, closing = render_cover_letter_framing(
         company=job_company,
         job_title=job_title,
@@ -532,8 +611,13 @@ async def generate_grounded_tailoring(
 
     baseline_structured = build_baseline_structured_resume(fact_set)
     baseline_text = render_structured_resume_text(baseline_structured)
+    before_doc_text = (
+        original_resume_text.strip()
+        if (original_resume_text and original_resume_text.strip())
+        else baseline_text
+    )
     ats_before = compute_ats_score(
-        document_text=baseline_text,
+        document_text=before_doc_text,
         required_skills=required_skills,
         preferred_skills=preferred_skills,
         fallback_description=job_description_text,
@@ -542,20 +626,43 @@ async def generate_grounded_tailoring(
     total_in = 0
     total_out = 0
     provider = "deterministic"
-    model = "verbatim-facts-v2"
+    model = "verbatim-facts-v3"
     used_fallback = False
     fallback_reason: str | None = None
     first_pass_failure_rate = 0.0
+
+    pool_reset_iso, pool_reset_label = _default_reset_iso_and_label()
+    pool_daily_limit = settings.tailoring_daily_llm_tokens
+    pool_remaining_tokens = pool_daily_limit
+    pool_exhausted = False
+
+    if budget_store is not None and hasattr(budget_store, "inspect_token_pool"):
+        (
+            pool_remaining_tokens,
+            pool_daily_limit,
+            pool_reset_iso,
+            pool_exhausted,
+        ) = await budget_store.inspect_token_pool(
+            TAILOR_GROQ_POOL_KEY,
+            daily_token_cap=settings.tailoring_daily_llm_tokens,
+        )
+        pool_reset_label = _format_reset_label(pool_reset_iso)
 
     editable_facts = selected.llm_editable_facts
     res_lines: list[VerifiedTailoredLinePublic] = []
     cl_lines: list[VerifiedTailoredLinePublic] = []
     blocked: list[BlockedTailoredLinePublic] = []
 
-    if not editable_facts:
+    if pool_exhausted:
         used_fallback = True
         fallback_reason = (
-            "No editable summary, experience, or project facts available; built deterministically."
+            f"AI rewriting is paused until {pool_reset_label}. "
+            "This draft reorganizes your confirmed facts."
+        )
+    elif not editable_facts:
+        used_fallback = True
+        fallback_reason = (
+            "No editable experience or project facts available; built deterministically."
         )
     else:
         base_user_content = build_tailoring_user_content(
@@ -623,10 +730,8 @@ async def generate_grounded_tailoring(
                         allow_fallback_on_fail=True,
                     )
                 except (LLMBudgetExceededError, LLMError) as retry_exc:
-                    logger.info(
-                        "Tailoring retry degraded gracefully to verbatim replacement",
-                        extra={"extra_fields": {"err": type(retry_exc).__name__}},
-                    )
+                    if isinstance(retry_exc, LLMBudgetExceededError):
+                        pool_exhausted = True
                     res_lines, cl_lines, blocked, _ = _verify_and_finalize_batch(
                         proposed=draft,
                         fact_set=fact_set,
@@ -635,18 +740,40 @@ async def generate_grounded_tailoring(
                     )
         except (LLMBudgetExceededError, LLMError) as exc:
             logger.info(
-                "Tailoring degraded cleanly to deterministic verbatim builder",
+                "Tailoring degraded cleanly to deterministic builder",
                 extra={"extra_fields": {"err": type(exc).__name__}},
             )
             res_lines = []
             cl_lines = []
             blocked = []
             used_fallback = True
-            fallback_reason = (
-                "Groq tailoring token pool exhausted; built deterministically from confirmed facts."
-                if isinstance(exc, LLMBudgetExceededError)
-                else "LLM temporarily unavailable; built deterministically from confirmed facts."
-            )
+            if isinstance(exc, LLMBudgetExceededError):
+                pool_exhausted = True
+                pool_remaining_tokens = 0
+                fallback_reason = (
+                    f"AI rewriting is paused until {pool_reset_label}. "
+                    "This draft reorganizes your confirmed facts."
+                )
+            else:
+                fallback_reason = (
+                    "AI rewriting temporarily unavailable. "
+                    "This draft reorganizes your confirmed facts."
+                )
+
+    if (
+        budget_store is not None
+        and not pool_exhausted
+        and hasattr(budget_store, "inspect_token_pool")
+    ):
+        (
+            pool_remaining_tokens,
+            pool_daily_limit,
+            pool_reset_iso,
+            pool_exhausted,
+        ) = await budget_store.inspect_token_pool(
+            TAILOR_GROQ_POOL_KEY,
+            daily_token_cap=settings.tailoring_daily_llm_tokens,
+        )
 
     res_lines = _preserve_matched_keywords_per_line(
         lines=res_lines,
@@ -659,40 +786,64 @@ async def generate_grounded_tailoring(
         fact_set=fact_set,
         resume_lines=res_lines,
         job_keywords=selected.job_keywords,
+        raw_required_skills=selected.raw_required_skills,
+        raw_preferred_skills=selected.raw_preferred_skills,
         include_bullet_derived_skills=True,
         reorder_by_relevance=True,
+        rebuild_role_summary=True,
+        align_aliases=True,
     )
     resume_txt = render_structured_resume_text(structured_resume)
     resume_md = render_structured_resume_markdown(structured_resume)
     final_resume = flatten_structured_resume_lines(structured_resume)
 
+    # 1a: Score `after` directly on text extracted from exported PDF bytes.
+    exported_pdf_text = extract_pdf_text(render_tailored_resume_pdf(structured_resume))
     ats_after = compute_ats_score(
-        document_text=resume_txt,
+        document_text=exported_pdf_text or resume_txt,
         required_skills=required_skills,
         preferred_skills=preferred_skills,
         fallback_description=job_description_text,
     )
 
-    dropped_matched = set(ats_before.matched_keywords) - set(ats_after.matched_keywords)
+    # Guard against losing confirmed-profile keywords compared to baseline render.
+    ats_baseline_struct = compute_ats_score(
+        document_text=baseline_text,
+        required_skills=required_skills,
+        preferred_skills=preferred_skills,
+        fallback_description=job_description_text,
+    )
+    if (
+        ats_after.score < ats_baseline_struct.score
+        or ats_after.alias_score < ats_baseline_struct.alias_score
+    ):
+        structured_resume = baseline_structured
+        resume_txt = baseline_text
+        resume_md = render_structured_resume_markdown(baseline_structured)
+        final_resume = flatten_structured_resume_lines(baseline_structured)
+        ats_after = compute_ats_score(
+            document_text=extract_pdf_text(render_tailored_resume_pdf(baseline_structured))
+            or baseline_text,
+            required_skills=required_skills,
+            preferred_skills=preferred_skills,
+            fallback_description=job_description_text,
+        )
+
+    before_lit_low = {k.lower() for k in ats_before.matched_keywords}
+    newly_matched = [kw for kw in ats_after.matched_keywords if kw.lower() not in before_lit_low]
+
     no_improvement_possible = False
     status_message: str | None = None
-
-    if dropped_matched or ats_after.score < ats_before.score:
-        # Invariant 1b: never lose a matched keyword or regress below baseline.
-        structured_resume = baseline_structured
-        resume_txt = baseline_text
-        resume_md = render_structured_resume_markdown(baseline_structured)
-        final_resume = flatten_structured_resume_lines(baseline_structured)
-        ats_after = ats_before
-
-    if ats_after.score <= ats_before.score and len(ats_after.missing_required) > 0:
-        structured_resume = baseline_structured
-        resume_txt = baseline_text
-        resume_md = render_structured_resume_markdown(baseline_structured)
-        final_resume = flatten_structured_resume_lines(baseline_structured)
-        ats_after = ats_before
+    if ats_after.total_count > 0 and len(ats_after.missing_keywords) == 0:
         no_improvement_possible = True
-        status_message = NO_IMPROVEMENT_MSG
+        status_message = MSG_ALREADY_COVERED
+    elif (
+        ats_after.score <= ats_before.score
+        and ats_after.alias_score <= ats_before.alias_score
+        and len(ats_after.missing_required) > 0
+    ):
+        no_improvement_possible = True
+        status_message = MSG_MISSING_REQUIRED
 
     cl_txt = render_cover_letter_text(greeting=greeting, body_lines=final_cover, closing=closing)
 
@@ -703,14 +854,19 @@ async def generate_grounded_tailoring(
         cover_letter_body_lines=final_cover,
         cover_letter_closing=closing,
         blocked_lines=blocked,
-        resume_markdown=resume_md,
+        resume_markdown=md_val if (md_val := resume_md) else "",
         resume_text=resume_txt,
         cover_letter_full_text=cl_txt,
         ats_before=ats_before,
         ats_after=ats_after,
+        newly_matched_keywords=newly_matched,
         no_improvement_possible=no_improvement_possible,
         status_message=status_message,
         first_pass_failure_rate=first_pass_failure_rate,
+        pool_remaining_tokens=pool_remaining_tokens,
+        pool_daily_limit=pool_daily_limit,
+        pool_reset_at=pool_reset_iso,
+        pool_exhausted=pool_exhausted,
         provider=provider,
         model=model,
         prompt_version=PROMPT_VERSION,

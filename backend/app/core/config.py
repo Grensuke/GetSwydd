@@ -269,6 +269,7 @@ class Settings(BaseSettings):
     tailoring_max_output_tokens: int = 1_400
     tailoring_max_reasoning_tokens: int = 500
     tailoring_timeout_seconds: float = 30.0
+    tailor_use_fake_in_dev: bool = Field(default=True, alias="TAILOR_USE_FAKE_IN_DEV")
 
     @computed_field  # type: ignore[prop-decorator]
     @property

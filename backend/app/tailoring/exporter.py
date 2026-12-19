@@ -160,6 +160,12 @@ def render_tailored_resume_docx(structured: StructuredResumePublic) -> bytes:
         hr.font.size = Pt(11)
         hr.font.color.rgb = RGBColor(0x0F, 0x17, 0x2A)
 
+    if structured.relevant_skills and structured.relevant_skills.skills:
+        _add_section_heading("Relevant Skills for This Role")
+        rp = document.add_paragraph(", ".join(structured.relevant_skills.skills))
+        rp.paragraph_format.space_before = Pt(0)
+        rp.paragraph_format.space_after = Pt(4)
+
     if structured.summary_lines:
         _add_section_heading("Summary")
         for ln in structured.summary_lines:
@@ -203,6 +209,15 @@ def render_tailored_resume_docx(structured: StructuredResumePublic) -> bytes:
                 tech_run.italic = True
                 tech_run.font.size = Pt(9.5)
                 tech_run.font.color.rgb = RGBColor(0x37, 0x41, 0x51)
+            if entry.role_skills_line:
+                rs_p = document.add_paragraph()
+                rs_p.paragraph_format.space_before = Pt(0)
+                rs_p.paragraph_format.space_after = Pt(2)
+                rs_p.paragraph_format.keep_with_next = True
+                rs_run = rs_p.add_run(entry.role_skills_line)
+                rs_run.italic = True
+                rs_run.font.size = Pt(9.5)
+                rs_run.font.color.rgb = RGBColor(0x37, 0x41, 0x51)
             for b in entry.bullets:
                 bp = document.add_paragraph(
                     fix_article_grammar(strip_raw_tech_markers(b.text)),
@@ -366,6 +381,12 @@ def render_tailored_resume_pdf(structured: StructuredResumePublic) -> bytes:
         story.append(Paragraph(_xml_safe_pdf(title.upper()), heading_style))
         story.append(HRFlowable(width="100%", thickness=0.5, spaceBefore=0, spaceAfter=4))
 
+    if structured.relevant_skills and structured.relevant_skills.skills:
+        _add_sec("Relevant Skills for This Role")
+        story.append(
+            Paragraph(_xml_safe_pdf(", ".join(structured.relevant_skills.skills)), body_style)
+        )
+
     if structured.summary_lines:
         _add_sec("Summary")
         for ln in structured.summary_lines:
@@ -389,6 +410,8 @@ def render_tailored_resume_pdf(structured: StructuredResumePublic) -> bytes:
             story.append(Paragraph(_xml_safe_pdf(exp.title_line), entry_title_style))
             if exp.tech_line:
                 story.append(Paragraph(_xml_safe_pdf(exp.tech_line), tech_style))
+            if exp.role_skills_line:
+                story.append(Paragraph(_xml_safe_pdf(exp.role_skills_line), tech_style))
             for b in exp.bullets:
                 story.append(Paragraph(f"\u2022 {_xml_safe_pdf(b.text)}", bullet_style))
 
@@ -398,6 +421,8 @@ def render_tailored_resume_pdf(structured: StructuredResumePublic) -> bytes:
             story.append(Paragraph(_xml_safe_pdf(proj.title_line), entry_title_style))
             if proj.tech_line:
                 story.append(Paragraph(_xml_safe_pdf(proj.tech_line), tech_style))
+            if proj.role_skills_line:
+                story.append(Paragraph(_xml_safe_pdf(proj.role_skills_line), tech_style))
             for b in proj.bullets:
                 story.append(Paragraph(f"\u2022 {_xml_safe_pdf(b.text)}", bullet_style))
 

@@ -13,6 +13,7 @@ from app.core.errors import NotFoundError, RateLimitExceededError, ValidationDom
 from app.db.models.tailoring import TailoredDocument
 from app.db.repositories.profile_repo import ProfileRepository
 from app.db.repositories.tailoring_repo import TailoringRepository
+from app.llm.fake_client import FakeLLMClient
 from app.llm.privacy import resolve_privacy_context
 from app.llm.prompts.tailoring_v1 import PROMPT_VERSION
 from app.llm.rate_limit import PostgresDailyBudgetStore
@@ -42,14 +43,16 @@ from app.tailoring.formatter import (
     render_structured_resume_text,
 )
 from app.tailoring.generator import (
+    TAILOR_GROQ_POOL_KEY,
+    _default_reset_iso_and_label,
     generate_grounded_tailoring,
     render_cover_letter_text,
 )
 from app.tailoring.selector import select_facts_for_job
 
 ATS_DISCLAIMER = (
-    "Deterministic keyword proxy (required skill = 2x, preferred skill = 1x via taxonomy aliases), "
-    "not a formal commercial ATS parser."
+    "Keyword proxy only (required = 2 pts, preferred = 1 pt): primary score requires exact "
+    "whole-word matches; secondary score includes canonical skill aliases."
 )
 
 
@@ -63,6 +66,10 @@ def _to_public(
     doc: TailoredDocument,
     fact_set: AtomicFactSet,
     cached: bool,
+    pool_remaining_tokens: int,
+    pool_daily_limit: int,
+    pool_reset_at: str,
+    pool_exhausted: bool,
 ) -> TailoredDocumentPublic:
     resume_lines = [
         VerifiedTailoredLinePublic.model_validate(item) for item in (doc.resume_lines_json or [])
@@ -85,6 +92,8 @@ def _to_public(
             job_keywords=(),
             include_bullet_derived_skills=False,
             reorder_by_relevance=False,
+            rebuild_role_summary=False,
+            align_aliases=False,
         )
 
     resume_md = render_structured_resume_markdown(structured_resume)
@@ -94,6 +103,11 @@ def _to_public(
         body_lines=cover_lines,
         closing=doc.cover_letter_closing,
     )
+    ats_before = round(float(doc.ats_before), 1)
+    ats_after = round(float(doc.ats_after), 1)
+    alias_before = round(float(doc.ats_alias_before or 0.0), 1)
+    alias_after = round(float(doc.ats_alias_after or 0.0), 1)
+
     return TailoredDocumentPublic(
         id=doc.id,
         job_id=doc.job_id,
@@ -106,9 +120,17 @@ def _to_public(
         cached=cached,
         used_fallback=doc.used_fallback,
         fallback_reason=doc.fallback_reason,
-        ats_before=round(float(doc.ats_before), 1),
-        ats_after=round(float(doc.ats_after), 1),
-        ats_gain=round(float(doc.ats_after) - float(doc.ats_before), 1),
+        ats_before=ats_before,
+        ats_after=ats_after,
+        ats_gain=round(ats_after - ats_before, 1),
+        ats_alias_before=alias_before,
+        ats_alias_after=alias_after,
+        ats_alias_gain=round(alias_after - alias_before, 1),
+        matched_count_before=int(doc.matched_count_before or 0),
+        matched_count_after=int(doc.matched_count_after or 0),
+        total_keywords_count=int(doc.total_keywords_count or 0),
+        alias_matched_count_before=int(doc.alias_matched_count_before or 0),
+        alias_matched_count_after=int(doc.alias_matched_count_after or 0),
         ats_disclaimer=ATS_DISCLAIMER,
         no_improvement_possible=bool(doc.no_improvement_possible),
         status_message=doc.status_message,
@@ -117,8 +139,16 @@ def _to_public(
         missing_keywords_before=list(doc.missing_keywords_before or []),
         matched_keywords_after=list(doc.matched_keywords_after or []),
         missing_keywords_after=list(doc.missing_keywords_after or []),
+        newly_matched_keywords=list(doc.newly_matched_keywords or []),
+        alias_matched_keywords_before=list(doc.alias_matched_before or []),
+        alias_matched_keywords_after=list(doc.alias_matched_after or []),
+        alias_missing_keywords_after=list(doc.alias_missing_after or []),
         missing_required_after=list(doc.missing_required_after or []),
         missing_preferred_after=list(doc.missing_preferred_after or []),
+        pool_remaining_tokens=pool_remaining_tokens,
+        pool_daily_limit=pool_daily_limit,
+        pool_reset_at=pool_reset_at,
+        pool_exhausted=pool_exhausted,
         structured_resume=structured_resume,
         resume_lines=resume_lines,
         cover_letter_greeting=doc.cover_letter_greeting,
@@ -152,8 +182,45 @@ class TailoringService:
         self._router_override = router_override
         self._budget_store_override = budget_store_override
 
+    async def _inspect_pool(
+        self, budget_store: PostgresDailyBudgetStore
+    ) -> tuple[int, int, str, bool]:
+        try:
+            return await budget_store.inspect_token_pool(
+                TAILOR_GROQ_POOL_KEY,
+                daily_token_cap=self.settings.tailoring_daily_llm_tokens,
+            )
+        except Exception:
+            reset_iso, _ = _default_reset_iso_and_label()
+            cap = self.settings.tailoring_daily_llm_tokens
+            return cap, cap, reset_iso, False
+
+    def _resolve_router(self, db: AsyncSession) -> LLMRouter:
+        if self._router_override is not None:
+            return self._router_override
+        if self.settings.app_env != "production" and self.settings.tailor_use_fake_in_dev:
+            fake_settings = self.settings.model_copy(
+                update={"llm_primary_provider": "fake", "llm_fallback_provider": ""}
+            )
+            return LLMRouter(
+                fake_settings,
+                primary=FakeLLMClient(fake_settings),
+                disable_fallback=True,
+            )
+        # Enforce ADR-049/ADR-054: Groq ZDR only, zero Gemini fallback for tailoring prompts.
+        return LLMRouter(
+            self.settings,
+            disable_fallback=True,
+            profile_repo=ProfileRepository(db),
+        )
+
     async def get_tailored_state(self, *, user_id: UUID, job_id: UUID) -> TailorGetResponse:
-        """Return cached tailored document for (user, job) if present plus quota counters."""
+        """Return cached tailored document for (user, job) if present plus quota & pool counters."""
+        budget_store = self._budget_store_override or PostgresDailyBudgetStore(
+            lambda: self.session_factory
+        )
+        pool_rem, pool_cap, pool_reset, pool_ex = await self._inspect_pool(budget_store)
+
         async with self.session_factory() as db:
             repo = TailoringRepository(db)
             job = await repo.get_visible_job(user_id=user_id, job_id=job_id)
@@ -168,6 +235,10 @@ class TailoringService:
                     document=None,
                     daily_used=daily_used,
                     daily_limit=self.settings.tailoring_user_daily_limit,
+                    pool_remaining_tokens=pool_rem,
+                    pool_daily_limit=pool_cap,
+                    pool_reset_at=pool_reset,
+                    pool_exhausted=pool_ex,
                 )
 
             profile, skills, _resume = bundle
@@ -197,13 +268,29 @@ class TailoringService:
                     document=None,
                     daily_used=daily_used,
                     daily_limit=self.settings.tailoring_user_daily_limit,
+                    pool_remaining_tokens=pool_rem,
+                    pool_daily_limit=pool_cap,
+                    pool_reset_at=pool_reset,
+                    pool_exhausted=pool_ex,
                 )
 
             return TailorGetResponse(
                 exists=True,
-                document=_to_public(doc=cached_row, fact_set=fact_set, cached=True),
+                document=_to_public(
+                    doc=cached_row,
+                    fact_set=fact_set,
+                    cached=True,
+                    pool_remaining_tokens=pool_rem,
+                    pool_daily_limit=pool_cap,
+                    pool_reset_at=pool_reset,
+                    pool_exhausted=pool_ex,
+                ),
                 daily_used=daily_used,
                 daily_limit=self.settings.tailoring_user_daily_limit,
+                pool_remaining_tokens=pool_rem,
+                pool_daily_limit=pool_cap,
+                pool_reset_at=pool_reset,
+                pool_exhausted=pool_ex,
             )
 
     async def generate_for_job(
@@ -214,6 +301,11 @@ class TailoringService:
         force_refresh: bool = False,
     ) -> TailoredDocumentPublic:
         """Generate (or return cached) verified tailored resume & cover letter for job_id."""
+        budget_store = self._budget_store_override or PostgresDailyBudgetStore(
+            lambda: self.session_factory
+        )
+        pool_rem, pool_cap, pool_reset, pool_ex = await self._inspect_pool(budget_store)
+
         async with self.session_factory() as db, db.begin():
             repo = TailoringRepository(db)
             job = await repo.get_visible_job(user_id=user_id, job_id=job_id)
@@ -226,7 +318,7 @@ class TailoringService:
                     "Please review and confirm your profile before tailoring applications.",
                     code="TAILORING_REQUIRES_CONFIRMED_PROFILE",
                 )
-            profile, skills, _resume = bundle
+            profile, skills, resume = bundle
             user = await repo.get_user(user_id)
 
             fact_set = extract_confirmed_facts(
@@ -251,7 +343,15 @@ class TailoringService:
                     prompt_version=PROMPT_VERSION,
                 )
                 if existing is not None:
-                    return _to_public(doc=existing, fact_set=fact_set, cached=True)
+                    return _to_public(
+                        doc=existing,
+                        fact_set=fact_set,
+                        cached=True,
+                        pool_remaining_tokens=pool_rem,
+                        pool_daily_limit=pool_cap,
+                        pool_reset_at=pool_reset,
+                        pool_exhausted=pool_ex,
+                    )
 
             daily_used = await repo.count_daily_tailor_generations(user_id)
             if daily_used >= self.settings.tailoring_user_daily_limit:
@@ -274,16 +374,7 @@ class TailoringService:
                 is_synthetic=bool(user and user.email.endswith(("@example.edu", "@example.com"))),
                 settings=self.settings,
             )
-
-            # Enforce ADR-049/ADR-054: Groq ZDR only, zero Gemini fallback for tailoring prompts.
-            router = self._router_override or LLMRouter(
-                self.settings,
-                disable_fallback=True,
-                profile_repo=ProfileRepository(db),
-            )
-            budget_store = self._budget_store_override or PostgresDailyBudgetStore(
-                lambda: self.session_factory
-            )
+            router = self._resolve_router(db)
 
             gen = await generate_grounded_tailoring(
                 fact_set=fact_set,
@@ -293,6 +384,7 @@ class TailoringService:
                 required_skills=list(job.required_skills),
                 preferred_skills=list(job.preferred_skills),
                 job_description_text=job.description_text,
+                original_resume_text=(resume.extracted_text if resume else None),
                 router=router,
                 settings=self.settings,
                 privacy_ctx=privacy_ctx,
@@ -301,14 +393,23 @@ class TailoringService:
 
             facts_snapshot: list[dict[str, object]] = [
                 {
-                    "fact_id": f.fact_id,
-                    "category": f.category,
-                    "title": f.title,
-                    "text": f.text,
-                    "evidence": f.evidence,
+                    "fact_id": "contact:0",
+                    "category": "contact",
+                    "title": "Confirmed Candidate Profile",
+                    "text": "Header details loaded from confirmed account profile.",
+                    "evidence": "Inserted outside LLM prompts from confirmed account profile.",
                 }
-                for f in fact_set.facts
             ]
+            for f in fact_set.facts:
+                facts_snapshot.append(
+                    {
+                        "fact_id": f.fact_id,
+                        "category": f.category,
+                        "title": f.title,
+                        "text": f.text,
+                        "evidence": f.evidence,
+                    }
+                )
 
             saved_row = await repo.upsert_cached_document(
                 user_id=user_id,
@@ -343,6 +444,17 @@ class TailoringService:
                 no_improvement_possible=gen.no_improvement_possible,
                 status_message=gen.status_message,
                 first_pass_failure_rate=gen.first_pass_failure_rate,
+                ats_alias_before=gen.ats_before.alias_score,
+                ats_alias_after=gen.ats_after.alias_score,
+                matched_count_before=gen.ats_before.matched_count,
+                matched_count_after=gen.ats_after.matched_count,
+                total_keywords_count=gen.ats_after.total_count,
+                alias_matched_count_before=gen.ats_before.alias_matched_count,
+                alias_matched_count_after=gen.ats_after.alias_matched_count,
+                newly_matched_keywords=list(gen.newly_matched_keywords),
+                alias_matched_before=list(gen.ats_before.alias_matched_keywords),
+                alias_matched_after=list(gen.ats_after.alias_matched_keywords),
+                alias_missing_after=list(gen.ats_after.alias_missing_keywords),
             )
             await repo.record_tailor_audit_event(
                 user_id=user_id,
@@ -350,7 +462,15 @@ class TailoringService:
                 blocked_count=len(gen.blocked_lines),
                 used_fallback=gen.used_fallback,
             )
-            return _to_public(doc=saved_row, fact_set=fact_set, cached=False)
+            return _to_public(
+                doc=saved_row,
+                fact_set=fact_set,
+                cached=False,
+                pool_remaining_tokens=gen.pool_remaining_tokens,
+                pool_daily_limit=gen.pool_daily_limit,
+                pool_reset_at=gen.pool_reset_at,
+                pool_exhausted=gen.pool_exhausted,
+            )
 
     async def export_for_job(
         self,
@@ -396,7 +516,16 @@ class TailoringService:
                     "Tailored document not found for this role. Please run Tailor first."
                 )
 
-            pub = _to_public(doc=cached_row, fact_set=fact_set, cached=True)
+            reset_iso, _ = _default_reset_iso_and_label()
+            pub = _to_public(
+                doc=cached_row,
+                fact_set=fact_set,
+                cached=True,
+                pool_remaining_tokens=self.settings.tailoring_daily_llm_tokens,
+                pool_daily_limit=self.settings.tailoring_daily_llm_tokens,
+                pool_reset_at=reset_iso,
+                pool_exhausted=False,
+            )
             slug = _safe_filename_slug(f"{job.company}-{job.title}")
             kind_slug = "resume" if doc_kind == "resume" else "cover-letter"
 
@@ -407,6 +536,8 @@ class TailoringService:
                     job_keywords=(),
                     include_bullet_derived_skills=False,
                     reorder_by_relevance=False,
+                    rebuild_role_summary=False,
+                    align_aliases=False,
                 )
                 if fmt == "docx":
                     payload = render_tailored_resume_docx(structured_obj)

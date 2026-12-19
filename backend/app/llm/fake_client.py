@@ -871,29 +871,37 @@ class FakeLLMClient:
 
         cover_lines: list[TailoringLLMLine] = []
         work_entries = [e for e in other_entries if e[1] in {"experience", "project"}]
-        if work_entries[:2]:
-            p1_texts = " ".join(e[2].rstrip(".") + "." for e in work_entries[:2])
-            cover_lines.append(
-                TailoringLLMLine(
-                    section="Cover Letter",
-                    paragraph=1,
-                    text=(
-                        "My practical experience aligns with your engineering requirements: "
-                        f"{p1_texts}"
-                    ),
-                    fact_ids=[e[0] for e in work_entries[:2]],
+        if work_entries:
+            from app.tailoring.selector import clean_cover_letter_clause
+
+            clauses: list[str] = []
+            for _fid, _cat, body, _tech in work_entries[:2]:
+                cl_txt = clean_cover_letter_clause(body)
+                if cl_txt:
+                    clauses.append(f"I {cl_txt}")
+            if clauses:
+                cover_lines.append(
+                    TailoringLLMLine(
+                        section="Cover Letter",
+                        paragraph=1,
+                        text=". ".join(clauses) + ".",
+                        fact_ids=[e[0] for e in work_entries[:2]],
+                    )
                 )
-            )
         if work_entries[2:3]:
+            from app.tailoring.selector import clean_cover_letter_clause
+
             fid3, _cat3, body3, _t3 = work_entries[2]
-            cover_lines.append(
-                TailoringLLMLine(
-                    section="Cover Letter",
-                    paragraph=2,
-                    text=f"In addition, {body3[:340]}",
-                    fact_ids=[fid3],
+            c3 = clean_cover_letter_clause(body3)
+            if c3:
+                cover_lines.append(
+                    TailoringLLMLine(
+                        section="Cover Letter",
+                        paragraph=2,
+                        text=f"In addition, I {c3}.",
+                        fact_ids=[fid3],
+                    )
                 )
-            )
         elif skill_entries:
             top_skills = skill_entries[:5]
             cover_lines.append(

@@ -47,6 +47,8 @@ class ConfirmedFact:
     entry_date_span: str | None = None
     entry_tech: tuple[str, ...] = ()
     skill_display_name: str | None = None
+    source_fact_ids: tuple[str, ...] = ()
+    is_inferred: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,7 +129,10 @@ def extract_confirmed_facts(
         display_name = canon
         if raw_clean and raw_clean.lower() != canon.lower() and len(raw_clean) <= 18:
             display_name = f"{canon} ({raw_clean})" if raw_clean.isupper() else canon
-        ev = (sk.evidence or f"Confirmed profile skill: {canon}")[:200]
+        if sk.source == "inferred":
+            ev = f"{sk.evidence or canon} [inferred concept]".strip()[:200]
+        else:
+            ev = (sk.evidence or f"Confirmed profile skill: {canon}")[:200]
         facts.append(
             ConfirmedFact(
                 fact_id=f"skill:{skill_idx}",
@@ -139,6 +144,7 @@ def extract_confirmed_facts(
                 skills=(canon,),
                 grounding_text=f"{canon} {raw_clean} {ev}",
                 skill_display_name=display_name,
+                is_inferred=(sk.source == "inferred"),
             )
         )
         skill_idx += 1
@@ -324,11 +330,54 @@ def extract_confirmed_facts(
                 )
             )
 
-    fact_map = {fact.fact_id: fact for fact in facts}
+    # Link inferred / bullet-backed skills to the bullet fact_ids they came from (3e).
+    work_facts_all = [f for f in facts if f.category in {"experience", "project"}]
+    enriched_facts: list[ConfirmedFact] = []
+    for fact in facts:
+        if fact.category == "skill":
+            canon_low = fact.text.lower()
+            backing_bullets = [
+                wf
+                for wf in work_facts_all
+                if canon_low in {s.lower() for s in wf.skills}
+                or canon_low in {s.lower() for s in extract_taxonomy_skills(wf.grounding_text)}
+            ]
+            if backing_bullets:
+                b_fids = tuple(wf.fact_id for wf in backing_bullets)
+                ev = fact.evidence
+                if fact.is_inferred or not any(
+                    re.search(rf"(?i)\b{re.escape(fact.text)}\b", wf.text) for wf in backing_bullets
+                ):
+                    first_b = backing_bullets[0]
+                    ev = (
+                        f"Inferred from bullet {first_b.fact_id}: {first_b.text[:120]}"
+                        f" (prior evidence: {fact.evidence})"
+                    )[:200]
+                fact = ConfirmedFact(
+                    fact_id=fact.fact_id,
+                    user_id=fact.user_id,
+                    category=fact.category,
+                    title=fact.title,
+                    text=fact.text,
+                    evidence=ev,
+                    skills=fact.skills,
+                    grounding_text=fact.grounding_text,
+                    entry_key=fact.entry_key,
+                    entry_title=fact.entry_title,
+                    entry_org=fact.entry_org,
+                    entry_date_span=fact.entry_date_span,
+                    entry_tech=fact.entry_tech,
+                    skill_display_name=fact.skill_display_name,
+                    source_fact_ids=b_fids,
+                    is_inferred=fact.is_inferred or (ev.startswith("Inferred from bullet")),
+                )
+        enriched_facts.append(fact)
+
+    fact_map = {fact.fact_id: fact for fact in enriched_facts}
     hash_payload = json.dumps(
         [
             {"id": f.fact_id, "cat": f.category, "text": f.text, "tech": list(f.entry_tech)}
-            for f in facts
+            for f in enriched_facts
         ],
         sort_keys=True,
         ensure_ascii=True,
@@ -339,7 +388,7 @@ def extract_confirmed_facts(
         user_id=profile.user_id,
         profile_id=profile.id,
         profile_hash=profile_hash,
-        facts=tuple(facts),
+        facts=tuple(enriched_facts),
         fact_map=fact_map,
         confirmed_skills=frozenset(confirmed_skills),
         contact=contact,

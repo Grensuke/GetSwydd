@@ -1033,5 +1033,51 @@ def fetch_embedding_model_cmd(
     )
 
 
+@cli.command("tailor-prewarm")
+def tailor_prewarm_cmd(
+    user_id: Annotated[str, typer.Option("--user-id", help="Confirmed user UUID")],
+    job_ids: Annotated[
+        str,
+        typer.Option("--job-ids", help="Comma-separated job UUIDs to pre-generate and cache"),
+    ],
+    live: Annotated[
+        bool,
+        typer.Option("--live", help="Force live Groq ZDR instead of TAILOR_USE_FAKE_IN_DEV"),
+    ] = False,
+) -> None:
+    """Pre-generate and cache grounded tailored resumes & cover letters for demo pairs."""
+    from app.services.tailoring_service import TailoringService
+
+    settings = get_settings()
+    if live:
+        settings = settings.model_copy(update={"tailor_use_fake_in_dev": False})
+    configure_logging(settings.log_level)
+
+    uid = UUID(user_id.strip())
+    parsed_jobs = [UUID(j.strip()) for j in job_ids.split(",") if j.strip()]
+    if not parsed_jobs:
+        typer.echo("tailor-prewarm requires at least one --job-ids UUID")
+        raise typer.Exit(code=2)
+
+    async def _run() -> None:
+        engine = get_engine()
+        sf = get_session_factory()
+        svc = TailoringService(engine=engine, session_factory=sf, settings=settings)
+        try:
+            for jid in parsed_jobs:
+                doc = await svc.generate_for_job(user_id=uid, job_id=jid)
+                typer.echo(
+                    f"tailor-prewarm job_id={jid} cached={doc.cached} "
+                    f"literal={doc.matched_count_before}/{doc.total_keywords_count}->"
+                    f"{doc.matched_count_after}/{doc.total_keywords_count} "
+                    f"({doc.ats_before:.1f}%->{doc.ats_after:.1f}%) "
+                    f"alias=({doc.ats_alias_before:.1f}%->{doc.ats_alias_after:.1f}%)"
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
 if __name__ == "__main__":
     cli()
