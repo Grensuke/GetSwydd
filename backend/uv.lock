@@ -593,6 +593,7 @@ dependencies = [
     { name = "pyjwt" },
     { name = "python-docx" },
     { name = "rapidfuzz" },
+    { name = "reportlab" },
     { name = "slowapi" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "tenacity" },
@@ -606,7 +607,6 @@ dev = [
     { name = "pillow" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
-    { name = "reportlab" },
     { name = "respx" },
     { name = "ruff" },
 ]
@@ -632,6 +632,7 @@ requires-dist = [
     { name = "pyjwt", specifier = ">=2.15,<3.0" },
     { name = "python-docx", specifier = ">=1.2,<2.0" },
     { name = "rapidfuzz", specifier = ">=3.10,<4.0" },
+    { name = "reportlab", specifier = ">=4.4,<6.0" },
     { name = "slowapi", specifier = ">=0.1.10,<1.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.40,<3.0" },
     { name = "tenacity", specifier = ">=8.2.3,<10.0" },
@@ -645,7 +646,6 @@ dev = [
     { name = "pillow", specifier = ">=11.0,<14.0" },
     { name = "pytest", specifier = ">=9.0" },
     { name = "pytest-asyncio", specifier = ">=1.5" },
-    { name = "reportlab", specifier = ">=4.4,<6.0" },
     { name = "respx", specifier = ">=0.23" },
     { name = "ruff", specifier = ">=0.17" },
 ]
