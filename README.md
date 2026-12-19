@@ -11,7 +11,23 @@ AI-assisted internship and job discovery workspace built for students in India. 
   - **CSP nonces and launch infrastructure** — per-request nonces, custom HTTPS domain, production SMTP (`SPF`/`DKIM`/`DMARC`), paid Groq above `~7–8` active users/day, Web Store ID, and always-on worker heartbeat (`docs/checkpoints/P2-M7-hardening-release.md` Part B)
 
 ---
+## Features
 
+### Natural-Language Job Search (`HW-R1`)
+Describe what you want in plain English, e.g. *"remote backend internship in Bengaluru, 3 months, stipend above 15k"*, and optionally save the search to get alerts.
+1. **Parsing:** a deterministic parser extracts structured filters (role, location, work mode, duration, stipend, etc.) from the query.
+2. **Semantic matching:** the remaining intent is matched with `pgvector` similarity search over local CPU embeddings (`BAAI/bge-small-en-v1.5`, `384`-d), so this step has `$0` egress.
+3. **LLM fallback:** only when parsing and vector search cannot interpret the query confidently, it falls back to Groq (ZDR enabled).
+
+Common queries stay fast and free; the LLM is used only when needed.
+
+### Grounded Tailored Applications (`HW-R2`)
+Generate a tailored resume and cover letter for a specific role using Groq.
+- **Grounded:** content is built only from your confirmed facts and the job description, guided by a confirmed-facts extractor and an ATS keyword scorer.
+- **Verified:** every generated line is checked deterministically against your confirmed facts, so GetSwydd never invents experience.
+- **Exportable:** review the structured resume view and export to `DOCX` or `PDF`.
+
+---
 ## Quickstart (5 Minutes)
 
 ### Prerequisites
