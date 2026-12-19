@@ -189,14 +189,15 @@ def normalize_skill_token(raw: str) -> str:
 
 def extract_taxonomy_skills(text: str) -> list[str]:
     """Scan text using non-overlapping longest-match spans and return canonical skill names."""
-    if not text.strip():
+    normalized_text = re.sub(r"\s+", " ", text or "").strip()
+    if not normalized_text:
         return []
     data = get_taxonomy_matcher()
-    occupied = bytearray(len(text))
+    occupied = bytearray(len(normalized_text))
     found: dict[str, None] = {}
 
     for _surface, canon, pattern in data.patterns:
-        for match in pattern.finditer(text):
+        for match in pattern.finditer(normalized_text):
             start, end = match.span()
             if start >= end:
                 continue

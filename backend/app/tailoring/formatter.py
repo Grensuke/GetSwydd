@@ -160,10 +160,13 @@ def align_text_to_job_terminology(
         if fact_skills_low and kw_canon_low not in fact_skills_low:
             continue
         aliases = _ALIAS_PHRASE_REWRITES.get(kw_canon_low, ())
+        left_kw = r"(?<![A-Za-z0-9_+#])" if kw.startswith(".") else r"(?<![A-Za-z0-9_+#.])"
+        right_bound = r"(?![A-Za-z0-9_+#]|\.[A-Za-z0-9])"
         for alias in aliases:
-            pat = re.compile(rf"(?i)(?<![A-Za-z0-9_+.#]){re.escape(alias)}(?![A-Za-z0-9_+.#])")
+            left_al = r"(?<![A-Za-z0-9_+#])" if alias.startswith(".") else r"(?<![A-Za-z0-9_+#.])"
+            pat = re.compile(rf"(?i){left_al}{re.escape(alias)}{right_bound}")
             if pat.search(updated) and not re.search(
-                rf"(?i)(?<![A-Za-z0-9_+.#]){re.escape(kw)}(?![A-Za-z0-9_+.#])",
+                rf"(?i){left_kw}{re.escape(kw)}{right_bound}",
                 updated,
             ):
                 updated = pat.sub(kw, updated, count=1)

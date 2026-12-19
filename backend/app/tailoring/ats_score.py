@@ -42,13 +42,14 @@ class AtsScoreResult:
 
 
 def _text_contains_literal_keyword(document_text: str, canonical_or_raw: str) -> bool:
-    kw = canonical_or_raw.strip()
+    kw = re.sub(r"\s+", " ", canonical_or_raw.strip())
     escaped = re.escape(kw)
     if not escaped:
         return False
+    norm_doc = re.sub(r"\s+", " ", document_text or "")
     left_bound = r"(?<![A-Za-z0-9_+#])" if kw.startswith(".") else r"(?<![A-Za-z0-9_+#.])"
     right_bound = r"(?![A-Za-z0-9_+#]|\.[A-Za-z0-9])"
-    return bool(re.search(rf"(?i){left_bound}{escaped}{right_bound}", document_text))
+    return bool(re.search(rf"(?i){left_bound}{escaped}{right_bound}", norm_doc))
 
 
 def compute_ats_score(
