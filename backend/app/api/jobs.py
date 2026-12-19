@@ -12,12 +12,14 @@ from app.core.rate_limit import get_user_or_ip_rate_limit_key, limiter
 from app.core.security import require_csrf
 from app.db.models.user import User
 from app.db.session import get_engine
+from app.schemas.admin import JobFlagCreateRequest, JobFlagPublic
 from app.schemas.match import (
     JobStatusUpdateRequest,
     JobStatusUpdateResponse,
     MatchDetailPublic,
     SavedJobsListResponse,
 )
+from app.services.admin_service import AdminService
 from app.services.match_service import MatchService
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -83,3 +85,26 @@ async def update_job_status(
         job_id=job_id,
         status=payload.status,
     )
+
+
+@router.post(
+    "/{job_id}/flag",
+    response_model=JobFlagPublic,
+    dependencies=[Depends(require_csrf)],
+)
+@limiter.limit("5/minute", key_func=get_user_or_ip_rate_limit_key)
+async def flag_shared_job(
+    request: Request,
+    job_id: UUID,
+    payload: JobFlagCreateRequest,
+    current_user: User = Depends(get_current_user),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_resume_session_factory),
+    settings: Settings = Depends(get_settings),
+) -> JobFlagPublic:
+    """Allow an authenticated student to report a shared job posting (one open flag per job)."""
+    del request
+    bound = session_factory.kw.get("bind")
+    engine = bound if isinstance(bound, AsyncEngine) else get_engine()
+    return await AdminService(
+        engine=engine, session_factory=session_factory, settings=settings
+    ).flag_job_as_candidate(user_id=current_user.id, job_id=job_id, payload=payload)

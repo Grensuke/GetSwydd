@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.admin import router as admin_router
 from app.api.apply_kit import router as apply_kit_router
 from app.api.auth import router as auth_router
 from app.api.captures import router as captures_router
@@ -124,6 +125,7 @@ def create_app() -> FastAPI:
                 or request.url.path.endswith("/gmail")
                 or "/gmail/" in request.url.path
                 or request.url.path.startswith("/api/v1/tracker")
+                or request.url.path.startswith("/api/v1/admin")
                 or request.url.path.endswith("/tailor")
                 or request.url.path.endswith("/interview-prep")
             ):
@@ -157,6 +159,7 @@ def create_app() -> FastAPI:
     app.include_router(gmail_router, prefix="/api/v1")
     app.include_router(tailoring_router, prefix="/api/v1")
     app.include_router(tracker_router, prefix="/api/v1")
+    app.include_router(admin_router, prefix="/api/v1")
     return app
 
 

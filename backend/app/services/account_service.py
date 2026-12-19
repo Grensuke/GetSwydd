@@ -392,6 +392,7 @@ class AccountService:
                 "email": u.email,
                 "full_name": u.full_name,
                 "timezone": u.timezone,
+                "role": u.role,
                 "email_verified": u.email_verified,
                 "consent_version": u.consent_version,
                 "consent_at": u.consent_at.isoformat(),

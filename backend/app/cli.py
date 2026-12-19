@@ -1323,5 +1323,41 @@ def seed_tracker_demo_cmd(
     asyncio.run(_run(), loop_factory=selector_loop_factory)
 
 
+@cli.command("seed-admin")
+def seed_admin_cmd(
+    email: Annotated[
+        str | None,
+        typer.Option("--email", help="Admin login email (defaults to ADMIN_EMAIL from .env)"),
+    ] = None,
+    password: Annotated[
+        str | None,
+        typer.Option("--password", help="Admin password (defaults to ADMIN_PASSWORD from .env)"),
+    ] = None,
+) -> None:
+    """Create or promote an admin user from ADMIN_EMAIL / ADMIN_PASSWORD safely."""
+    from app.services.admin_service import seed_admin_account
+
+    settings = get_settings()
+    raw_email = (email if email is not None else settings.admin_email).strip()
+    raw_pw = password if password is not None else settings.admin_password.get_secret_value()
+
+    async def _run() -> None:
+        engine = get_engine()
+        sf = get_session_factory()
+        try:
+            async with sf() as db, db.begin():
+                user, created = await seed_admin_account(
+                    db,
+                    email=raw_email,
+                    password=raw_pw,
+                    settings=settings,
+                )
+            typer.echo(f"seed-admin user_id={user.id} role={user.role} created={created}")
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
 if __name__ == "__main__":
     cli()
