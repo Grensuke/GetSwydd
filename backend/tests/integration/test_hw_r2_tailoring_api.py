@@ -481,6 +481,55 @@ async def test_tailoring_privacy_adversarial_retry_and_budget_fallback(
     assert "AI rewriting is paused until" in (degraded_budget.fallback_reason or "")
     assert "This draft reorganizes your confirmed facts." in (degraded_budget.fallback_reason or "")
 
+    # 1) API-key swap gives a clean key-scoped budget bucket (<=32 chars, no raw secret)
+    from app.tailoring.generator import resolve_tailor_pool_key
+
+    s_key_a = settings.model_copy(update={"groq_api_key": "gsk_team_key_alpha_111"})
+    s_key_b = settings.model_copy(update={"groq_api_key": "gsk_team_key_beta_222"})
+    bucket_a = resolve_tailor_pool_key(s_key_a)
+    bucket_b = resolve_tailor_pool_key(s_key_b)
+    assert bucket_a != bucket_b
+    assert len(bucket_a) <= 32 and len(bucket_b) <= 32
+    assert "alpha" not in bucket_a and "beta" not in bucket_b
+
+    # Simulate bucket_a exhausted while bucket_b (teammate's key) is untouched
+    s_live_a = s_key_a.model_copy(
+        update={"app_env": "development", "tailor_use_fake_in_dev": False}
+    )
+    s_live_b = s_key_b.model_copy(
+        update={"app_env": "development", "tailor_use_fake_in_dev": False}
+    )
+    old_res = await real_budget_store.reserve_tokens(
+        pool_key=bucket_a,
+        estimated_tokens=s_live_a.tailoring_daily_llm_tokens,
+        daily_token_cap=s_live_a.tailoring_daily_llm_tokens,
+    )
+    # 2) Dev fake mode bypasses DB budget checks even if active key bucket is exhausted
+    fake_dev_svc = TailoringService(
+        engine=bind,
+        session_factory=sf,
+        settings=s_key_a.model_copy(
+            update={"app_env": "development", "tailor_use_fake_in_dev": True}
+        ),
+    )
+    fake_state = await fake_dev_svc.get_tailored_state(user_id=user.id, job_id=job.id)
+    assert fake_state.pool_exhausted is False
+
+    # 3) Switching to teammate's key auto-refreshes the cached fallback row on generate_for_job()
+    switched_svc = TailoringService(
+        engine=bind,
+        session_factory=sf,
+        settings=s_live_b,
+        router_override=router,
+    )
+    refreshed = await switched_svc.generate_for_job(
+        user_id=user.id, job_id=job.id, force_refresh=False
+    )
+    assert refreshed.used_fallback is False
+    assert refreshed.pool_exhausted is False
+    assert refreshed.cached is False
+    await real_budget_store.release_tokens(old_res)
+
 
 @pytest.mark.asyncio
 async def test_tailoring_http_csrf_cache_idor_daily_cap_export_and_delete(

@@ -43,10 +43,10 @@ from app.tailoring.formatter import (
     render_structured_resume_text,
 )
 from app.tailoring.generator import (
-    TAILOR_GROQ_POOL_KEY,
     _default_reset_iso_and_label,
     generate_grounded_tailoring,
     render_cover_letter_text,
+    resolve_tailor_pool_key,
 )
 from app.tailoring.selector import select_facts_for_job
 
@@ -182,12 +182,30 @@ class TailoringService:
         self._router_override = router_override
         self._budget_store_override = budget_store_override
 
+    def _uses_dev_fake_mode(self) -> bool:
+        return (
+            self._router_override is None
+            and self.settings.app_env != "production"
+            and self.settings.tailor_use_fake_in_dev
+        )
+
+    def _resolve_budget_store(self) -> PostgresDailyBudgetStore | None:
+        if self._budget_store_override is not None:
+            return self._budget_store_override
+        if self._uses_dev_fake_mode():
+            return None
+        return PostgresDailyBudgetStore(lambda: self.session_factory)
+
     async def _inspect_pool(
-        self, budget_store: PostgresDailyBudgetStore
+        self, budget_store: PostgresDailyBudgetStore | None
     ) -> tuple[int, int, str, bool]:
+        if budget_store is None:
+            reset_iso, _ = _default_reset_iso_and_label()
+            cap = self.settings.tailoring_daily_llm_tokens
+            return cap, cap, reset_iso, False
         try:
             return await budget_store.inspect_token_pool(
-                TAILOR_GROQ_POOL_KEY,
+                resolve_tailor_pool_key(self.settings),
                 daily_token_cap=self.settings.tailoring_daily_llm_tokens,
             )
         except Exception:
@@ -198,7 +216,7 @@ class TailoringService:
     def _resolve_router(self, db: AsyncSession) -> LLMRouter:
         if self._router_override is not None:
             return self._router_override
-        if self.settings.app_env != "production" and self.settings.tailor_use_fake_in_dev:
+        if self._uses_dev_fake_mode():
             fake_settings = self.settings.model_copy(
                 update={"llm_primary_provider": "fake", "llm_fallback_provider": ""}
             )
@@ -216,9 +234,7 @@ class TailoringService:
 
     async def get_tailored_state(self, *, user_id: UUID, job_id: UUID) -> TailorGetResponse:
         """Return cached tailored document for (user, job) if present plus quota & pool counters."""
-        budget_store = self._budget_store_override or PostgresDailyBudgetStore(
-            lambda: self.session_factory
-        )
+        budget_store = self._resolve_budget_store()
         pool_rem, pool_cap, pool_reset, pool_ex = await self._inspect_pool(budget_store)
 
         async with self.session_factory() as db:
@@ -301,9 +317,7 @@ class TailoringService:
         force_refresh: bool = False,
     ) -> TailoredDocumentPublic:
         """Generate (or return cached) verified tailored resume & cover letter for job_id."""
-        budget_store = self._budget_store_override or PostgresDailyBudgetStore(
-            lambda: self.session_factory
-        )
+        budget_store = self._resolve_budget_store()
         pool_rem, pool_cap, pool_reset, pool_ex = await self._inspect_pool(budget_store)
 
         async with self.session_factory() as db, db.begin():
@@ -342,7 +356,7 @@ class TailoringService:
                     job_hash=job_hash,
                     prompt_version=PROMPT_VERSION,
                 )
-                if existing is not None:
+                if existing is not None and not (existing.used_fallback and not pool_ex):
                     return _to_public(
                         doc=existing,
                         fact_set=fact_set,

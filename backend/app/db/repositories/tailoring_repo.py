@@ -222,7 +222,12 @@ class TailoringRepository:
                 "updated_at": now,
             },
         ).returning(TailoredDocument)
-        row = (await self.session.execute(upsert)).scalar_one()
+        row = (
+            await self.session.execute(
+                upsert,
+                execution_options={"populate_existing": True},
+            )
+        ).scalar_one()
         await self.session.flush()
         return row
 

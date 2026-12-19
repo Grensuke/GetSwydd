@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 from collections.abc import Sequence
@@ -11,6 +12,7 @@ from typing import Literal
 from uuid import UUID
 
 import pdfplumber
+from pydantic import SecretStr
 
 from app.core.config import Settings
 from app.core.logging import get_logger
@@ -63,6 +65,18 @@ logger = get_logger(__name__)
 TAILOR_GROQ_POOL_KEY = "groq:tailor"
 MSG_ALREADY_COVERED = "Your resume already covers every keyword the job lists"
 MSG_MISSING_REQUIRED = "You are missing these required skills; GetSwydd will not add them"
+
+
+def resolve_tailor_pool_key(settings: Settings) -> str:
+    """Scope the daily tailoring budget bucket by active Groq key fingerprint (<=32 chars)."""
+    raw_key = settings.groq_api_key
+    key = (
+        raw_key.get_secret_value() if isinstance(raw_key, SecretStr) else str(raw_key or "")
+    ).strip()
+    if not key:
+        return TAILOR_GROQ_POOL_KEY
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:8]
+    return f"{TAILOR_GROQ_POOL_KEY}:{digest}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -546,10 +560,11 @@ async def _call_tailoring_with_budget(
         + settings.tailoring_max_output_tokens
         + settings.tailoring_max_reasoning_tokens
     )
+    pool_key = resolve_tailor_pool_key(settings)
     pool_res: TokenBudgetReservation | None = None
     if budget_store is not None:
         pool_res = await budget_store.reserve_tokens(
-            pool_key=TAILOR_GROQ_POOL_KEY,
+            pool_key=pool_key,
             estimated_tokens=est_tokens,
             daily_token_cap=settings.tailoring_daily_llm_tokens,
         )
@@ -636,6 +651,7 @@ async def generate_grounded_tailoring(
     pool_remaining_tokens = pool_daily_limit
     pool_exhausted = False
 
+    pool_key = resolve_tailor_pool_key(settings)
     if budget_store is not None and hasattr(budget_store, "inspect_token_pool"):
         (
             pool_remaining_tokens,
@@ -643,7 +659,7 @@ async def generate_grounded_tailoring(
             pool_reset_iso,
             pool_exhausted,
         ) = await budget_store.inspect_token_pool(
-            TAILOR_GROQ_POOL_KEY,
+            pool_key,
             daily_token_cap=settings.tailoring_daily_llm_tokens,
         )
         pool_reset_label = _format_reset_label(pool_reset_iso)
@@ -771,7 +787,7 @@ async def generate_grounded_tailoring(
             pool_reset_iso,
             pool_exhausted,
         ) = await budget_store.inspect_token_pool(
-            TAILOR_GROQ_POOL_KEY,
+            pool_key,
             daily_token_cap=settings.tailoring_daily_llm_tokens,
         )
 
