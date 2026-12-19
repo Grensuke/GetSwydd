@@ -37,7 +37,7 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
     }
 
     toast.success("Captured opening deleted.");
-    router.push("/dashboard");
+    router.push("/matches");
     router.refresh();
   }
 
@@ -78,7 +78,7 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button asChild variant="ghost" size="sm" className="min-h-[44px]">
-          <Link href="/dashboard">
+          <Link href="/matches">
             <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             <span>Back to matches</span>
           </Link>
@@ -98,6 +98,7 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
       <OpportunityDetailPanel
         detail={detail}
         busyStatus={busyStatus}
+        glass
         onStatusChange={handleStatusChange}
         onDeleteCaptured={handleDeleteCaptured}
       />

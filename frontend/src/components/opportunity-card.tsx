@@ -71,8 +71,9 @@ export function OpportunityCard({
     return (
       <div
         data-testid={`opportunity-card-${job.id}`}
+        style={{ contentVisibility: "auto", containIntrinsicSize: "auto 74px" }}
         className={cn(
-          "group flex flex-col gap-2.5 rounded-[14px] px-3.5 py-2.5 transition-all duration-150 sm:flex-row sm:items-center sm:justify-between",
+          "group flex flex-col gap-2.5 rounded-[14px] px-3.5 py-2.5 transition-colors duration-150 sm:flex-row sm:items-center sm:justify-between",
           selected
             ? "bg-gradient-to-r from-[#b9e3df] via-[#cbece9] to-[#eaf4e6] text-[#102a42] ring-1 ring-[#277ea3]/45 shadow-[0_4px_14px_rgba(24,63,96,0.08)] dark:from-[#1f4d6e] dark:via-[#1b4361] dark:to-[#183F60] dark:text-[#eaf4e6] dark:ring-[#65bed0]/55"
             : "border border-border/75 bg-surface-muted/75 text-text hover:border-[#277ea3]/45 hover:bg-surface-muted",

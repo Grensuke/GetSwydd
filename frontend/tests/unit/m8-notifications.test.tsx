@@ -286,9 +286,9 @@ describe("NotificationsCenter & AppShell unread badge", () => {
       "href",
       "/jobs/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
     );
-    expect(screen.getByRole("link", { name: /Open dashboard/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Browse matches/i })).toHaveAttribute(
       "href",
-      "/dashboard",
+      "/matches",
     );
     expect(screen.queryByRole("link", { name: /Apply directly/i })).toBeNull();
   });

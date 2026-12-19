@@ -320,7 +320,10 @@ export function CaptureWorkspace() {
                 </Link>
               </Button>
               <Button asChild variant="outline" className="min-h-[44px]">
-                <Link href="/dashboard">Go to dashboard</Link>
+                <Link href="/matches">Browse pool listings</Link>
+              </Button>
+              <Button asChild variant="ghost" className="min-h-[44px]">
+                <Link href="/dashboard">Dashboard</Link>
               </Button>
               <Button type="button" variant="ghost" onClick={handleReset} className="min-h-[44px]">
                 Add another opening

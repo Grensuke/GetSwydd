@@ -202,7 +202,7 @@ export function TrackerWorkspace({
   const interviewCount = allCards.filter((c) => c.stage === "interview").length;
 
   return (
-    <div className="mx-auto w-full max-w-[1360px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <div className="w-full space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 space-y-1.5">
           <h1 className="flex items-center gap-2.5 text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">

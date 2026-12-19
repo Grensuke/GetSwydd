@@ -51,13 +51,21 @@ test.describe("M1 end-to-end auth, silent refresh, open-redirect & dashboard gat
     });
     page.on("pageerror", (err) => errors.push(err.message));
 
-    // 1. Signup via UI with explicit consent
+    // 1. Signup via UI 4-step onboarding with explicit consent
     await page.goto("/signup");
+    await page.getByRole("button", { name: /^Next$/i }).click();
+
     await page.getByLabel(/Full name/i).fill("Aarav Mehta");
     await page.getByLabel(/Email/i).fill(testEmail);
-    await page.getByLabel("Password", { exact: true }).fill(testPassword);
-    await page.getByRole("checkbox").click();
-    await page.getByRole("button", { name: /Create account/i }).click();
+    await page.getByRole("button", { name: /^Next$/i }).click();
+
+    await page.getByLabel(/Create password/i, { exact: false }).fill(testPassword);
+    await page.getByLabel(/Confirm password/i, { exact: false }).fill(testPassword);
+    await page.getByRole("button", { name: /^Next$/i }).click();
+
+    await page.locator("#signup-privacy-consent").click();
+    await page.locator("#signup-terms-consent").click();
+    await page.getByRole("button", { name: /^Next$/i }).click();
 
     await page.waitForURL("**/dashboard");
     await expect(page.getByRole("heading", { name: /Welcome back, Aarav/i })).toBeVisible();

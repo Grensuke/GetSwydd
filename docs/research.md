@@ -345,3 +345,11 @@ Total organization-wide ceiling on Groq free plan: **200,000 TPD** (`8,000 TPM` 
   - Grounded tailoring uses `LLMRouter(..., disable_fallback=True)` so `GEMINI_TIER=free` is never reachable when formatting confirmed facts, and enforces a daily `20,000` TPD pool (`groq:tailor` + `groq` shared `PostgresDailyBudgetStore`) alongside a `10/day` per-user `AuditEvent` cap (`tailoring_generated`). On pool exhaustion or provider failure, deterministic verbatim fact assembly (`used_fallback=True`) generates a valid resume + templated cover letter without errors.
 - **Independent Taxonomy Audit (`skills_taxonomy.json`):**
   - Reuses the canonical `data/skills_taxonomy.json` entries and aliases via `load_taxonomy_entries()` cleanly across both deterministic ATS scoring (`ats_score.py`), line-by-line verification (`verifier.py`), and `evals/tailor_eval.py`'s independent whole-document claim audit. Zero new PyPI/npm packages were introduced.
+
+---
+
+## 15. Dashboard `Grainient` WebGL2 Shader Verification (`2026-12-19`)
+
+- **React Bits `Grainient` (`https://reactbits.dev/r/Grainient-TS-TW.json`, fetched & verified `2026-12-19`):**
+  - Pure React 19 + WebGL2 dual-pass shader (`FIELD` OKLab color interpolation + `COMPOSITE` film-grain overlay) with **zero new npm packages**.
+  - Verified props used on `/dashboard`: `colors: string[]`, `angle: number`, `flow: number`, `silk: number`, `grainAmount: number`, `speed: number`, `contrast: number`, `stir: number`, `clickSwirl: boolean`. Respects `prefers-reduced-motion: reduce` natively inside its animation loop and degrades cleanly to a solid `#183f60` fallback when WebGL2 is unavailable (e.g., `jsdom`).

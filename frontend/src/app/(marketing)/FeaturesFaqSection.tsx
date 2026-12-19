@@ -135,7 +135,7 @@ export function FeaturesFaqSection() {
       aria-label="Platform features and frequently asked details"
       className="relative bg-[#ffffff] py-14 text-[#183F60] sm:py-20"
     >
-      <div className="mx-auto max-w-7xl px-5 sm:px-8 lg:px-12">
+      <div className="w-full px-5 sm:px-8 lg:px-12">
         <div className="divide-y divide-[#183F60]/12 border-y border-[#183F60]/12">
           {FEATURES_FAQ_ITEMS.map((item) => {
             const Icon = item.Icon;

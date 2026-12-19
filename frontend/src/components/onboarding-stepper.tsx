@@ -263,8 +263,11 @@ export function OnboardingStepper({
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">
+            <Link href="/matches">
+              <Button>Browse matches</Button>
+            </Link>
             <Link href="/dashboard">
-              <Button>Go to dashboard</Button>
+              <Button variant="outline">Overview dashboard</Button>
             </Link>
             <Link href="/profile">
               <Button variant="outline">Review or edit profile</Button>

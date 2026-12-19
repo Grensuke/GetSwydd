@@ -39,7 +39,7 @@ export default async function JobDetailPage({
         description="Something interrupted loading this role. Try returning to your dashboard or saved openings."
         action={
           <Button asChild variant="outline" className="min-h-[44px]">
-            <Link href="/dashboard">Back to dashboard</Link>
+            <Link href="/matches">Back to pool listings</Link>
           </Button>
         }
       />

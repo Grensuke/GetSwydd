@@ -1,54 +1,43 @@
 "use client";
 
+import gsap from "gsap";
 import {
   AlertCircle,
   ArrowRight,
   ArrowUpRight,
+  Bell,
   Briefcase,
-  CheckCircle2,
-  Clock,
-  ExternalLink,
   FilePlus2,
-  Filter,
+  FileUp,
   Loader2,
-  MapPin,
   RefreshCw,
   Search,
-  SlidersHorizontal,
-  Sparkles,
-  Target,
-  X,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
+import {
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { toast } from "sonner";
 
-import { CompanyAvatar } from "@/components/company-avatar";
-import { EmptyState } from "@/components/empty-state";
-import { OpportunityCard } from "@/components/opportunity-card";
-import { OpportunityDetailPanel } from "@/components/opportunity-detail-panel";
-import { SkillChip } from "@/components/skill-chip";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { NOTIFICATIONS_UNREAD_EVENT } from "@/components/app-shell";
+import { Grainient } from "@/components/grainient";
 import {
   apiClient,
   extractApiError,
-  type ApplyPriority,
-  type MatchDetailPublic,
   type MatchListResponse,
   type MatchRunPublic,
-  type UserJobStatus,
 } from "@/lib/api-client";
-import {
-  formatCompensation,
-  formatDeadlineInfo,
-  formatLocationLabel,
-  formatPriorityMeta,
-  formatTimestampIst,
-  getSafeExternalUrl,
-} from "@/lib/job-format";
-import { cn } from "@/lib/utils";
+import { SEARCH_STRINGS } from "@/lib/i18n/search-strings";
+import { formatPriorityMeta, formatTimestampIst } from "@/lib/job-format";
 
 export interface MatchesDashboardProps {
   firstName: string;
@@ -67,6 +56,8 @@ const TERMINAL_RUN_STATUSES = new Set<MatchRunPublic["status"]>([
   "skipped_locked",
 ]);
 
+const GRAINIENT_COLORS = ["#ffffff", "#b9e3df", "#65bed0", "#277ea3", "#183f60"];
+
 function getTimeGreeting(): string {
   const hour = new Date().getHours();
   if (hour < 12) return "Good morning";
@@ -78,62 +69,99 @@ function subscribeNoop(): () => void {
   return () => {};
 }
 
-function SignalBar({
-  label,
-  value,
-  displayText,
-}: {
-  label: string;
-  value: number;
-  displayText: string;
-}) {
-  const clamped = Math.max(0, Math.min(100, Math.round(value)));
+function CssCounter({ value, ariaLabel }: { value: number; ariaLabel?: string }) {
+  const normalized = Math.max(0, Math.round(Number.isFinite(value) ? value : 0));
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-[12px]">
-        <span className="font-medium text-text">{label}</span>
-        <span className="tabular-mono font-semibold text-[#183F60] dark:text-[#b9e3df]">
-          {displayText}
+    <span
+      role="img"
+      aria-label={ariaLabel ?? String(normalized)}
+      className="css-counter inline-block tabular-nums"
+      style={{ "--target": normalized } as CSSProperties}
+    />
+  );
+}
+
+function HeroStat({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="px-4 py-2.5 sm:px-5 sm:py-2.5 sm:first:pl-6 sm:last:pr-6">
+      <p className="text-[12px] font-medium text-white/90">{label}</p>
+      <div className="font-display-ext num-stat mt-1 text-white">{children}</div>
+    </div>
+  );
+}
+
+interface BentoTileProps {
+  href: string;
+  title: string;
+  sublabel: string;
+  icon: ReactNode;
+  badge?: string | null;
+  className?: string;
+}
+
+function BentoTile({ href, title, sublabel, icon, badge, className = "" }: BentoTileProps) {
+  return (
+    <Link
+      href={href}
+      data-gsap-bento-card
+      className={`glass group flex min-h-[96px] flex-col justify-between rounded-[var(--tile-radius)] p-3.5 text-white transition-[transform,background-color,border-color] duration-200 hover:border-white/40 hover:bg-white/[0.12] motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#183f60] [@media(min-height:800px)]:sm:p-4 [@media(min-height:800px)]:xl:p-5 ${className}`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <span className="relative inline-flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white">
+          {icon}
+          {badge ? (
+            <span
+              aria-hidden="true"
+              className="tabular-nums absolute -right-1 -top-1 inline-flex min-w-[20px] items-center justify-center rounded-full bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold leading-none text-[#0e2f4b]"
+            >
+              {badge}
+            </span>
+          ) : null}
         </span>
       </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#183F60]/12 dark:bg-[#0b1c2c]/60">
-        <div
-          className="h-full rounded-full bg-gradient-to-r from-[#183F60] via-[#277ea3] to-[#65bed0] transition-all duration-300 dark:from-[#277ea3] dark:to-[#b9e3df]"
-          style={{ width: `${clamped}%` }}
-        />
+
+      <div className="mt-1.5 flex items-end justify-between gap-3 sm:mt-2">
+        <div className="min-w-0 flex-1">
+          <span
+            className="font-display-ext block truncate text-[clamp(19px,min(2.4vw,3.1vh),34px)] leading-tight tracking-[-0.02em] text-white"
+            style={{ fontWeight: 700 }}
+          >
+            {title}
+          </span>
+          <span className="mt-0.5 block truncate text-[13.5px] font-medium text-white/90">
+            {sublabel}
+          </span>
+        </div>
+
+        <span
+          aria-hidden="true"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white transition-colors duration-200 group-hover:border-white/45 group-hover:bg-white/20"
+        >
+          <ArrowUpRight
+            className="h-4 w-4 transition-transform duration-200 motion-safe:group-hover:-translate-y-[3px] motion-safe:group-hover:translate-x-[3px]"
+            strokeWidth={2}
+          />
+        </span>
       </div>
-    </div>
+    </Link>
   );
 }
 
 export function MatchesDashboard({
   firstName,
-  emailVerified,
   hasConfirmedProfile,
   hasDraftProfile,
   activeResumeFilename,
   initialMatches,
   initialErrorMessage = null,
 }: MatchesDashboardProps) {
+  const router = useRouter();
   const greeting = useSyncExternalStore(subscribeNoop, getTimeGreeting, () => "Good morning");
   const [feed, setFeed] = useState<MatchListResponse | null>(initialMatches);
-  const [loadingFeed, setLoadingFeed] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(initialErrorMessage);
-
-  const [opportunityFilter, setOpportunityFilter] = useState<"all" | "internship" | "job">("all");
-  const [priorityFilter, setPriorityFilter] = useState<"all" | ApplyPriority>("all");
-  const [minScoreFilter, setMinScoreFilter] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [unreadCount, setUnreadCount] = useState<number | null>(null);
 
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(
-    () => initialMatches?.items[0]?.job_id ?? null,
-  );
-  const [detailByJobId, setDetailByJobId] = useState<Record<string, MatchDetailPublic>>({});
-  const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
-
-  const [busyJobIds, setBusyJobIds] = useState<Record<string, boolean>>({});
   const [refreshRun, setRefreshRun] = useState<MatchRunPublic | null>(
     () => initialMatches?.latest_run ?? null,
   );
@@ -144,6 +172,8 @@ export function MatchesDashboard({
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMountedRef = useRef(true);
+  const heroContainerRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -155,113 +185,90 @@ export function MatchesDashboard({
     };
   }, []);
 
-  const fetchMatches = useCallback(
-    async (opts?: {
-      offset?: number;
-      append?: boolean;
-      opp?: "all" | "internship" | "job";
-      pri?: "all" | ApplyPriority;
-      minScore?: number | null;
-    }) => {
-      const opp = opts?.opp ?? opportunityFilter;
-      const pri = opts?.pri ?? priorityFilter;
-      const minScore = opts?.minScore !== undefined ? opts.minScore : minScoreFilter;
-      const offset = opts?.offset ?? 0;
-
-      if (opts?.append) {
-        setLoadingMore(true);
-      } else {
-        setLoadingFeed(true);
-        setFeedError(null);
-      }
-
-      const { data, error, response } = await apiClient.GET("/api/v1/matches", {
-        params: {
-          query: {
-            limit: 20,
-            offset,
-            ...(opp !== "all" ? { opportunity_type: opp } : {}),
-            ...(pri !== "all" ? { priority: pri } : {}),
-            ...(minScore !== null ? { min_score: minScore } : {}),
-          },
-        },
-      });
-
-      if (!isMountedRef.current) return;
-
-      if (opts?.append) {
-        setLoadingMore(false);
-      } else {
-        setLoadingFeed(false);
-      }
-
-      if (error || !response.ok || !data) {
-        const parsed = extractApiError(error, response.status);
-        setFeedError(parsed.message);
+  // Read existing AppShell sidebar-unread-badge without issuing any new network request
+  useEffect(() => {
+    function syncBadgeFromDom() {
+      const badgeEl = document.querySelector('[data-testid="sidebar-unread-badge"]');
+      if (!badgeEl) {
+        setUnreadCount(null);
         return;
       }
-
-      setFeed((prev) => {
-        if (opts?.append && prev) {
-          const existingIds = new Set(prev.items.map((x) => x.job_id));
-          const appended = data.items.filter((x) => !existingIds.has(x.job_id));
-          return {
-            ...data,
-            items: [...prev.items, ...appended],
-          };
-        }
-        return data;
-      });
-      if (data.latest_run) {
-        setRefreshRun(data.latest_run);
+      const parsed = Number.parseInt((badgeEl.textContent ?? "").trim(), 10);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        setUnreadCount(parsed);
       }
-      if (!opts?.append) {
-        setSelectedJobId((prevSel) => {
-          if (prevSel && data.items.some((x) => x.job_id === prevSel)) {
-            return prevSel;
-          }
-          return data.items[0]?.job_id ?? null;
-        });
-      }
-    },
-    [opportunityFilter, priorityFilter, minScoreFilter],
-  );
+    }
 
-  // Load full detail for currently selected desktop pane item
+    syncBadgeFromDom();
+
+    function handleUnreadEvent(ev: Event) {
+      const custom = ev as CustomEvent<number>;
+      if (typeof custom.detail === "number" && custom.detail >= 0) {
+        setUnreadCount(custom.detail);
+      }
+    }
+
+    const sidebar = document.querySelector('aside[aria-label="Primary navigation"]');
+    const observer = sidebar ? new MutationObserver(() => syncBadgeFromDom()) : null;
+    if (sidebar && observer) {
+      observer.observe(sidebar, { childList: true, subtree: true, characterData: true });
+    }
+
+    window.addEventListener(NOTIFICATIONS_UNREAD_EVENT, handleUnreadEvent);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener(NOTIFICATIONS_UNREAD_EVENT, handleUnreadEvent);
+    };
+  }, []);
+
+  // Global "/" shortcut to focus the search bar when no editable element is focused
   useEffect(() => {
-    if (!selectedJobId || detailByJobId[selectedJobId]) {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  const fetchMatches = useCallback(async () => {
+    setFeedError(null);
+
+    const { data, error, response } = await apiClient.GET("/api/v1/matches", {
+      params: {
+        query: {
+          limit: 20,
+          offset: 0,
+        },
+      },
+    });
+
+    if (!isMountedRef.current) return;
+
+    if (error || !response.ok || !data) {
+      setFeedError(extractApiError(error, response.status).message);
       return;
     }
-    let cancelled = false;
 
-    async function loadDetail(jobId: string) {
-      await Promise.resolve();
-      if (cancelled || !isMountedRef.current) return;
-      setDetailLoadingId(jobId);
-      setDetailError(null);
-      try {
-        const { data, error, response } = await apiClient.GET("/api/v1/jobs/{job_id}", {
-          params: { path: { job_id: jobId } },
-        });
-        if (cancelled || !isMountedRef.current) return;
-        setDetailLoadingId(null);
-        if (error || !response.ok || !data) {
-          setDetailError(extractApiError(error, response.status).message);
-          return;
-        }
-        setDetailByJobId((prev) => ({ ...prev, [jobId]: data }));
-      } catch {
-        if (cancelled || !isMountedRef.current) return;
-        setDetailLoadingId(null);
-        setDetailError("Could not load job details right now. Try selecting it again.");
-      }
+    setFeed(data);
+    if (data.latest_run) {
+      setRefreshRun(data.latest_run);
     }
-
-    void loadDetail(selectedJobId);
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedJobId, detailByJobId]);
+  }, []);
 
   const waitAndPollRun = useCallback(
     async (runId: string) => {
@@ -282,8 +289,7 @@ export function MatchesDashboard({
         setRefreshRun(data);
         if (TERMINAL_RUN_STATUSES.has(data.status)) {
           setIsRefreshing(false);
-          setDetailByJobId({});
-          await fetchMatches({ offset: 0 });
+          await fetchMatches();
           if (data.status === "failed") {
             toast.error(data.error_message || "Match refresh failed. Existing matches were kept.", {
               id: "match-refresh",
@@ -311,7 +317,6 @@ export function MatchesDashboard({
     [fetchMatches],
   );
 
-  // Resume polling if initial SSR state loaded while a run was already in flight
   useEffect(() => {
     const status = refreshRun?.status;
     if ((status === "queued" || status === "running") && refreshRun?.id && !pollTimerRef.current) {
@@ -337,158 +342,20 @@ export function MatchesDashboard({
     await waitAndPollRun(data.run_id);
   }
 
-  async function handleStatusChange(jobId: string, nextStatus: UserJobStatus) {
-    setBusyJobIds((prev) => ({ ...prev, [jobId]: true }));
-    const { data, error, response } = await apiClient.PUT("/api/v1/jobs/{job_id}/status", {
-      params: { path: { job_id: jobId } },
-      body: { status: nextStatus },
-    });
-    if (!isMountedRef.current) return;
-    setBusyJobIds((prev) => ({ ...prev, [jobId]: false }));
-
-    if (error || !response.ok || !data) {
-      toast.error(extractApiError(error, response.status).message);
-      return;
-    }
-
-    if (nextStatus === "dismissed") {
-      setFeed((prev) => {
-        if (!prev) return prev;
-        const remaining = prev.items.filter((x) => x.job_id !== jobId);
-        if (selectedJobId === jobId) {
-          setSelectedJobId(remaining[0]?.job_id ?? null);
-        }
-        return {
-          ...prev,
-          items: remaining,
-          total: Math.max(0, prev.total - 1),
-        };
-      });
-      toast.success("Opening dismissed from your feed.");
-      return;
-    }
-
-    setFeed((prev) =>
-      prev
-        ? {
-            ...prev,
-            items: prev.items.map((x) =>
-              x.job_id === jobId ? { ...x, user_status: data.status } : x,
-            ),
-          }
-        : prev,
-    );
-    setDetailByJobId((prev) => {
-      const existing = prev[jobId];
-      if (!existing) return prev;
-      return {
-        ...prev,
-        [jobId]: {
-          ...existing,
-          user_status: data.status,
-          match: existing.match ? { ...existing.match, user_status: data.status } : null,
-        },
-      };
-    });
-
-    if (nextStatus === "saved") toast.success("Saved to your tracker.");
-    else if (nextStatus === "applied") toast.success("Marked as applied.");
-    else toast.success("Removed from saved list.");
-  }
-
-  async function handleDeleteCaptured(jobId: string) {
-    setBusyJobIds((prev) => ({ ...prev, [jobId]: true }));
-    const { error, response } = await apiClient.DELETE("/api/v1/captures/{job_id}", {
-      params: { path: { job_id: jobId } },
-    });
-    if (!isMountedRef.current) return;
-    setBusyJobIds((prev) => ({ ...prev, [jobId]: false }));
-
-    if (error || !response.ok) {
-      toast.error(extractApiError(error, response.status).message);
-      return;
-    }
-
-    setFeed((prev) => {
-      if (!prev) return prev;
-      const remaining = prev.items.filter((x) => x.job_id !== jobId);
-      if (selectedJobId === jobId) {
-        setSelectedJobId(remaining[0]?.job_id ?? null);
-      }
-      return {
-        ...prev,
-        items: remaining,
-        total: Math.max(0, prev.total - 1),
-      };
-    });
-    setDetailByJobId((prev) => {
-      const next = { ...prev };
-      delete next[jobId];
-      return next;
-    });
-    toast.success("Captured opening deleted.");
-  }
-
-  function applyFilterUpdate(next: {
-    opp?: "all" | "internship" | "job";
-    pri?: "all" | ApplyPriority;
-    minScore?: number | null;
-  }) {
-    const opp = next.opp ?? opportunityFilter;
-    const pri = next.pri ?? priorityFilter;
-    const minScore = next.minScore !== undefined ? next.minScore : minScoreFilter;
-    setOpportunityFilter(opp);
-    setPriorityFilter(pri);
-    setMinScoreFilter(minScore);
-    void fetchMatches({ offset: 0, opp, pri, minScore });
+  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+    router.push(`/search?q=${encodeURIComponent(trimmed)}`);
   }
 
   const rawItems = useMemo(() => feed?.items ?? [], [feed]);
-  const items = useMemo(() => {
-    const needle = searchQuery.trim().toLowerCase();
-    if (!needle) return rawItems;
-    return rawItems.filter((item) => {
-      const haystack = [
-        item.job.title,
-        item.job.company,
-        formatLocationLabel(item.job),
-        ...(item.matched_skills ?? []),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(needle);
-    });
-  }, [rawItems, searchQuery]);
 
-  const tier1Items = useMemo(() => items.filter((x) => x.llm_reranked), [items]);
-  const tier2Items = useMemo(() => items.filter((x) => !x.llm_reranked), [items]);
-
-  const hasActiveFilters =
-    opportunityFilter !== "all" ||
-    priorityFilter !== "all" ||
-    minScoreFilter !== null ||
-    searchQuery.trim().length > 0;
-
-  const selectedItem = items.find((x) => x.job_id === selectedJobId) ?? items[0] ?? null;
-  const activeDetail: MatchDetailPublic | null = useMemo(() => {
-    if (!selectedItem) return null;
-    if (detailByJobId[selectedItem.job_id]) {
-      return detailByJobId[selectedItem.job_id]!;
-    }
-    return {
-      job: selectedItem.job,
-      description_text: "",
-      eligibility_json: {},
-      user_status: selectedItem.user_status,
-      match: selectedItem,
-    };
-  }, [selectedItem, detailByJobId]);
-
-  const topScore = useMemo(() => {
-    if (rawItems.length === 0) return null;
-    return Math.round(Math.max(...rawItems.map((x) => x.final_score)));
-  }, [rawItems]);
-
+  const allPoolCount = feed?.total ?? 0;
+  const aiReviewedCount = useMemo(
+    () => rawItems.filter((x) => x.llm_reranked).length,
+    [rawItems],
+  );
   const applySoonCount = useMemo(
     () =>
       rawItems.filter(
@@ -498,7 +365,10 @@ export function MatchesDashboard({
       ).length,
     [rawItems],
   );
-
+  const topScore = useMemo(() => {
+    if (rawItems.length === 0) return null;
+    return Math.round(Math.max(...rawItems.map((x) => x.final_score)));
+  }, [rawItems]);
   const savedCount = useMemo(
     () => rawItems.filter((x) => x.user_status === "saved" || x.user_status === "applied").length,
     [rawItems],
@@ -506,802 +376,246 @@ export function MatchesDashboard({
 
   const lastRunStamp = formatTimestampIst(refreshRun?.finished_at ?? refreshRun?.started_at);
 
-  const featuredDeadline = selectedItem
-    ? formatDeadlineInfo(selectedItem.job.deadline, selectedItem.job.deadline_source)
-    : null;
-  const featuredPriority = selectedItem
-    ? formatPriorityMeta(
-        selectedItem.priority,
-        selectedItem.job.deadline,
-        selectedItem.job.deadline_source,
-      )
-    : null;
-  const featuredApplyHref = selectedItem ? getSafeExternalUrl(selectedItem.job.apply_url) : null;
+  // Subtle non-counter entrance for greeting & bento tiles
+  useEffect(() => {
+    const root = heroContainerRef.current;
+    if (!root) return;
+    const mm = gsap.matchMedia();
+
+    mm.add("(prefers-reduced-motion: no-preference)", () => {
+      const ctx = gsap.context(() => {
+        const textTargets = root.querySelectorAll<HTMLElement>("[data-gsap-hero-text]");
+        if (textTargets.length > 0) {
+          gsap.fromTo(
+            textTargets,
+            { opacity: 0, y: 12 },
+            {
+              opacity: 1,
+              y: 0,
+              duration: 0.45,
+              stagger: 0.07,
+              ease: "power3.out",
+            },
+          );
+        }
+
+        const cardTargets = root.querySelectorAll<HTMLElement>("[data-gsap-bento-card]");
+        if (cardTargets.length > 0) {
+          gsap.fromTo(
+            cardTargets,
+            { opacity: 0, y: 14 },
+            {
+              opacity: 1,
+              y: 0,
+              duration: 0.45,
+              stagger: 0.06,
+              delay: 0.1,
+              ease: "power2.out",
+            },
+          );
+        }
+      }, root);
+
+      return () => ctx.revert();
+    });
+
+    return () => mm.revert();
+  }, []);
+
+  const alertsSublabel =
+    unreadCount !== null && unreadCount > 0
+      ? `${unreadCount > 99 ? "99+" : unreadCount} unread`
+      : "Deadlines and new matches";
+  const alertsBadge =
+    unreadCount !== null && unreadCount > 0 ? (unreadCount > 99 ? "99+" : String(unreadCount)) : null;
 
   return (
-    <div className="flex flex-col gap-3.5 lg:h-full lg:min-h-0">
-      {/* Compact Header Strip */}
-      <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.03em] text-text sm:text-[28px]">
-              {greeting}, {firstName}
-            </h1>
-            <p className="text-[13px] text-text-muted sm:text-[14px]">
-              {hasConfirmedProfile
-                ? `${feed?.total ?? 0} matching openings · ${applySoonCount} apply soon`
-                : hasDraftProfile
-                  ? "Draft profile awaiting confirmation"
-                  : "Upload your resume to unlock ranked matches"}
-            </p>
-          </div>
-        </div>
+    <section
+      ref={heroContainerRef}
+      aria-label="Pool overview dashboard"
+      className="relative isolate flex flex-col justify-between gap-2.5 overflow-hidden rounded-[var(--dash-radius)] border border-border/80 bg-surface p-[var(--dash-pad)] shadow-[var(--shadow-float)] md:h-full md:min-h-0"
+    >
+      {/* Grainient WebGL2 shader inheriting panel radius cleanly without edge halo */}
+      <div className="absolute inset-0 z-0 overflow-hidden rounded-[inherit]">
+        <Grainient
+          colors={GRAINIENT_COLORS}
+          angle={214}
+          flow={2}
+          silk={0.63}
+          grainAmount={0.08}
+          speed={3}
+          contrast={1.06}
+          stir={1.45}
+          clickSwirl={false}
+        />
+      </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <div className="flex h-9 items-center gap-2 rounded-full border border-border/80 bg-surface px-3 shadow-[0_1px_4px_rgba(24,63,96,0.03)]">
-            <Search className="h-3.5 w-3.5 shrink-0 text-[#277ea3]" strokeWidth={1.75} aria-hidden="true" />
-            <label htmlFor="quick-match-search" className="sr-only">
-              Filter openings by title, company, or skill
+      {/* TOP: Search bar (first in DOM tab order) + Hero number + Stat strip + Greeting & Pills */}
+      <div className="relative z-10 flex shrink-0 flex-col gap-2">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1fr_auto] lg:gap-6">
+          {/* Natural-language search bar matching Search Opportunities */}
+          <form
+            role="search"
+            onSubmit={handleSearchSubmit}
+            className="glass flex h-12 w-full items-center gap-2 rounded-full pl-4 pr-1.5 transition-[border-color,box-shadow] duration-200 focus-within:border-white/60 focus-within:shadow-[0_0_0_3px_rgba(255,255,255,0.22),0_18px_36px_-10px_rgba(4,18,32,0.55)] lg:col-start-2 lg:row-start-1 lg:w-[410px] lg:max-w-full lg:justify-self-end"
+          >
+            <label htmlFor="dashboard-pool-search" className="sr-only">
+              {SEARCH_STRINGS.searchFormLabel}
             </label>
+            <Search className="h-4 w-4 shrink-0 text-white/90" strokeWidth={2} aria-hidden="true" />
             <input
-              id="quick-match-search"
+              ref={searchInputRef}
+              id="dashboard-pool-search"
               type="search"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter role, company, skill..."
-              className="w-[155px] bg-transparent text-[12px] text-text placeholder:text-text-muted focus:outline-none sm:w-[190px]"
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder={SEARCH_STRINGS.searchInputPlaceholder}
+              maxLength={400}
+              className="w-full min-w-0 appearance-none bg-transparent text-[13.5px] text-white placeholder:text-white/80 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
             />
-            {searchQuery ? (
+            <button
+              type="submit"
+              disabled={!searchQuery.trim()}
+              className="glass-btn glass-btn-primary min-h-[34px] shrink-0 px-3.5 py-1 text-[12px]"
+            >
+              {SEARCH_STRINGS.searchSubmitButton}
+            </button>
+          </form>
+
+          {/* Hero number + Stat strip */}
+          <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-1 xl:flex-row xl:flex-wrap xl:items-end xl:gap-8">
+            <div className="shrink-0">
+              <p className="text-[13px] font-medium text-white/90">All Pool matches</p>
+              <div
+                data-testid="hero-all-pool-matches"
+                className="font-display-ext num-hero mt-1.5 text-white"
+              >
+                <CssCounter value={allPoolCount} ariaLabel={String(allPoolCount)} />
+              </div>
+            </div>
+
+            <div className="glass grid w-fit max-w-full grid-cols-2 rounded-[var(--tile-radius)] sm:flex sm:items-stretch sm:divide-x sm:divide-white/15">
+              <HeroStat label="AI reviewed">
+                <CssCounter value={aiReviewedCount} ariaLabel={String(aiReviewedCount)} />
+              </HeroStat>
+              <HeroStat label="Apply soon">
+                <CssCounter value={applySoonCount} ariaLabel={String(applySoonCount)} />
+              </HeroStat>
+              <HeroStat label="Top fit">
+                {topScore !== null ? (
+                  <span className="inline-flex items-baseline">
+                    <CssCounter value={topScore} ariaLabel={`${topScore}%`} />
+                    <span aria-hidden="true" className="ml-0.5 text-[0.55em]">
+                      %
+                    </span>
+                  </span>
+                ) : (
+                  <span aria-label="No top fit score">-</span>
+                )}
+              </HeroStat>
+              <HeroStat label="Saved">
+                <CssCounter value={savedCount} ariaLabel={String(savedCount)} />
+              </HeroStat>
+            </div>
+          </div>
+        </div>
+
+        {/* Greeting & Pills */}
+        <div className="space-y-2">
+          <div>
+            <h1
+              data-gsap-hero-text
+              className="font-display-ext text-[22px] leading-tight tracking-[-0.02em] text-white sm:text-[28px]"
+              style={{ fontWeight: 700 }}
+            >
+              {greeting}, {firstName}
+            </h1>
+            <p data-gsap-hero-text className="mt-1 text-[13.5px] text-white/90 sm:text-[14px]">
+              {hasConfirmedProfile
+                ? `${allPoolCount} matching ${allPoolCount === 1 ? "opening is" : "openings are"} in your pool${lastRunStamp ? ` · updated ${lastRunStamp} IST` : ""}.`
+                : hasDraftProfile
+                  ? "Confirm your extracted resume profile to start live pool matching."
+                  : "Upload a PDF or DOCX resume to unlock personalized pool matching."}
+            </p>
+          </div>
+
+          <div data-gsap-hero-text className="flex flex-wrap items-center gap-3">
+            {hasConfirmedProfile ? (
               <button
                 type="button"
-                aria-label="Clear search"
-                onClick={() => setSearchQuery("")}
-                className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-surface-muted text-text-muted hover:text-text"
+                disabled={isRefreshing}
+                onClick={handleStartRefresh}
+                className="glass-btn glass-btn-primary"
               >
-                <X className="h-3 w-3" aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-
-          <Link
-            href="/capture"
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-border/80 bg-surface px-3.5 py-1.5 text-[12.5px] font-medium text-text shadow-[0_1px_6px_rgba(24,63,96,0.04)] transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            <FilePlus2 className="h-3.5 w-3.5 text-[#277ea3]" strokeWidth={1.75} aria-hidden="true" />
-            <span>Add opening</span>
-          </Link>
-
-          {hasConfirmedProfile ? (
-            <button
-              type="button"
-              disabled={isRefreshing}
-              onClick={handleStartRefresh}
-              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full bg-[#183F60] px-4 py-1.5 text-[12.5px] font-medium text-[#eaf4e6] shadow-[0_4px_14px_rgba(24,63,96,0.18)] transition-colors hover:bg-[#277ea3] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:bg-[#65bed0] dark:text-[#0b1c2c] dark:hover:bg-[#b9e3df]"
-            >
-              {isRefreshing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} aria-hidden="true" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-              )}
-              <span>{isRefreshing ? "Refreshing matches..." : "Refresh matches"}</span>
-            </button>
-          ) : (
-            <Link
-              href={hasDraftProfile ? "/profile" : "/onboarding"}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#183F60] px-4 py-1.5 text-[12.5px] font-medium text-[#eaf4e6] shadow-[0_4px_14px_rgba(24,63,96,0.18)] transition-colors hover:bg-[#277ea3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-            >
-              <span>{hasDraftProfile ? "Review & confirm profile" : "Upload resume"}</span>
-              <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-            </Link>
-          )}
-        </div>
-      </div>
-
-      {/* Full-Width 3-Column Bento Workspace */}
-      <div className="grid grid-cols-1 gap-3.5 lg:min-h-0 lg:flex-1 lg:grid-cols-12">
-        {/* COL 1 (5/12): KPI Trio + Internally Scrollable Ranked Openings */}
-        <div className="flex flex-col gap-3.5 lg:col-span-5 lg:min-h-0">
-          <div className="grid shrink-0 grid-cols-3 gap-2.5 sm:gap-3">
-            <div className="rounded-[18px] border border-border/80 bg-surface p-3.5 shadow-[var(--shadow-float)]">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface-muted text-[#183F60] dark:text-[#65bed0]">
-                  <Briefcase className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                </span>
-                <span className="tabular-mono whitespace-nowrap rounded-full bg-[#b9e3df] px-2 py-0.5 text-[10.5px] font-semibold text-[#183F60] sm:text-[11px] dark:bg-[#65bed0]/25 dark:text-[#b9e3df]">
-                  +{tier1Items.length} AI
-                </span>
-              </div>
-              <div className="tabular-mono mt-2.5 text-[24px] font-semibold leading-none tracking-[-0.03em] text-text sm:text-[26px]">
-                {feed?.total ?? 0}
-              </div>
-              <p className="mt-1 truncate text-[11.5px] text-text-muted">Matching pool</p>
-            </div>
-
-            <div className="rounded-[18px] border border-border/80 bg-surface p-3.5 shadow-[var(--shadow-float)]">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface-muted text-[#183F60] dark:text-[#65bed0]">
-                  <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                </span>
-                <span className="whitespace-nowrap rounded-full bg-[#65bed0]/30 px-2 py-0.5 text-[10.5px] font-semibold text-[#183F60] sm:text-[11px] dark:bg-[#277ea3]/40 dark:text-[#eaf4e6]">
-                  {feed?.scoring_mode === "skill_only" ? "Skill" : "Hybrid"}
-                </span>
-              </div>
-              <div className="tabular-mono mt-2.5 text-[24px] font-semibold leading-none tracking-[-0.03em] text-text sm:text-[26px]">
-                {topScore !== null ? `${topScore}%` : "—"}
-              </div>
-              <p className="mt-1 truncate text-[11.5px] text-text-muted">Top fit score</p>
-            </div>
-
-            <div className="rounded-[18px] border border-border/80 bg-surface p-3.5 shadow-[var(--shadow-float)]">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface-muted text-[#183F60] dark:text-[#65bed0]">
-                  <Clock className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                </span>
-                <span className="tabular-mono whitespace-nowrap rounded-full bg-[#eaf4e6] px-2 py-0.5 text-[10.5px] font-semibold text-[#183F60] sm:text-[11px] dark:bg-[#183F60] dark:text-[#b9e3df]">
-                  {savedCount} saved
-                </span>
-              </div>
-              <div className="tabular-mono mt-2.5 text-[24px] font-semibold leading-none tracking-[-0.03em] text-text sm:text-[26px]">
-                {applySoonCount}
-              </div>
-              <p className="mt-1 truncate text-[11.5px] text-text-muted">Apply soon</p>
-            </div>
-          </div>
-
-          <section
-            aria-label="Ranked openings"
-            className="flex flex-col rounded-[20px] border border-border/80 bg-surface p-4 shadow-[var(--shadow-float)] lg:min-h-0 lg:flex-1"
-          >
-            <div className="flex shrink-0 flex-col gap-2 border-b border-border/70 pb-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[16px] font-semibold tracking-[-0.01em] text-text">
-                  Ranked openings
-                </h2>
-                {lastRunStamp ? (
-                  <span className="text-[11px] text-text-muted">Updated {lastRunStamp} IST</span>
-                ) : null}
-              </div>
-
-              {hasConfirmedProfile ? (
-                <div className="flex flex-wrap items-center gap-1" aria-label="Filter matches">
-                  <span className="sr-only">
-                    <Filter className="h-3.5 w-3.5" aria-hidden="true" />
-                    <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                  </span>
-                  {(
-                    [
-                      ["all", "All"],
-                      ["internship", "Internships"],
-                      ["job", "Entry roles"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => applyFilterUpdate({ opp: value })}
-                      className={cn(
-                        "inline-flex min-h-[28px] cursor-pointer items-center rounded-full px-2.5 text-[11.5px] font-medium transition-colors",
-                        opportunityFilter === value
-                          ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-                          : "border border-border/80 bg-surface-muted/60 text-text-muted hover:text-text",
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-
-                  {(
-                    [
-                      ["apply_soon", "Apply soon"],
-                      ["good_fit", "Good fit"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() =>
-                        applyFilterUpdate({ pri: priorityFilter === value ? "all" : value })
-                      }
-                      className={cn(
-                        "inline-flex min-h-[28px] cursor-pointer items-center rounded-full px-2.5 text-[11.5px] font-medium transition-colors",
-                        priorityFilter === value
-                          ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-                          : "border border-border/80 bg-surface-muted/60 text-text-muted hover:text-text",
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-
-                  {(
-                    [
-                      [null, "Any score"],
-                      [60, "60+"],
-                      [75, "75+"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={String(value)}
-                      type="button"
-                      onClick={() => applyFilterUpdate({ minScore: value })}
-                      className={cn(
-                        "tabular-mono inline-flex min-h-[28px] cursor-pointer items-center rounded-full px-2.5 text-[11.5px] font-medium transition-colors",
-                        minScoreFilter === value
-                          ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-                          : "border border-border/80 bg-surface-muted/60 text-text-muted hover:text-text",
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="mt-3 space-y-2.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
-              {feedError ? (
-                <div
-                  role="alert"
-                  className="flex flex-col gap-3 rounded-[14px] border border-danger/30 bg-danger-soft p-3.5 text-[13px] text-danger-text sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                    <span>{feedError}</span>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void fetchMatches({ offset: 0 })}
-                  >
-                    Try again
-                  </Button>
-                </div>
-              ) : null}
-
-              {loadingFeed ? (
-                <div className="space-y-2.5" aria-label="Loading matches">
-                  {[1, 2, 3].map((i) => (
-                    <div
-                      key={i}
-                      className="flex items-center gap-3 rounded-[14px] border border-border p-3"
-                    >
-                      <Skeleton className="h-8 w-12 rounded-md" />
-                      <div className="flex-1 space-y-2">
-                        <Skeleton className="h-3.5 w-2/3" />
-                        <Skeleton className="h-3 w-1/3" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-
-              {!loadingFeed && !feedError && items.length === 0 ? (
-                hasConfirmedProfile ? (
-                  <EmptyState
-                    title={hasActiveFilters ? "No matches pass these filters" : "No matched openings yet"}
-                    description={
-                      hasActiveFilters
-                        ? "Try widening your fit score, opportunity type, or search terms."
-                        : "Click Refresh matches above to evaluate your confirmed profile against the latest India job pool."
-                    }
-                    action={
-                      hasActiveFilters ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="min-h-[40px]"
-                          onClick={() => {
-                            setSearchQuery("");
-                            applyFilterUpdate({ opp: "all", pri: "all", minScore: null });
-                          }}
-                        >
-                          Clear filters
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="primary"
-                          disabled={isRefreshing}
-                          className="min-h-[40px]"
-                          onClick={handleStartRefresh}
-                        >
-                          Refresh matches
-                        </Button>
-                      )
-                    }
-                  />
+                {isRefreshing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} aria-hidden="true" />
                 ) : (
-                  <EmptyState
-                    title="Confirm your profile to see matches"
-                    description="We only run daily matching against skills and preferences you have reviewed and confirmed."
-                    action={
-                      <Button asChild variant="outline" className="min-h-[40px]">
-                        <Link href={hasDraftProfile ? "/profile" : "/onboarding"}>
-                          {hasDraftProfile ? "Review draft profile" : "Upload resume"}
-                        </Link>
-                      </Button>
-                    }
-                  />
-                )
-              ) : null}
-
-              {!loadingFeed && items.length > 0 ? (
-                <div className="space-y-3">
-                  {tier1Items.length > 0 ? (
-                    <div className="space-y-2" aria-label="AI-reviewed top matches">
-                      <div className="px-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#183F60] dark:text-[#65bed0]">
-                        Tier 1 · AI-reviewed shortlist ({tier1Items.length})
-                      </div>
-                      {tier1Items.map((item) => (
-                        <OpportunityCard
-                          key={item.job_id}
-                          item={item}
-                          variant="schedule"
-                          selected={selectedItem?.job_id === item.job_id}
-                          busyStatus={Boolean(busyJobIds[item.job_id])}
-                          onSelect={(jid) => setSelectedJobId(jid)}
-                          onStatusChange={handleStatusChange}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {tier2Items.length > 0 ? (
-                    <div className="space-y-2 pt-1" aria-label="Deterministic score matches">
-                      <div className="border-t border-border/70 px-1 pt-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-                        Tier 2 · Deterministic skill &amp; semantic matches ({tier2Items.length})
-                      </div>
-                      {tier2Items.map((item) => (
-                        <OpportunityCard
-                          key={item.job_id}
-                          item={item}
-                          variant="schedule"
-                          selected={selectedItem?.job_id === item.job_id}
-                          busyStatus={Boolean(busyJobIds[item.job_id])}
-                          onSelect={(jid) => setSelectedJobId(jid)}
-                          onStatusChange={handleStatusChange}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {feed && rawItems.length < feed.total ? (
-                    <div className="pt-1">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={loadingMore}
-                        onClick={() => void fetchMatches({ offset: rawItems.length, append: true })}
-                        className="min-h-[38px] w-full rounded-full"
-                      >
-                        {loadingMore
-                          ? "Loading more..."
-                          : `Show more (${feed.total - rawItems.length} remaining)`}
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          </section>
-        </div>
-
-        {/* COL 2 (4/12): Spotlight Hero + Scrollable Selected Role Brief */}
-        <div className="flex flex-col gap-3.5 lg:col-span-4 lg:min-h-0">
-          <section
-            aria-label="Featured opportunity"
-            className="shrink-0 rounded-[20px] border border-[#277ea3]/20 bg-gradient-to-br from-[#ffffff] via-[#eaf4e6] to-[#b9e3df]/85 p-4 shadow-[var(--shadow-float)] dark:border-[#65bed0]/25 dark:from-[#122b42] dark:via-[#163653] dark:to-[#183F60]"
-          >
-            {hasConfirmedProfile && selectedItem ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ffffff]/90 px-2.5 py-0.5 text-[11.5px] font-medium text-[#183F60] dark:bg-[#0b1c2c]/65 dark:text-[#eaf4e6]">
-                    <Clock className="h-3 w-3 text-[#277ea3] dark:text-[#65bed0]" strokeWidth={1.75} aria-hidden="true" />
-                    <span>
-                      Top pick · {featuredPriority?.label}
-                      {featuredDeadline?.formattedDate ? ` · ${featuredDeadline.formattedDate}` : ""}
-                    </span>
-                  </span>
-
-                  <div className="flex flex-wrap items-center gap-1">
-                    {feed?.scoring_mode === "skill_only" ? (
-                      <Badge variant="neutral">Skill-only scoring</Badge>
-                    ) : null}
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#ffffff]/90 px-2.5 py-0.5 text-[11.5px] font-medium text-[#183F60] dark:bg-[#0b1c2c]/65 dark:text-[#eaf4e6]">
-                      <Sparkles className="h-3 w-3 text-[#277ea3] dark:text-[#65bed0]" strokeWidth={1.75} aria-hidden="true" />
-                      <span>{selectedItem.llm_reranked ? "AI reviewed" : "Score match"}</span>
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-3">
-                  <CompanyAvatar company={selectedItem.job.company} size="md" />
-                  <div className="min-w-0 flex-1">
-                    <h2 className="line-clamp-2 text-[17px] font-semibold leading-snug tracking-[-0.02em] text-text sm:text-[18px]">
-                      {selectedItem.job.title}
-                    </h2>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px] text-text-muted">
-                      <span className="font-medium text-text">{selectedItem.job.company}</span>
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
-                        <span>{formatLocationLabel(selectedItem.job)}</span>
-                      </span>
-                      <span className="tabular-mono font-medium text-text">
-                        {formatCompensation(selectedItem.job)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="tabular-mono rounded-full bg-[#183F60] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]">
-                      {Math.round(selectedItem.final_score)}% match
-                    </span>
-                    {(selectedItem.matched_skills ?? []).slice(0, 2).map((skill) => (
-                      <SkillChip key={`hero-skill-${skill}`} name={skill} variant="matched" />
-                    ))}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    <Link
-                      href={`/jobs/${selectedItem.job_id}`}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-[#183F60]/15 bg-[#ffffff]/90 px-3 py-1 text-[12px] font-medium text-[#183F60] transition-colors hover:bg-[#ffffff] dark:border-[#65bed0]/30 dark:bg-[#0b1c2c]/65 dark:text-[#eaf4e6]"
-                    >
-                      <span>Open brief</span>
-                      <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                    </Link>
-                    {featuredApplyHref ? (
-                      <a
-                        href={featuredApplyHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[#183F60] px-3.5 py-1 text-[12px] font-semibold text-[#eaf4e6] transition-colors hover:bg-[#277ea3] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-                      >
-                        <span>Apply directly</span>
-                        <ExternalLink className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
-                      </a>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ffffff]/90 px-2.5 py-0.5 text-[11.5px] font-medium text-[#183F60] dark:bg-[#0b1c2c]/65 dark:text-[#eaf4e6]">
-                    <Target className="h-3 w-3 text-[#277ea3] dark:text-[#65bed0]" strokeWidth={1.75} aria-hidden="true" />
-                    <span>
-                      {!hasConfirmedProfile
-                        ? hasDraftProfile
-                          ? "Step 2 · Confirm profile"
-                          : "Step 1 · Resume upload"
-                        : "Ready for matching"}
-                    </span>
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#ffffff]/90 px-2.5 py-0.5 text-[11.5px] font-medium text-[#183F60] dark:bg-[#0b1c2c]/65 dark:text-[#eaf4e6]">
-                    Zero PII stored
-                  </span>
-                </div>
-
-                <div>
-                  <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.02em] text-text">
-                    {!hasConfirmedProfile
-                      ? hasDraftProfile
-                        ? "Confirm your skills & preferences"
-                        : "Next step: Resume upload"
-                      : "Run a fresh match sweep"}
-                  </h2>
-                  <p className="mt-1 text-[13px] text-text-muted">
-                    {activeResumeFilename
-                      ? `Active file: ${activeResumeFilename} · Experience guard strips senior traps.`
-                      : "Upload a PDF or Word (.docx) resume under 5 MB to start deterministic + vector matching."}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <span className="inline-flex items-center gap-1 text-[12px] font-medium text-text">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-success-text" aria-hidden="true" />
-                    Line-proofed skills
-                  </span>
-
-                  {hasConfirmedProfile ? (
-                    <button
-                      type="button"
-                      disabled={isRefreshing}
-                      onClick={handleStartRefresh}
-                      className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-full bg-[#183F60] px-3.5 py-1 text-[12px] font-semibold text-[#eaf4e6] hover:bg-[#277ea3] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-                    >
-                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                      <span>Run refresh</span>
-                    </button>
-                  ) : (
-                    <Link
-                      href={hasDraftProfile ? "/profile" : "/onboarding"}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[#183F60] px-3.5 py-1 text-[12px] font-semibold text-[#eaf4e6] hover:bg-[#277ea3] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-                    >
-                      <span>{hasDraftProfile ? "Open draft" : "Upload resume"}</span>
-                      <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                    </Link>
-                  )}
-                </div>
-              </div>
-            )}
-          </section>
-
-          <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-0.5">
-            {hasConfirmedProfile && items.length > 0 ? (
-              <OpportunityDetailPanel
-                detail={activeDetail}
-                loading={Boolean(
-                  selectedJobId && detailLoadingId === selectedJobId && !detailByJobId[selectedJobId],
+                  <RefreshCw className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
                 )}
-                errorMessage={detailError}
-                busyStatus={Boolean(selectedItem && busyJobIds[selectedItem.job_id])}
-                showOpenFullLink
-                compact
-                onStatusChange={handleStatusChange}
-                onDeleteCaptured={handleDeleteCaptured}
-              />
+                <span>{isRefreshing ? "Refreshing matches..." : "Refresh matches"}</span>
+              </button>
             ) : (
-              <div className="flex h-full flex-col justify-between gap-4 rounded-[20px] border border-border/80 bg-surface p-4 shadow-[var(--shadow-float)]">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-[16px] font-semibold text-text">Action items</h2>
-                    <span className="rounded-full bg-[#b9e3df]/60 px-2.5 py-0.5 text-[11px] font-semibold text-[#183F60] dark:bg-[#65bed0]/20 dark:text-[#b9e3df]">
-                      Setup checklist
-                    </span>
-                  </div>
-                  <ul className="mt-3 space-y-2 text-[12.5px]">
-                    <li className="flex items-center justify-between gap-2 rounded-[12px] bg-surface-muted px-3 py-2.5">
-                      <span className="flex items-center gap-2 font-medium text-text">
-                        <CheckCircle2
-                          className={cn(
-                            "h-4 w-4 shrink-0",
-                            activeResumeFilename ? "text-[#277ea3]" : "text-text-muted",
-                          )}
-                          aria-hidden="true"
-                        />
-                        Upload PDF or DOCX resume
-                      </span>
-                      <Link
-                        href="/onboarding"
-                        className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-text-muted hover:text-text"
-                      >
-                        {activeResumeFilename ? "Done" : "Step 1"}
-                      </Link>
-                    </li>
-
-                    <li className="flex items-center justify-between gap-2 rounded-[12px] bg-surface-muted px-3 py-2.5">
-                      <span className="flex items-center gap-2 font-medium text-text">
-                        <CheckCircle2
-                          className={cn(
-                            "h-4 w-4 shrink-0",
-                            hasConfirmedProfile ? "text-[#277ea3]" : "text-text-muted",
-                          )}
-                          aria-hidden="true"
-                        />
-                        Verify extracted skills &amp; proof
-                      </span>
-                      <Link
-                        href="/profile"
-                        className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-text-muted hover:text-text"
-                      >
-                        {hasConfirmedProfile ? "Done" : "Step 2"}
-                      </Link>
-                    </li>
-
-                    <li className="flex items-center justify-between gap-2 rounded-[12px] bg-surface-muted px-3 py-2.5">
-                      <span className="flex items-center gap-2 font-medium text-text">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
-                        Set Indian hubs &amp; stipend floor
-                      </span>
-                      <Link
-                        href="/settings"
-                        className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-text-muted hover:text-text"
-                      >
-                        Open
-                      </Link>
-                    </li>
-                  </ul>
-                </div>
-
-                <div className="rounded-[14px] border border-border/70 bg-surface-muted/70 p-3 text-[12px] text-text-muted">
-                  <span className="font-semibold text-text">Privacy &amp; Experience Guard: </span>
-                  Sensitive identifiers are dropped at parse time, and multi-year senior listings are filtered out automatically.
-                </div>
-              </div>
+              <Link
+                href={hasDraftProfile ? "/profile" : "/onboarding"}
+                className="glass-btn glass-btn-primary"
+              >
+                <span>{hasDraftProfile ? "Review & confirm profile" : "Upload resume"}</span>
+                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+              </Link>
             )}
+
+            <Link href="/capture" className="glass-btn">
+              <FilePlus2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+              <span>Add opening</span>
+            </Link>
           </div>
         </div>
-
-        {/* COL 3 (3/12): Highlights + Score Signals & Quick Filters */}
-        <aside className="flex flex-col gap-3.5 lg:col-span-3 lg:min-h-0">
-          <div className="shrink-0 rounded-[20px] border border-border/80 bg-surface p-4 shadow-[var(--shadow-float)]">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[16px] font-semibold tracking-[-0.01em] text-text">
-                Highlights
-              </h2>
-              <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-[11px] font-medium text-text-muted">
-                Latest sync
-              </span>
-            </div>
-
-            <ul className="mt-3 space-y-2.5 text-[12.5px] leading-snug text-text-muted">
-              <li className="flex items-start gap-2.5">
-                <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[#183F60] dark:text-[#65bed0]">
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-                <span className="line-clamp-3">
-                  {selectedItem?.reasons?.[0] ||
-                    "Deterministic overlap + semantic similarity rank active openings fairly."}
-                </span>
-              </li>
-
-              {feed?.unembedded_isolated_count && feed.unembedded_isolated_count > 0 ? (
-                <li className="flex items-start gap-2.5">
-                  <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning-text">
-                    <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                  </span>
-                  <span>
-                    {feed.unembedded_isolated_count} newly ingested roles awaiting semantic indexing.
-                  </span>
-                </li>
-              ) : null}
-
-              {feed?.llm_unavailable_reason ? (
-                <li className="flex items-start gap-2.5">
-                  <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
-                    <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                  </span>
-                  <span>{feed.llm_unavailable_reason}.</span>
-                </li>
-              ) : null}
-
-              <li className="flex items-start gap-2.5">
-                <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-success-soft text-success-text">
-                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-                <span>
-                  {emailVerified
-                    ? `${applySoonCount} high-urgency deadlines tracked across your active feed.`
-                    : "Verify your email above to enable deadline & match alerts."}
-                </span>
-              </li>
-            </ul>
-
-            <div className="mt-3 flex items-center justify-between border-t border-border/70 pt-2.5 text-[12px] font-medium">
-              <Link
-                href="/saved"
-                className="inline-flex items-center gap-1 text-[#183F60] hover:underline dark:text-[#65bed0]"
-              >
-                <span>View saved &amp; applied</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </Link>
-              <Link href="/notifications" className="text-text-muted hover:text-text hover:underline">
-                Alerts
-              </Link>
-            </div>
-          </div>
-
-          <section
-            aria-label="Match signals and quick filters"
-            className="flex flex-col justify-between gap-4 rounded-[20px] border border-[#277ea3]/20 bg-gradient-to-br from-[#ffffff] via-[#eaf4e6]/85 to-[#b9e3df]/80 p-4 shadow-[var(--shadow-float)] dark:border-[#65bed0]/25 dark:from-[#122b42] dark:via-[#163653] dark:to-[#183F60] lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[15px] font-semibold text-text">
-                  {selectedItem ? "Fit telemetry" : "Match readiness"}
-                </h2>
-                <span className="rounded-full bg-[#ffffff]/85 px-2.5 py-0.5 text-[11px] font-medium text-[#183F60] dark:bg-[#0b1c2c]/65 dark:text-[#b9e3df]">
-                  {selectedItem ? `${Math.round(selectedItem.final_score)}% total` : "Pipeline"}
-                </span>
-              </div>
-
-              {selectedItem ? (
-                <div className="space-y-2.5">
-                  <SignalBar
-                    label="Skill overlap"
-                    value={selectedItem.skill_overlap_score}
-                    displayText={`${Math.round(selectedItem.skill_overlap_score)}%`}
-                  />
-                  <SignalBar
-                    label="Candidate score"
-                    value={selectedItem.candidate_score}
-                    displayText={`${Math.round(selectedItem.candidate_score)}%`}
-                  />
-                  <SignalBar
-                    label="Semantic fit"
-                    value={selectedItem.semantic_score ?? selectedItem.skill_overlap_score}
-                    displayText={
-                      selectedItem.semantic_score !== null &&
-                      selectedItem.semantic_score !== undefined
-                        ? `${Math.round(selectedItem.semantic_score)}%`
-                        : "Skill-only"
-                    }
-                  />
-                  <SignalBar
-                    label="AI fit review"
-                    value={selectedItem.llm_fit_score ?? selectedItem.final_score}
-                    displayText={
-                      selectedItem.llm_reranked &&
-                      selectedItem.llm_fit_score !== null &&
-                      selectedItem.llm_fit_score !== undefined
-                        ? `${Math.round(selectedItem.llm_fit_score)}%`
-                        : "Deterministic"
-                    }
-                  />
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  <SignalBar
-                    label="Resume parsed"
-                    value={activeResumeFilename ? 100 : 0}
-                    displayText={activeResumeFilename ? "Ready" : "Pending"}
-                  />
-                  <SignalBar
-                    label="Profile confirmed"
-                    value={hasConfirmedProfile ? 100 : hasDraftProfile ? 50 : 0}
-                    displayText={hasConfirmedProfile ? "Active" : hasDraftProfile ? "Draft" : "Pending"}
-                  />
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-2.5 border-t border-[#183F60]/12 pt-3 dark:border-[#b9e3df]/15">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-                Quick filters
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    applyFilterUpdate({
-                      opp: opportunityFilter === "internship" ? "all" : "internship",
-                    })
-                  }
-                  className={cn(
-                    "cursor-pointer rounded-full px-3 py-1 text-[11px] font-medium transition-colors",
-                    opportunityFilter === "internship"
-                      ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-                      : "bg-[#ffffff]/90 text-[#183F60] hover:bg-[#ffffff] dark:bg-[#0b1c2c]/60 dark:text-[#eaf4e6]",
-                  )}
-                >
-                  Internships only
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    applyFilterUpdate({
-                      pri: priorityFilter === "apply_soon" ? "all" : "apply_soon",
-                    })
-                  }
-                  className={cn(
-                    "cursor-pointer rounded-full px-3 py-1 text-[11px] font-medium transition-colors",
-                    priorityFilter === "apply_soon"
-                      ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-                      : "bg-[#ffffff]/90 text-[#183F60] hover:bg-[#ffffff] dark:bg-[#0b1c2c]/60 dark:text-[#eaf4e6]",
-                  )}
-                >
-                  Apply soon
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyFilterUpdate({ minScore: minScoreFilter === 75 ? null : 75 })}
-                  className={cn(
-                    "cursor-pointer rounded-full px-3 py-1 text-[11px] font-medium transition-colors",
-                    minScoreFilter === 75
-                      ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-                      : "bg-[#ffffff]/90 text-[#183F60] hover:bg-[#ffffff] dark:bg-[#0b1c2c]/60 dark:text-[#eaf4e6]",
-                  )}
-                >
-                  Score 75+
-                </button>
-              </div>
-            </div>
-          </section>
-        </aside>
       </div>
-    </div>
+
+      {/* BOTTOM: Optional compact error banner + 3 Big-Button Bento Tiles */}
+      <div className="relative z-10 flex flex-col gap-3 md:min-h-0 md:flex-1 md:justify-end">
+        {feedError ? (
+          <div
+            role="alert"
+            className="glass flex flex-col gap-2.5 rounded-[var(--tile-radius)] px-4 py-2.5 text-[13px] text-white sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 text-red-200" aria-hidden="true" />
+              <span>{feedError}</span>
+            </div>
+            <button type="button" onClick={() => void fetchMatches()} className="glass-btn shrink-0">
+              Try again
+            </button>
+          </div>
+        ) : null}
+
+        <div className="grid grid-cols-1 gap-4 md:h-full md:max-h-[min(39vh,420px)] md:min-h-[208px] md:grid-cols-12 md:grid-rows-2">
+          <BentoTile
+            href="/matches"
+            title="Job listings"
+            sublabel={`${allPoolCount} matching openings`}
+            icon={<Briefcase className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />}
+            className="md:col-span-7 md:row-span-2"
+          />
+
+          <BentoTile
+            href="/notifications"
+            title="Alerts"
+            sublabel={alertsSublabel}
+            badge={alertsBadge}
+            icon={<Bell className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />}
+            className="md:col-span-5"
+          />
+
+          <BentoTile
+            href="/onboarding"
+            title="Upload resume"
+            sublabel={activeResumeFilename ? `Current: ${activeResumeFilename}` : "Add your resume"}
+            icon={<FileUp className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />}
+            className="md:col-span-5"
+          />
+        </div>
+      </div>
+    </section>
   );
 }

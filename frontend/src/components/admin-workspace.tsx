@@ -166,7 +166,7 @@ export function AdminWorkspace({
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1360px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <div className="w-full space-y-6">
       <div className="space-y-2">
         <h1 className="flex items-center gap-2.5 text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
           <ShieldCheck className="h-6 w-6 shrink-0 text-accent" strokeWidth={1.75} aria-hidden="true" />

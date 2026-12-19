@@ -133,12 +133,12 @@ export default function LoginPage() {
               colors={["#183F60", "#277ea3", "#65bed0", "#b9e3df", "#eaf4e6"]}
               backgroundColor="#ffffffff"
               source="right"
-              originX={0.86}
+              originX={1}
               originY={0.5}
               spacing={1}
               spread={1.08}
               heat={1}
-              speed={-1}
+              speed={1}
               intro={!shouldReduceMotion}
               paused={Boolean(shouldReduceMotion)}
               mouseInteraction={true}

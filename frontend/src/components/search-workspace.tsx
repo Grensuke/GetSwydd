@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { CompanyAvatar } from "@/components/company-avatar";
@@ -65,6 +65,7 @@ export interface SearchWorkspaceProps {
   initialSavedSearches: SavedSearchPublic[];
   maxSavedSearches?: number;
   hasConfirmedProfile?: boolean;
+  initialQuery?: string;
 }
 
 function toJobSummary(item: SearchResultItem): MatchJobSummaryPublic {
@@ -110,8 +111,10 @@ export function SearchWorkspace({
   initialSavedSearches,
   maxSavedSearches = 10,
   hasConfirmedProfile = true,
+  initialQuery = "",
 }: SearchWorkspaceProps) {
-  const [queryText, setQueryText] = useState("");
+  const [queryText, setQueryText] = useState(initialQuery);
+  const autoRanInitialRef = useRef(false);
   const [filters, setFilters] = useState<SearchFilters>(EMPTY_FILTERS);
   const [parsedMeta, setParsedMeta] = useState<ParsedQuery | null>(null);
   const [results, setResults] = useState<SearchExecuteResponse | null>(null);
@@ -176,6 +179,14 @@ export function SearchWorkspace({
 
     await runSearchWithFilters(parsed.filters, trimmed);
   }
+
+  useEffect(() => {
+    const trimmed = initialQuery.trim();
+    if (!trimmed || autoRanInitialRef.current) return;
+    autoRanInitialRef.current = true;
+    void handleParseAndSearch(trimmed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery]);
 
   function handleFormSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -342,7 +353,7 @@ export function SearchWorkspace({
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-8">
+    <div className="w-full space-y-6 pb-4">
       <header className="space-y-1.5">
         <h1 className="font-sans text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
           {SEARCH_STRINGS.pageTitle}

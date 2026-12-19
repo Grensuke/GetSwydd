@@ -3,6 +3,7 @@
 import {
   Bell,
   Bookmark,
+  Briefcase,
   FileUser,
   Home,
   Kanban,
@@ -18,12 +19,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
+import Grainient from "@/components/grainient";
 import { Button } from "@/components/ui/button";
 import { apiClient, extractApiError, type UserPublic } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
-const TOP_NAV_ITEMS = [
+const SIDE_NAV_ITEMS = [
   { href: "/dashboard", label: "Home", icon: Home },
+  { href: "/matches", label: "Pool listings", icon: Briefcase },
   { href: "/search", label: "Search", icon: Search },
   { href: "/saved", label: "Saved", icon: Bookmark },
   { href: "/tracker", label: "Tracker", icon: Kanban },
@@ -34,12 +37,14 @@ const TOP_NAV_ITEMS = [
 
 const MOBILE_NAV_ITEMS = [
   { href: "/dashboard", label: "Home", icon: Home },
+  { href: "/matches", label: "Matches", icon: Briefcase },
   { href: "/search", label: "Search", icon: Search },
   { href: "/saved", label: "Saved", icon: Bookmark },
   { href: "/tracker", label: "Tracker", icon: Kanban },
   { href: "/notifications", label: "Alerts", icon: Bell },
-  { href: "/profile", label: "Profile", icon: FileUser },
 ] as const;
+
+const APP_GRAINIENT_COLORS = ["#ffffff", "#b9e3df", "#65bed0", "#277ea3", "#183f60"];
 
 function isRouteActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -57,30 +62,19 @@ function formatBadgeCount(count: number): string {
   return count > 99 ? "99+" : String(count);
 }
 
-function AppShellBrand({ compact = false }: { compact?: boolean }) {
+function MobileBrand() {
   return (
     <Link
       href="/dashboard"
-      className={cn(
-        "inline-flex items-center rounded-xl font-sans font-semibold tracking-[-0.03em] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-        compact ? "gap-2 text-[16px]" : "gap-2.5 py-1 pr-2 text-[17px]",
-      )}
+      className="inline-flex items-center gap-2 rounded-xl font-sans text-[16px] font-semibold tracking-[-0.03em] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
-      <span
-        className={cn(
-          "inline-flex items-center justify-center bg-[#183F60] dark:bg-[#eaf4e6]",
-          compact ? "h-7 w-7 rounded-[8px]" : "h-8 w-8 rounded-[10px]",
-        )}
-      >
+      <span className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] bg-[#183F60] dark:bg-[#eaf4e6]">
         <Image
           src="/Interlocking getSwydd Monogram Logo.png"
           alt=""
           width={1670}
           height={942}
-          className={cn(
-            "h-auto invert dark:invert-0 select-none",
-            compact ? "w-4" : "w-5",
-          )}
+          className="h-auto w-4 invert dark:invert-0 select-none"
         />
       </span>
       <span>GetSwydd</span>
@@ -178,49 +172,59 @@ export function AppShell({
   }
 
   const userInitial = initialUser.full_name.trim().charAt(0).toUpperCase() || "G";
-  const isDashboard = pathname === "/dashboard";
+  const hasCustomGlassCanvas = pathname === "/dashboard" || pathname === "/matches";
 
   return (
-    <div
-      className={cn(
-        "min-h-screen bg-bg text-text",
-        isDashboard ? "lg:flex lg:h-[100dvh] lg:min-h-0 lg:flex-col lg:overflow-hidden" : "",
-      )}
-    >
-      {/* Desktop Top Floating Navigation Header */}
-      <header className="sticky top-0 z-30 hidden shrink-0 border-b border-border/70 bg-bg/90 backdrop-blur-md lg:block">
-        <div className="mx-auto flex h-[64px] w-full items-center justify-between gap-2 px-4 lg:gap-4 lg:px-7">
-          <div className="flex shrink-0 items-center">
-            <AppShellBrand />
-          </div>
-
-          <nav
-            aria-label="Main navigation"
-            className="flex min-w-0 items-center gap-0.5 rounded-full border border-border/80 bg-surface p-1 shadow-[0_2px_10px_rgba(24,63,96,0.05)] lg:gap-1"
+    <div className="min-h-screen bg-[#ffffff] text-text dark:bg-[#0b1521] md:flex md:h-[100dvh] md:min-h-0 md:overflow-hidden">
+      {/* Desktop Left Thumb-Margin Side NavBar (wider left border rail) */}
+      <aside
+        aria-label="Primary navigation"
+        className="hidden shrink-0 flex-col items-center justify-between bg-[#ffffff] py-4 dark:bg-[#0b1521] md:flex md:w-[70px] lg:w-[76px]"
+      >
+        <div className="flex flex-col items-center gap-6">
+          {/* Top Brand Mark */}
+          <Link
+            href="/dashboard"
+            aria-label="GetSwydd Home"
+            title="GetSwydd"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#183F60] text-[#ffffff] shadow-[0_6px_18px_rgba(24,63,96,0.18)] transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60] dark:bg-[#65bed0]"
           >
-            {TOP_NAV_ITEMS.map(({ href, label }) => {
+            <Image
+              src="/Interlocking getSwydd Monogram Logo.png"
+              alt=""
+              width={1670}
+              height={942}
+              className="h-auto w-5 invert dark:invert-0 select-none"
+            />
+          </Link>
+
+          {/* Vertical Icon Stack */}
+          <nav aria-label="Main navigation" className="flex flex-col items-center gap-2">
+            {SIDE_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
               const active = isRouteActive(pathname, href);
               return (
                 <Link
                   key={href}
                   href={href}
+                  aria-label={label}
+                  title={label}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:px-3.5",
+                    "relative inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60] dark:focus-visible:ring-[#65bed0]",
                     active
-                      ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-                      : "text-text-muted hover:text-text",
+                      ? "bg-[#183F60] text-[#ffffff] shadow-[0_6px_16px_rgba(24,63,96,0.2)] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
+                      : "text-[#183F60]/65 hover:bg-[#183F60]/10 hover:text-[#183F60] dark:text-text-muted dark:hover:bg-surface-muted dark:hover:text-text",
                   )}
                 >
-                  <span>{label}</span>
+                  <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
                   {href === "/notifications" && unreadCount > 0 ? (
                     <span
                       data-testid="sidebar-unread-badge"
                       className={cn(
-                        "inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none tabular-nums",
+                        "absolute -right-1 -top-1 inline-flex min-w-[18px] items-center justify-center rounded-full px-1 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums",
                         active
                           ? "bg-[#65bed0] text-[#0b1c2c] dark:bg-[#183F60] dark:text-[#eaf4e6]"
-                          : "bg-accent text-accent-fg",
+                          : "bg-[#183F60] text-[#ffffff] dark:bg-[#65bed0] dark:text-[#0b1c2c]",
                       )}
                     >
                       {formatBadgeCount(unreadCount)}
@@ -233,75 +237,53 @@ export function AppShell({
             {initialUser.role === "admin" ? (
               <Link
                 href="/admin"
+                aria-label="Admin"
+                title="Admin"
                 aria-current={isRouteActive(pathname, "/admin") ? "page" : undefined}
                 className={cn(
-                  "inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:px-3.5",
+                  "relative inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60] dark:focus-visible:ring-[#65bed0]",
                   isRouteActive(pathname, "/admin")
-                    ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-                    : "text-text-muted hover:text-text",
+                    ? "bg-[#183F60] text-[#ffffff] shadow-[0_6px_16px_rgba(24,63,96,0.2)] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
+                    : "text-[#183F60]/65 hover:bg-[#183F60]/10 hover:text-[#183F60] dark:text-text-muted dark:hover:bg-surface-muted dark:hover:text-text",
                 )}
               >
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                <span>Admin</span>
+                <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
               </Link>
             ) : null}
           </nav>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <Link
-              href="/dashboard#quick-match-search"
-              className="hidden h-9 items-center gap-2 rounded-full border border-border/80 bg-surface px-3.5 text-[12px] text-text-muted shadow-[0_1px_4px_rgba(24,63,96,0.03)] transition-colors hover:text-text lg:inline-flex"
-            >
-              <Search className="h-3.5 w-3.5 shrink-0 text-[#277ea3]" strokeWidth={1.75} aria-hidden="true" />
-              <span>Search openings...</span>
-            </Link>
-
-            <Link
-              href="/notifications"
-              aria-label="Notifications"
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/80 bg-surface text-text-muted transition-colors hover:text-text"
-            >
-              <Bell className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-              {unreadCount > 0 ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#277ea3] dark:bg-[#65bed0]"
-                />
-              ) : null}
-            </Link>
-
-            <ThemeToggle />
-
-            <div className="flex items-center gap-1.5 rounded-full border border-border/80 bg-surface py-1 pl-1.5 pr-1">
-              <span
-                title={`${initialUser.full_name} (${initialUser.email})`}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#b9e3df] text-[12px] font-bold text-[#183F60] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
-              >
-                {userInitial}
-              </span>
-              <span className="hidden max-w-[100px] truncate text-[12px] font-medium text-text xl:inline">
-                {initialUser.full_name.split(/\s+/)[0]}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Sign out"
-                title="Sign out"
-                onClick={handleLogout}
-                disabled={signingOut}
-                className="h-7 w-7 rounded-full text-text-muted hover:text-text"
-              >
-                <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-              </Button>
-            </div>
-          </div>
         </div>
-      </header>
 
-      {/* Mobile / Tablet Top Bar */}
-      <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between border-b border-border bg-surface/95 px-4 backdrop-blur lg:hidden">
-        <AppShellBrand compact />
+        {/* Bottom Utility Cluster: Theme Toggle, Sign Out, Initial Pill */}
+        <div className="flex flex-col items-center gap-2.5">
+          <ThemeToggle />
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={handleLogout}
+            disabled={signingOut}
+            className="h-9 w-9 rounded-full text-[#183F60]/70 hover:bg-[#183F60]/10 hover:text-[#183F60] dark:text-text-muted dark:hover:text-text"
+          >
+            <LogOut className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          </Button>
+
+          <Link
+            href="/profile"
+            aria-label={`Profile (${initialUser.full_name})`}
+            title={`${initialUser.full_name} (${initialUser.email})`}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#183F60]/15 bg-[#eaf4e6] text-[13px] font-bold text-[#183F60] transition-colors hover:bg-[#b9e3df] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60] dark:border-[#65bed0]/30 dark:bg-[#183F60] dark:text-[#eaf4e6]"
+          >
+            {userInitial}
+          </Link>
+        </div>
+      </aside>
+
+      {/* Mobile Top Bar */}
+      <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between border-b border-border bg-surface/95 px-4 backdrop-blur md:hidden">
+        <MobileBrand />
         <div className="flex items-center gap-1">
           {initialUser.role === "admin" ? (
             <Link
@@ -317,6 +299,18 @@ export function AppShell({
               <ShieldCheck className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
             </Link>
           ) : null}
+          <Link
+            href="/profile"
+            aria-label="Profile"
+            className={cn(
+              "inline-flex h-11 w-11 items-center justify-center rounded-[8px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              isRouteActive(pathname, "/profile")
+                ? "bg-accent-soft text-accent"
+                : "text-text-muted hover:bg-surface-muted hover:text-text",
+            )}
+          >
+            <FileUser className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+          </Link>
           <Link
             href="/settings"
             aria-label="Settings"
@@ -345,19 +339,24 @@ export function AppShell({
       </header>
 
       {/* Main Content Area */}
-      <div className={cn("flex min-w-0 flex-1 flex-col", isDashboard ? "lg:min-h-0" : "")}>
+      <div className="flex min-w-0 flex-1 flex-col md:min-h-0 md:py-3 md:pr-3">
         {!initialUser.email_verified ? (
           <div
             role="status"
-            className="shrink-0 border-b border-border bg-warning-soft px-4 py-2 text-warning-text sm:px-6 lg:px-7"
+            className="shrink-0 border border-border bg-warning-soft px-4 py-2 text-warning-text sm:px-6 md:mb-2 md:rounded-[14px]"
           >
             <div className="mx-auto flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
-                <MailWarning className="mt-0.5 h-4 w-4 shrink-0 sm:mt-0" strokeWidth={1.75} aria-hidden="true" />
+                <MailWarning
+                  className="mt-0.5 h-4 w-4 shrink-0 sm:mt-0"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
                 <div className="min-w-0 text-[13px] leading-snug">
                   <span className="font-medium">Verify your email address: </span>
                   <span className="text-[12px]">
-                    Job alert emails are paused until you verify <span className="break-all font-mono">{initialUser.email}</span>.
+                    Job alert emails are paused until you verify{" "}
+                    <span className="break-all font-mono">{initialUser.email}</span>.
                   </span>
                 </div>
               </div>
@@ -388,22 +387,43 @@ export function AppShell({
           </div>
         ) : null}
 
-        <main
-          className={cn(
-            "w-full flex-1 px-4 py-4 pb-24 sm:px-6 lg:px-7 lg:pb-8",
-            isDashboard
-              ? "lg:flex lg:min-h-0 lg:flex-col lg:overflow-hidden lg:py-4 lg:pb-4"
-              : "mx-auto max-w-[1280px] md:py-6",
+        <main className="w-full flex-1 p-2 pb-20 md:flex md:min-h-0 md:flex-col md:overflow-hidden md:p-0">
+          {hasCustomGlassCanvas ? (
+            children
+          ) : (
+            <section
+              aria-label="Workspace canvas"
+              className="app-glass-canvas relative isolate flex flex-1 flex-col overflow-hidden rounded-[var(--dash-radius)] border border-border/80 bg-surface shadow-[var(--shadow-float)] md:h-full md:min-h-0"
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[inherit]"
+              >
+                <Grainient
+                  colors={APP_GRAINIENT_COLORS}
+                  angle={214}
+                  flow={2}
+                  silk={0.63}
+                  grainAmount={0.08}
+                  speed={3}
+                  contrast={1.06}
+                  stir={1.45}
+                  dpr={1}
+                  clickSwirl={false}
+                />
+              </div>
+              <div className="app-glass-scroll relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain p-[var(--dash-pad)] [contain:layout_paint]">
+                {children}
+              </div>
+            </section>
           )}
-        >
-          {children}
         </main>
       </div>
 
-      {/* Mobile / Tablet Bottom Tab Bar */}
+      {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur md:hidden"
       >
         <div className="grid grid-cols-6 gap-0.5 px-1 py-1.5">
           {MOBILE_NAV_ITEMS.map(({ href, label, icon: Icon }) => {

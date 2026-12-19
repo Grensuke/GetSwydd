@@ -635,7 +635,21 @@
 
 ---
 
-## ADR-055: Application Tracker (`R3`) — Five Kanban Stages, Stage Event Log, 7-Day Follow-Up & Fact-Grounded Interview Prep (`2026-12-19`)
+## ADR-055: Framed Side NavBar, `Grainient` Bento Dashboard & Dedicated `/matches` Workspace (`2026-12-19`)
+
+- **Status:** Accepted (`2026-12-19`)
+- **Date:** 2026-12-19
+- **Amends / Extends:** `ADR-011`, `docs/design-system.md`
+- **Decision:**
+  1. **Left Side NavBar Frame (`AppShell`):** Replace the desktop top navigation bar with a clean left Side NavBar rail inside a white outer viewport border (`~72px` left rail margin vs compact top/right/bottom margins), retaining the mobile `<header>` + bottom navigation bar on `< md`.
+  2. **Non-Scrolling Desktop `Grainient` Bento Dashboard (`/dashboard`):** Render the dashboard overview inside a single `rounded-[24px]` `Grainient` WebGL2 container (`md:h-[100dvh] md:overflow-hidden` on desktop, scrolling freely on mobile) with a full-width dark-navy top scrim guaranteeing WCAG contrast (`>= 4.5:1`) for white GSAP roll-up metrics (`All Pool matches` + inline counts) and greeting controls, plus 3 bottom white Bento cards (**`Pool listings`** capped at top 3–4 roles, **`Highlights`**, and **`Fit telemetry`**) each with internal `overflow-y-auto` fallback so content is never clipped at `1280×720` or `1366×768`.
+  3. **Dedicated Full Listings & Brief Workspace (`/matches`):** Move the filterable `Ranked openings` list and `OpportunityDetailPanel` to `/matches`, and route all deep links that expect the listings or detail view (digest/strong-match emails, job-detail back link, notification empty-state browse CTA, onboarding completion CTA) to `/matches`.
+- **Why:** Keeps `/dashboard` focused, calm, and non-scrolling on desktop laptops while preserving 100% of GetSwydd's matching, telemetry, filtering, and job inspection capabilities on `/matches`.
+- **Alternatives rejected:** Keeping dense 3-column ranked listings + job descriptions jammed inside `/dashboard` or clipping overflow on smaller laptop viewports.
+
+---
+
+## ADR-056: Application Tracker (`R3`) — Five Kanban Stages, Stage Event Log, 7-Day Follow-Up & Fact-Grounded Interview Prep (`2026-12-19`)
 
 - **Status:** Accepted (`2026-12-19`, Hackathon Task R3)
 - **Date:** 2026-12-19
@@ -650,7 +664,7 @@
 
 ---
 
-## ADR-056: Role-Based Access (`candidate` | `admin`), Shared-Only Job Flagging & Zero-PII Read-Only Admin Console (`2026-12-19`)
+## ADR-057: Role-Based Access (`candidate` | `admin`), Shared-Only Job Flagging & Zero-PII Read-Only Admin Console (`2026-12-19`)
 
 - **Status:** Accepted (`2026-12-19`, Hackathon Task R4)
 - **Date:** 2026-12-19

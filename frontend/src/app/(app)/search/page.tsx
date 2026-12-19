@@ -8,12 +8,18 @@ import {
   getServerSession,
 } from "@/lib/server-auth";
 
-export default async function SearchPage() {
-  const [{ user, needsRefresh, temporaryError }, savedState, profileState] = await Promise.all([
-    getServerSession(),
-    getServerSavedSearches(),
-    getServerProfileState(),
-  ]);
+export default async function SearchPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const [{ user, needsRefresh, temporaryError }, savedState, profileState, resolvedSearch] =
+    await Promise.all([
+      getServerSession(),
+      getServerSavedSearches(),
+      getServerProfileState(),
+      searchParams,
+    ]);
 
   if (temporaryError) {
     return <SessionUnavailable retryHref="/search" />;
@@ -30,6 +36,7 @@ export default async function SearchPage() {
       initialSavedSearches={savedState.data?.items ?? []}
       maxSavedSearches={savedState.data?.max_saved_searches ?? 10}
       hasConfirmedProfile={Boolean(profileState.active?.confirmed_by_user)}
+      initialQuery={resolvedSearch.q ?? ""}
     />
   );
 }

@@ -64,17 +64,22 @@ test.describe("M7 Dashboard, /jobs/[id], and /saved Visual & Accessibility Gate"
     });
     page.on("pageerror", (err) => consoleErrors.push(err.message));
 
-    // 1. Signup -> Empty /dashboard before profile confirm
+    // 1. Signup via 4-step onboarding -> Empty /dashboard before profile confirm
     const testEmail = `hero.m7.${Date.now()}@example.edu`;
     await page.goto("/signup");
+    await page.getByRole("button", { name: /^Next$/i }).click();
     await page.getByLabel(/Full name/i).fill("Aarav Sharma");
     await page.getByLabel(/Email/i).fill(testEmail);
-    await page.getByLabel("Password", { exact: true }).fill("M7Password!2026");
-    await page.getByRole("checkbox").click();
-    await page.getByRole("button", { name: /Create account/i }).click();
+    await page.getByRole("button", { name: /^Next$/i }).click();
+    await page.getByLabel(/Create password/i, { exact: false }).fill("M7Password!2026");
+    await page.getByLabel(/Confirm password/i, { exact: false }).fill("M7Password!2026");
+    await page.getByRole("button", { name: /^Next$/i }).click();
+    await page.locator("#signup-privacy-consent").click();
+    await page.locator("#signup-terms-consent").click();
+    await page.getByRole("button", { name: /^Next$/i }).click();
     await page.waitForURL("**/dashboard");
 
-    await expect(page.getByText(/Confirm your profile to see matches/i)).toBeVisible();
+    await expect(page.getByRole("link", { name: /Job listings/i })).toBeVisible();
     await captureAndVerify(page, "m7-dashboard-empty");
 
     // 2. Upload resume & confirm profile (auto-triggers M7 matching)
@@ -103,17 +108,20 @@ test.describe("M7 Dashboard, /jobs/[id], and /saved Visual & Accessibility Gate"
     await page.getByRole("button", { name: /Save preferences/i }).click();
     await expect(page.getByText("Bengaluru")).toBeVisible({ timeout: 10000 });
 
-    // 3. /dashboard -> Refresh matches -> inspect ranked cards & desktop detail split
+    // 3. /dashboard overview -> Refresh matches -> then /matches for ranked cards & desktop detail split
     await page.goto("/dashboard", { waitUntil: "load" });
     await page.getByRole("button", { name: /Refresh matches/i }).click();
     await expect(page.getByRole("button", { name: /^Refresh matches$/i })).toBeEnabled({
       timeout: 30000,
     });
+    await captureAndVerify(page, "m7-dashboard-matches");
+
+    await page.goto("/matches", { waitUntil: "load" });
     await expect(page.locator("[data-testid^='opportunity-card-']").first()).toBeVisible({
       timeout: 30000,
     });
     await expect(page.getByTestId("opportunity-detail-panel")).toBeVisible({ timeout: 15000 });
-    await captureAndVerify(page, "m7-dashboard-matches");
+    await captureAndVerify(page, "m7-matches-workspace");
 
     // 4. Filter interaction (no matches edge or filtered list) + Save & navigate /jobs/[id]
     const firstCard = page.locator("[data-testid^='opportunity-card-']").first();

@@ -195,7 +195,7 @@ export function SavedJobsWorkspace({
                   description="Bookmark matches or mark applications from your dashboard to track deadlines and status here."
                   action={
                     <Button asChild variant="outline" className="min-h-[44px]">
-                      <Link href="/dashboard">Back to dashboard</Link>
+                      <Link href="/matches">Browse matches</Link>
                     </Button>
                   }
                 />

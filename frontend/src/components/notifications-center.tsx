@@ -351,7 +351,7 @@ export function NotificationsCenter({
                 </Button>
               ) : (
                 <Button asChild variant="outline" className="min-h-[44px]">
-                  <Link href="/dashboard">Browse matches</Link>
+                  <Link href="/matches">Browse matches</Link>
                 </Button>
               )}
               <Button asChild className="min-h-[44px]">
@@ -533,8 +533,8 @@ export function NotificationsCenter({
                               </Button>
                             ) : item.kind === "daily_digest" ? (
                               <Button asChild size="sm" variant="outline" className="min-h-[44px]">
-                                <Link href="/dashboard">
-                                  Open dashboard
+                                <Link href="/matches">
+                                  Browse matches
                                   <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
                                 </Link>
                               </Button>

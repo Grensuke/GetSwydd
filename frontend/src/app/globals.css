@@ -58,3 +58,353 @@
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
+
+/* Liquid glass utilities & extended display font (from glass.css) */
+:root {
+  /* Tune these three to trade see-through vs. text contrast on the glass. */
+  --glass-tint: 8 30 50; /* r g b of the smoke tint */
+  --glass-alpha: 0.5; /* raise to ~0.58 if contrast sampling flags bright shader frames */
+  --glass-brightness: 0.75; /* dims whatever is behind the glass */
+
+  /* Concentric dashboard radii: below md uses 28 / 16 / 12; md+ uses 48 / 24 / 24 */
+  --dash-radius: 28px;
+  --dash-pad: 16px;
+  --tile-radius: calc(var(--dash-radius) - var(--dash-pad));
+}
+
+@media (min-width: 768px) {
+  :root {
+    --dash-radius: 48px;
+    --dash-pad: 24px;
+    --tile-radius: calc(var(--dash-radius) - var(--dash-pad));
+  }
+}
+
+@layer components {
+  /* ---------- Display face (extended). Swap the font by changing --font-display only. ---------- */
+  .font-display-ext {
+    font-family: var(--font-display), "Archivo", system-ui, sans-serif;
+    font-weight: 800;
+    font-variation-settings: "wdth" 125; /* ignored by fonts without a width axis */
+    font-stretch: 125%;
+  }
+
+  /* ---------- Hero numbers ---------- */
+  .num-hero {
+    font-size: clamp(84px, 24vw, 132px);
+    line-height: 0.78;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 6px 48px rgb(4 18 32 / 0.35);
+  }
+  @media (min-width: 768px) {
+    .num-hero {
+      font-size: clamp(144px, min(31vh, 28vw), 400px);
+    }
+  }
+  @media (min-width: 768px) and (max-height: 780px) {
+    .num-hero {
+      font-size: clamp(112px, min(24vh, 24vw), 220px);
+    }
+  }
+  .num-stat {
+    font-size: clamp(32px, 5.2vh, 58px);
+    line-height: 1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- Pure CSS animated integer counter ---------- */
+  @keyframes pool-count-in {
+    from {
+      --pool-count: 0;
+    }
+    to {
+      --pool-count: var(--target, 0);
+    }
+  }
+  .css-counter {
+    --pool-count: var(--target, 0);
+    counter-reset: pool-counter var(--pool-count);
+    animation: pool-count-in 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    transition: --pool-count 0.85s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .css-counter::after {
+    content: counter(pool-counter);
+  }
+
+  /* ---------- Liquid glass surface (cards, stat strip) ---------- */
+  .glass {
+    position: relative;
+    isolation: isolate;
+    background:
+      linear-gradient(
+        145deg,
+        rgb(255 255 255 / 0.16) 0%,
+        rgb(255 255 255 / 0.03) 45%,
+        rgb(255 255 255 / 0.08) 100%
+      ),
+      rgb(var(--glass-tint) / var(--glass-alpha));
+    -webkit-backdrop-filter: blur(22px) saturate(1.7) brightness(var(--glass-brightness));
+    backdrop-filter: blur(22px) saturate(1.7) brightness(var(--glass-brightness));
+    border: 1px solid rgb(255 255 255 / 0.22);
+    box-shadow:
+      inset 0 1.5px 0 rgb(255 255 255 / 0.55),
+      inset 1.5px 0 0 rgb(255 255 255 / 0.18),
+      inset 0 -1px 0 rgb(255 255 255 / 0.1),
+      inset 0 0 28px rgb(255 255 255 / 0.05),
+      0 24px 48px -14px rgb(4 18 32 / 0.5);
+  }
+  /* Specular sheen: sits above the glass background, below the content. */
+  .glass::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+      radial-gradient(120% 70% at 10% -15%, rgb(255 255 255 / 0.3), transparent 55%),
+      radial-gradient(80% 50% at 100% 115%, rgb(101 190 208 / 0.2), transparent 60%);
+  }
+
+  /* ---------- Liquid glass pill buttons ---------- */
+  .glass-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 40px;
+    padding: 0.4rem 1.15rem;
+    border-radius: 999px;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.28), rgb(255 255 255 / 0.06)),
+      rgb(var(--glass-tint) / 0.42);
+    -webkit-backdrop-filter: blur(16px) saturate(1.7) brightness(0.85);
+    backdrop-filter: blur(16px) saturate(1.7) brightness(0.85);
+    border: 1px solid rgb(255 255 255 / 0.35);
+    box-shadow:
+      inset 0 1.5px 0 rgb(255 255 255 / 0.6),
+      inset 0 -1px 0 rgb(255 255 255 / 0.12),
+      0 10px 24px -8px rgb(4 18 32 / 0.55);
+    transition:
+      transform 0.2s ease,
+      background-color 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+  .glass-btn:hover {
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 1.5px 0 rgb(255 255 255 / 0.75),
+      inset 0 -1px 0 rgb(255 255 255 / 0.18),
+      0 14px 28px -8px rgb(4 18 32 / 0.6);
+  }
+  .glass-btn:active {
+    transform: scale(0.98);
+  }
+  .glass-btn:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+  .glass-btn:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* Primary: bright frosted white glass, navy text */
+  .glass-btn-primary {
+    color: #0e2f4b;
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.97), rgb(226 244 243 / 0.84));
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    backdrop-filter: blur(16px) saturate(1.5);
+    border-color: rgb(255 255 255 / 0.95);
+    box-shadow:
+      inset 0 1.5px 0 #fff,
+      0 12px 28px -8px rgb(4 18 32 / 0.55),
+      0 0 0 4px rgb(255 255 255 / 0.12);
+  }
+  .glass-btn-primary:hover {
+    box-shadow:
+      inset 0 1.5px 0 #fff,
+      0 16px 32px -8px rgb(4 18 32 / 0.6),
+      0 0 0 5px rgb(255 255 255 / 0.18);
+  }
+
+  /* ---------- Shared Liquid Glass Canvas for all secondary (app) pages ---------- */
+  .app-glass-canvas .app-glass-scroll {
+    --surface: rgb(10 38 62 / 0.44);
+    --surface-muted: rgb(255 255 255 / 0.12);
+    --border: rgb(255 255 255 / 0.24);
+    --text: #ffffff;
+    --text-muted: rgb(255 255 255 / 0.84);
+    --accent: #ffffff;
+    --accent-fg: #0e2f4b;
+    --accent-soft: rgb(255 255 255 / 0.18);
+    --success: #6ee7b7;
+    --success-text: #a7f3d0;
+    --success-soft: rgb(16 185 129 / 0.22);
+    --warning: #fcd34d;
+    --warning-text: #fde68a;
+    --warning-soft: rgb(245 158 11 / 0.22);
+    --danger: #fda4af;
+    --danger-text: #fecdd3;
+    --danger-soft: rgb(244 63 94 / 0.24);
+    --shadow-float:
+      inset 0 1.5px 0 rgb(255 255 255 / 0.48),
+      inset 1.5px 0 0 rgb(255 255 255 / 0.16),
+      inset 0 -1px 0 rgb(255 255 255 / 0.08),
+      0 20px 44px -14px rgb(4 18 32 / 0.45);
+    color: #ffffff;
+  }
+
+  .app-glass-canvas .app-glass-scroll h1 {
+    font-family: var(--font-display), "Archivo", system-ui, sans-serif;
+    font-weight: 700;
+    font-variation-settings: "wdth" 125;
+    font-stretch: 125%;
+    letter-spacing: -0.02em;
+    color: #ffffff;
+    text-shadow: 0 4px 28px rgb(4 18 32 / 0.3);
+  }
+
+  /* Glass cards, Kanban columns, and dashed empty-state surfaces */
+  .app-glass-canvas .app-glass-scroll .min-w-0.rounded-\[12px\].border.border-border.bg-surface,
+  .app-glass-canvas .app-glass-scroll [data-testid^="tracker-column-"],
+  .app-glass-canvas .app-glass-scroll .border-dashed.bg-surface {
+    border-radius: var(--tile-radius);
+    border-color: rgb(255 255 255 / 0.24);
+    background:
+      linear-gradient(
+        145deg,
+        rgb(255 255 255 / 0.16) 0%,
+        rgb(255 255 255 / 0.03) 45%,
+        rgb(255 255 255 / 0.08) 100%
+      ),
+      rgb(var(--glass-tint) / 0.42);
+    -webkit-backdrop-filter: blur(18px) saturate(1.55);
+    backdrop-filter: blur(18px) saturate(1.55);
+    box-shadow:
+      inset 0 1.5px 0 rgb(255 255 255 / 0.48),
+      inset 1.5px 0 0 rgb(255 255 255 / 0.16),
+      inset 0 -1px 0 rgb(255 255 255 / 0.08),
+      0 18px 40px -14px rgb(4 18 32 / 0.45);
+  }
+
+  /* Form controls inside glass canvas stay legible and never trigger nested blur lag */
+  .app-glass-canvas .app-glass-scroll input.bg-surface,
+  .app-glass-canvas .app-glass-scroll textarea.bg-surface,
+  .app-glass-canvas .app-glass-scroll select.bg-surface,
+  .app-glass-canvas .app-glass-scroll select {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: rgb(8 30 50 / 0.48);
+    background-image: none;
+    border-color: rgb(255 255 255 / 0.28);
+    color: #ffffff;
+  }
+
+  .app-glass-canvas .app-glass-scroll input::placeholder,
+  .app-glass-canvas .app-glass-scroll textarea::placeholder {
+    color: rgb(255 255 255 / 0.65);
+  }
+
+  .app-glass-canvas .app-glass-scroll select option {
+    background-color: #102a42;
+    color: #ffffff;
+  }
+
+  /* Liquid glass buttons & tabs inside app canvas */
+  .app-glass-canvas .app-glass-scroll button.bg-accent,
+  .app-glass-canvas .app-glass-scroll a.bg-accent {
+    border-radius: 999px;
+    background: linear-gradient(180deg, #ffffff, #eaf4e6);
+    color: #0e2f4b;
+    font-weight: 600;
+    border-color: transparent;
+    box-shadow:
+      inset 0 1.5px 0 #ffffff,
+      0 10px 24px -8px rgb(4 18 32 / 0.5);
+  }
+
+  .app-glass-canvas .app-glass-scroll button.bg-surface,
+  .app-glass-canvas .app-glass-scroll a.bg-surface {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-radius: 999px;
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.24), rgb(255 255 255 / 0.06)),
+      rgb(var(--glass-tint) / 0.36);
+    border-color: rgb(255 255 255 / 0.32);
+    color: #ffffff;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.5),
+      0 8px 20px -8px rgb(4 18 32 / 0.45);
+  }
+
+  .app-glass-canvas .app-glass-scroll button.bg-surface:hover,
+  .app-glass-canvas .app-glass-scroll a.bg-surface:hover {
+    border-color: rgb(255 255 255 / 0.48);
+    background-color: rgb(255 255 255 / 0.14);
+  }
+
+  .app-glass-canvas .app-glass-scroll [role="tablist"] {
+    border-radius: 999px;
+    border-color: rgb(255 255 255 / 0.25);
+    background-color: rgb(10 38 62 / 0.4);
+  }
+
+  .app-glass-canvas .app-glass-scroll [role="tab"][data-state="active"] {
+    border-radius: 999px;
+    background: #ffffff;
+    color: #0e2f4b;
+    font-weight: 600;
+  }
+
+  .app-glass-canvas .app-glass-scroll [role="dialog"] > div {
+    background: rgb(12 39 64 / 0.94);
+    border-color: rgb(255 255 255 / 0.26);
+    -webkit-backdrop-filter: blur(22px) saturate(1.5);
+    backdrop-filter: blur(22px) saturate(1.5);
+  }
+}
+
+/* Fallbacks */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-alpha: 0.82;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-alpha: 0.9;
+  }
+  .glass,
+  .glass-btn,
+  .glass-btn-primary {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@property --pool-count {
+  syntax: "<integer>";
+  initial-value: 0;
+  inherits: false;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .css-counter {
+    animation: none;
+    transition: none;
+  }
+  .glass-btn {
+    transition: none;
+  }
+  .glass-btn:hover,
+  .glass-btn:active {
+    transform: none;
+  }
+}

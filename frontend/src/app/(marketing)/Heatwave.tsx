@@ -37,6 +37,7 @@ export interface HeatwaveProps extends HTMLAttributes<HTMLDivElement> {
   paused?: boolean;
   dpr?: number;
   onIntroComplete?: () => void;
+  onRender?: (canvas: HTMLCanvasElement) => void;
 }
 
 type UniformName = (typeof UNIFORMS)[number];
@@ -316,6 +317,7 @@ const Heatwave = ({
   paused = false,
   dpr,
   onIntroComplete,
+  onRender,
   className = '',
   ...rest
 }: HeatwaveProps) => {
@@ -349,7 +351,8 @@ const Heatwave = ({
     clickWave,
     paused,
     dpr,
-    onIntroComplete
+    onIntroComplete,
+    onRender
   };
   const settingsRef = useRef(settings);
 
@@ -505,6 +508,7 @@ const Heatwave = ({
       gl.uniform1f(u.uOpacity, s.opacity);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);
+      s.onRender?.(canvas);
     };
 
     const resize = () => {

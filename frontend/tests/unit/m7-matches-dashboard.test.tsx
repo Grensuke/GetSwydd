@@ -1,6 +1,16 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const mockPush = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: mockPush,
+    replace: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
 vi.mock("sonner", () => ({
   toast: {
     loading: vi.fn(),
@@ -26,6 +36,7 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
 import { MatchesDashboard } from "@/components/matches-dashboard";
 import { OpportunityCard } from "@/components/opportunity-card";
 import { OpportunityDetailPanel } from "@/components/opportunity-detail-panel";
+import { PoolListingsWorkspace } from "@/components/pool-listings-workspace";
 import { SavedJobsWorkspace } from "@/components/saved-jobs-workspace";
 import { apiClient } from "@/lib/api-client";
 import {
@@ -115,17 +126,12 @@ describe("OpportunityCard and OpportunityDetailPanel", () => {
   });
 });
 
-describe("MatchesDashboard", () => {
+describe("MatchesDashboard Bento Overview", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockApi.GET.mockResolvedValue({
-      data: MOCK_JOB_DETAIL,
-      error: undefined,
-      response: new Response(null, { status: 200 }),
-    });
   });
 
-  it("separates Tier 1 AI-reviewed matches above Tier 2 deterministic matches", () => {
+  it("renders CSS counter metrics, bento tile hrefs with accessible names, and search routing", () => {
     render(
       <MatchesDashboard
         firstName="Aarav"
@@ -137,11 +143,80 @@ describe("MatchesDashboard", () => {
       />,
     );
 
-    expect(screen.getByText(/Tier 1 · AI-reviewed shortlist \(2\)/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Tier 2 · Deterministic skill & semantic matches \(1\)/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/14 newly ingested roles awaiting semantic indexing/i)).toBeInTheDocument();
+    expect(screen.getByText(/All Pool matches/i)).toBeInTheDocument();
+    expect(screen.getByTestId("hero-all-pool-matches")).toContainElement(
+      screen.getByRole("img", { name: "3" }),
+    );
+    expect(screen.getByRole("img", { name: "2" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "89%" })).toBeInTheDocument();
+
+    const jobListingsTile = screen.getByRole("link", {
+      name: /Job listings\s+3 matching openings/i,
+    });
+    expect(jobListingsTile).toHaveAttribute("href", "/matches");
+
+    const alertsTile = screen.getByRole("link", {
+      name: /Alerts\s+Deadlines and new matches/i,
+    });
+    expect(alertsTile).toHaveAttribute("href", "/notifications");
+
+    const resumeTile = screen.getByRole("link", {
+      name: /Upload resume\s+Current: aarav_resume\.pdf/i,
+    });
+    expect(resumeTile).toHaveAttribute("href", "/onboarding");
+
+    // Empty search submission is disabled/ignored; non-empty search trims and pushes to /search?q=
+    const searchInput = screen.getByPlaceholderText(
+      'Try "Python internships in Bengaluru above 15k remote"',
+    );
+    const searchSubmit = screen.getByRole("button", { name: /Search jobs/i });
+    const searchForm = screen.getByRole("search");
+
+    expect(searchSubmit).toBeDisabled();
+    fireEvent.change(searchInput, { target: { value: "   " } });
+    fireEvent.submit(searchForm);
+    expect(mockPush).not.toHaveBeenCalled();
+
+    fireEvent.change(searchInput, { target: { value: "  FastAPI intern Bengaluru  " } });
+    expect(searchSubmit).toBeEnabled();
+    fireEvent.click(searchSubmit);
+    expect(mockPush).toHaveBeenCalledWith("/search?q=FastAPI%20intern%20Bengaluru");
+  });
+
+  it("renders CSS counter final value immediately when prefers-reduced-motion is enabled", () => {
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      render(
+        <MatchesDashboard
+          firstName="Aarav"
+          emailVerified={true}
+          hasConfirmedProfile={true}
+          hasDraftProfile={false}
+          activeResumeFilename={null}
+          initialMatches={MOCK_MATCH_LIST_RESPONSE}
+        />,
+      );
+
+      expect(screen.getByTestId("hero-all-pool-matches")).toContainElement(
+        screen.getByRole("img", { name: "3" }),
+      );
+      expect(
+        screen.getByRole("link", { name: /Upload resume\s+Add your resume/i }),
+      ).toHaveAttribute("href", "/onboarding");
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
   });
 
   it("starts async background refresh, polls status, and reloads matches", async () => {
@@ -163,15 +238,8 @@ describe("MatchesDashboard", () => {
           response: new Response(null, { status: 200 }),
         };
       }
-      if (path === "/api/v1/matches") {
-        return {
-          data: MOCK_MATCH_LIST_RESPONSE,
-          error: undefined,
-          response: new Response(null, { status: 200 }),
-        };
-      }
       return {
-        data: MOCK_JOB_DETAIL,
+        data: MOCK_MATCH_LIST_RESPONSE,
         error: undefined,
         response: new Response(null, { status: 200 }),
       };
@@ -198,13 +266,9 @@ describe("MatchesDashboard", () => {
     });
   });
 
-  it("removes dismissed jobs cleanly from the ranked feed", async () => {
-    mockApi.PUT.mockResolvedValueOnce({
-      data: {
-        job_id: MOCK_MATCH_ITEMS[0]!.job_id,
-        status: "dismissed",
-        updated_at: "2026-12-05T08:00:00Z",
-      },
+  it("renders alert banner with Try again button on feed error", async () => {
+    mockApi.GET.mockResolvedValueOnce({
+      data: MOCK_MATCH_LIST_RESPONSE,
       error: undefined,
       response: new Response(null, { status: 200 }),
     });
@@ -216,17 +280,45 @@ describe("MatchesDashboard", () => {
         hasConfirmedProfile={true}
         hasDraftProfile={false}
         activeResumeFilename="aarav_resume.pdf"
+        initialMatches={null}
+        initialErrorMessage="Could not load your matches right now."
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load your matches right now.");
+    fireEvent.click(screen.getByRole("button", { name: /Try again/i }));
+
+    await waitFor(() => {
+      expect(mockApi.GET).toHaveBeenCalledWith("/api/v1/matches", {
+        params: { query: { limit: 20, offset: 0 } },
+      });
+    });
+  });
+});
+
+describe("PoolListingsWorkspace (/matches)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockApi.GET.mockResolvedValue({
+      data: MOCK_JOB_DETAIL,
+      error: undefined,
+      response: new Response(null, { status: 200 }),
+    });
+  });
+
+  it("separates Tier 1 AI-reviewed matches above Tier 2 deterministic matches", () => {
+    render(
+      <PoolListingsWorkspace
+        hasConfirmedProfile={true}
+        hasDraftProfile={false}
         initialMatches={MOCK_MATCH_LIST_RESPONSE}
       />,
     );
 
-    fireEvent.click(
-      screen.getByRole("button", { name: `Dismiss ${MOCK_MATCH_ITEMS[0]!.job.title}` }),
-    );
-
-    await waitFor(() => {
-      expect(screen.queryByTestId(`opportunity-card-${MOCK_MATCH_ITEMS[0]!.job_id}`)).toBeNull();
-    });
+    expect(screen.getByText(/Tier 1 · AI-reviewed shortlist \(2\)/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Tier 2 · Deterministic skill & semantic matches \(1\)/i),
+    ).toBeInTheDocument();
   });
 });
 

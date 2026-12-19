@@ -113,7 +113,7 @@ def render_notification_email(
         detail_url = (
             f"{base_url}/jobs/{notification.job_id}"
             if notification.job_id
-            else f"{base_url}/dashboard"
+            else f"{base_url}/matches"
         )
         apply_url = sanitize_http_url(
             str(payload.get("apply_url")) if payload.get("apply_url") else None
@@ -314,7 +314,7 @@ def render_notification_email(
     upcoming = list(payload.get("deadlines") or [])
     new_count = int(payload.get("new_matches_count") or len(new_matches))
     deadline_count = int(payload.get("upcoming_deadlines_count") or len(upcoming))
-    dashboard_url = f"{base_url}/dashboard"
+    matches_url = f"{base_url}/matches"
 
     parts: list[str] = []
     if new_count:
@@ -335,7 +335,7 @@ def render_notification_email(
             j_comp = str(item.get("company") or "Company")
             j_score = int(round(float(item.get("final_score") or 0)))
             j_id = item.get("job_id")
-            j_url = f"{base_url}/jobs/{j_id}" if j_id else dashboard_url
+            j_url = f"{base_url}/jobs/{j_id}" if j_id else matches_url
             txt_sections.append(f"- {j_title} at {j_comp} ({j_score}% fit) -> {j_url}")
             items_html.append(
                 '<li style="margin:0 0 8px;">'
@@ -359,7 +359,7 @@ def render_notification_email(
             j_dl = str(item.get("deadline") or "")
             j_days = int(item.get("days_left") or 0)
             j_id = item.get("job_id")
-            j_url = f"{base_url}/jobs/{j_id}" if j_id else dashboard_url
+            j_url = f"{base_url}/jobs/{j_id}" if j_id else matches_url
             txt_sections.append(f"- {j_title} at {j_comp} — due {j_dl} ({j_days}d)")
             d_html.append(
                 '<li style="margin:0 0 8px;">'
@@ -373,7 +373,7 @@ def render_notification_email(
             f'<ul style="font-size:13px; padding-left:18px; margin:0;">{"".join(d_html)}</ul>'
         )
 
-    txt_sections.append(f"\nOpen dashboard: {dashboard_url}")
+    txt_sections.append(f"\nOpen pool listings: {matches_url}")
     txt_sections.append(f"Manage notification settings: {settings_url}{footer_unsub_txt}\n")
     text_body = "\n".join(txt_sections)
 
@@ -386,8 +386,8 @@ def render_notification_email(
         greeting=f"Hi {first}",
         intro="here are today's un-notified matches and upcoming deadlines:",
         body_html=body_html,
-        cta_label="Open GetSwydd dashboard",
-        cta_url=dashboard_url,
+        cta_label="Browse pool listings",
+        cta_url=matches_url,
         settings_url=settings_url,
         unsubscribe_url=unsubscribe_url,
     )
