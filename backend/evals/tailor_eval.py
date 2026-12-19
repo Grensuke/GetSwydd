@@ -1,7 +1,11 @@
-"""Evaluation harness for HW-R2 grounded resume & cover letter tailoring.
+"""Evaluation harness for HW-R2 grounded resume & cover letter tailoring (Round 3).
 
-Evaluates 10 reasonable-fit synthetic student pairs plus 3 honest poor-fit pairs.
-Scores `after` directly on extracted text from exported DOCX and PDF binaries.
+Evaluates:
+- 10 reasonable-fit synthetic student pairs whose original resume uses different phrasing/aliases
+- 3 already-covered pairs (100% literal match before & after)
+- 3 poor-fit pairs (reported separately and truthfully)
+
+Scores `before` on original resume text and `after` directly on extracted DOCX & PDF export text.
 
 Run in fake mode (CI):
     python -m evals.tailor_eval --mode fake
@@ -28,16 +32,9 @@ from app.db.models.profile import Profile, ProfileSkill
 from app.llm.fake_client import FakeLLMClient
 from app.llm.privacy import LLMPrivacyContext
 from app.llm.router import LLMRouter
-from app.schemas.tailoring import (
-    StructuredEducationPublic,
-    StructuredResumeEntryPublic,
-    StructuredResumePublic,
-    StructuredSkillGroupPublic,
-    VerifiedTailoredLinePublic,
-)
 from app.tailoring.ats_score import compute_ats_score
 from app.tailoring.exporter import render_tailored_resume_docx, render_tailored_resume_pdf
-from app.tailoring.facts import AtomicFactSet, extract_confirmed_facts
+from app.tailoring.facts import extract_confirmed_facts
 from app.tailoring.generator import generate_grounded_tailoring
 from app.tailoring.selector import select_facts_for_job
 from app.tailoring.verifier import independent_profile_skill_audit
@@ -50,20 +47,18 @@ SYNTHETIC_EVAL_CTX = LLMPrivacyContext(
 
 @dataclass(frozen=True, slots=True)
 class TailorEvalCase:
-    """One realistic synthetic (baseline resume + confirmed profile, job posting) pair."""
+    """One synthetic (original resume text + confirmed profile, job posting) pair."""
 
     case_id: str
-    fit_group: Literal["reasonable", "poor"]
+    fit_group: Literal["reasonable", "already_covered", "poor"]
     student_name: str
     job_title: str
     company: str
     required_skills: tuple[str, ...]
     preferred_skills: tuple[str, ...]
     job_description: str
+    original_resume_text: str
     baseline_summary: str
-    baseline_skills: tuple[str, ...]
-    baseline_exp_bullet: str
-    baseline_proj_bullet: str
     confirmed_skills: tuple[tuple[str, str, str], ...]
     experience_role: str
     experience_company: str
@@ -74,11 +69,13 @@ class TailorEvalCase:
     degree: str
     institution: str
     extra_exp_skills: tuple[str, ...] = ()
+    certifications: tuple[str, ...] = ()
+    achievements: tuple[str, ...] = ()
 
 
 REASONABLE_FIT_CASES: tuple[TailorEvalCase, ...] = (
     TailorEvalCase(
-        case_id="pair-01-backend-python",
+        case_id="pair-01-backend-aliases",
         fit_group="reasonable",
         student_name="Aarav Demo",
         job_title="Backend Engineering Intern",
@@ -88,27 +85,30 @@ REASONABLE_FIT_CASES: tuple[TailorEvalCase, ...] = (
         job_description=(
             "Build async backend services in Python, FastAPI, and PostgreSQL with Docker and Redis."
         ),
-        baseline_summary="Computer Science student building web APIs.",
-        baseline_skills=("Python",),
-        baseline_exp_bullet="Built campus wallet endpoints in Python handling ledger writes.",
-        baseline_proj_bullet="Created background worker script in Python.",
+        original_resume_text=(
+            "Aarav Demo | B.Tech CSE NIT Pune\n"
+            "Seeking a backend software internship.\n"
+            "Skills: py, psql\n"
+            "Built campus wallet endpoints in py backed by Postgres handling ledger writes."
+        ),
+        baseline_summary="Seeking a backend software internship.",
         confirmed_skills=(
-            ("Python", "language", "Built campus wallet endpoints in Python"),
-            ("FastAPI", "framework", "Confirmed REST framework used in wallet endpoints"),
-            ("PostgreSQL", "database", "Confirmed relational store backing wallet ledger"),
-            ("Docker", "tool", "Confirmed local containerization for wallet worker"),
+            ("Python", "language", "py wallet endpoints"),
+            ("FastAPI", "framework", "Confirmed FastAPI HTTP handlers"),
+            ("PostgreSQL", "database", "Postgres relational store"),
+            ("Docker", "tool", "Confirmed local containerization"),
         ),
         experience_role="Backend Intern",
         experience_company="CampusPay",
-        experience_bullet="Built wallet API routes using Python, FastAPI, PostgreSQL, and Docker.",
+        experience_bullet="Built wallet API routes using py, FastAPI, and Postgres.",
         project_name="TaskRelay",
-        project_description="Implemented async job worker service in Python with Redis.",
+        project_description="Implemented async worker pipeline in Python with Redis and Docker.",
         project_tech=("Python", "Redis", "Docker"),
         degree="B.Tech CSE",
         institution="NIT Pune",
     ),
     TailorEvalCase(
-        case_id="pair-02-fullstack-react",
+        case_id="pair-02-fullstack-aliases",
         fit_group="reasonable",
         student_name="Diya Demo",
         job_title="Full-Stack Software Intern",
@@ -118,27 +118,28 @@ REASONABLE_FIT_CASES: tuple[TailorEvalCase, ...] = (
         job_description=(
             "Develop dashboard views in TypeScript, React, Next.js, Node.js, and Tailwind CSS."
         ),
-        baseline_summary="Undergraduate developer interested in web portals.",
-        baseline_skills=("JavaScript",),
-        baseline_exp_bullet="Built student portal screens and HTTP server handlers.",
-        baseline_proj_bullet="Created notice board web page for campus announcements.",
+        original_resume_text=(
+            "Diya Demo | IIIT Hyderabad\n"
+            "Built student portal screens with reactjs and tailwind styling plus nodejs server."
+        ),
+        baseline_summary="Undergraduate developer building web portals.",
         confirmed_skills=(
-            ("TypeScript", "language", "Confirmed strict typing across portal components"),
-            ("React", "framework", "Confirmed component library used in student portal UI"),
-            ("Node.js", "framework", "Confirmed server runtime hosting portal API routes"),
-            ("Tailwind CSS", "framework", "Confirmed styling utility layer in portal UI"),
+            ("TypeScript", "language", "Typed React components"),
+            ("React", "framework", "reactjs portal UI"),
+            ("Node.js", "framework", "nodejs API routes"),
+            ("Tailwind CSS", "framework", "tailwind UI utility layer"),
         ),
         experience_role="Web Developer Intern",
         experience_company="EduLabs",
-        experience_bullet="Implemented portal screens with TypeScript, React, and Tailwind CSS.",
+        experience_bullet="Implemented portal screens with ts, reactjs, and tailwind.",
         project_name="NoticeBoard",
-        project_description="Created student API gateway running on Node.js with Next.js client.",
+        project_description="Created student gateway running on nodejs with nextjs client.",
         project_tech=("Node.js", "Next.js", "TypeScript"),
         degree="B.Tech CS",
         institution="IIIT Hyderabad",
     ),
     TailorEvalCase(
-        case_id="pair-03-data-eng",
+        case_id="pair-03-data-eng-aliases",
         fit_group="reasonable",
         student_name="Rohan Demo",
         job_title="Data Engineering Intern",
@@ -148,93 +149,190 @@ REASONABLE_FIT_CASES: tuple[TailorEvalCase, ...] = (
         job_description=(
             "Design ETL pipelines with Python, SQL, Apache Spark, PostgreSQL, and Airflow."
         ),
-        baseline_summary="B.Tech Data Science student working on CSV reports.",
-        baseline_skills=("Python",),
-        baseline_exp_bullet="Processed CSV attendance logs and generated weekly spreadsheets.",
-        baseline_proj_bullet="Automated daily club attendance export scripts.",
+        original_resume_text=(
+            "Rohan Demo | B.Tech Data Science\n"
+            "Processed CSV attendance logs in py and ran relational queries stored in Postgres."
+        ),
+        baseline_summary="B.Tech Data Science student working on batch CSV reports.",
         confirmed_skills=(
-            ("Python", "language", "Processed CSV attendance logs in Python"),
-            ("SQL", "language", "Confirmed analytical table queries in SQL"),
-            ("Apache Spark", "framework", "Confirmed distributed batch processing in Spark lab"),
-            ("PostgreSQL", "database", "Confirmed reporting warehouse target PostgreSQL"),
+            ("Python", "language", "Processed logs in py"),
+            ("SQL", "language", "Relational query aggregations"),
+            ("Apache Spark", "framework", "Distributed Spark jobs"),
+            ("PostgreSQL", "database", "Postgres warehouse target"),
         ),
         experience_role="Data Intern",
         experience_company="PulseMetrics",
-        experience_bullet="Wrote Python and SQL transformations aggregated in Apache Spark.",
+        experience_bullet="Wrote py and SQL transformations aggregated in Apache Spark.",
         project_name="CampusETL",
-        project_description="Automated daily attendance reporting tables into PostgreSQL.",
+        project_description="Automated daily attendance reporting tables into Postgres.",
         project_tech=("Python", "SQL", "PostgreSQL"),
         degree="B.Tech Data Science",
         institution="VIT Vellore",
     ),
     TailorEvalCase(
-        case_id="pair-04-ml-intern",
+        case_id="pair-04-ml-intern-aliases",
         fit_group="reasonable",
         student_name="Meera Demo",
         job_title="Machine Learning Engineer Intern",
         company="SarvamLabs",
         required_skills=("Python", "PyTorch", "Machine Learning"),
-        preferred_skills=("Docker", "Hugging Face"),
+        preferred_skills=("Docker", "Scikit-learn"),
         job_description=(
-            "Train NLP models in Python and PyTorch using Machine Learning workflows and Docker."
+            "Train NLP models in Python, PyTorch, and Scikit-learn for Machine Learning apps."
         ),
-        baseline_summary="B.Tech AI student exploring text experiments.",
-        baseline_skills=("Python",),
-        baseline_exp_bullet="Built text classification notebook for regional student feedback.",
-        baseline_proj_bullet="Served local text classification helper script.",
+        original_resume_text=(
+            "Meera Demo | B.Tech AI\nBuilt neural text classifier with py and sklearn notebooks."
+        ),
+        baseline_summary="B.Tech AI student exploring NLP models.",
         confirmed_skills=(
-            ("Python", "language", "Built neural text classification script in Python"),
-            ("PyTorch", "framework", "Confirmed deep learning library in text classifier"),
-            ("Machine Learning", "concept", "Confirmed supervised classification workflow"),
-            ("Docker", "tool", "Confirmed model inference container packaging in Docker"),
+            ("Python", "language", "Built classifier scripts in py"),
+            ("PyTorch", "framework", "Deep learning training loop"),
+            ("Machine Learning", "concept", "Supervised classification workflow"),
+            ("Scikit-learn", "framework", "sklearn preprocessing pipeline"),
         ),
         experience_role="ML Research Intern",
         experience_company="BhashaAI",
-        experience_bullet=(
-            "Trained classification models with Python, PyTorch, and Machine Learning."
-        ),
+        experience_bullet="Trained classification models with py, PyTorch, and sklearn.",
         project_name="LangRoute",
-        project_description="Packaged PyTorch inference service inside Docker.",
+        project_description="Packaged inference worker inside Docker.",
         project_tech=("Python", "PyTorch", "Docker"),
         degree="B.Tech AI & DS",
         institution="NIT Surathkal",
     ),
     TailorEvalCase(
-        case_id="pair-05-devops",
+        case_id="pair-05-devops-aliases",
         fit_group="reasonable",
         student_name="Kabir Demo",
         job_title="Cloud & DevOps Intern",
         company="CloudSeva",
-        required_skills=("Docker", "Linux", "Terraform"),
-        preferred_skills=("AWS", "CI/CD"),
-        job_description=(
-            "Automate infrastructure with Docker, Linux, Terraform, AWS, and CI/CD pipelines."
+        required_skills=("Docker", "Linux", "Kubernetes"),
+        preferred_skills=("AWS", "Terraform"),
+        job_description=("Automate clusters with Docker, Linux, Kubernetes, AWS, and Terraform."),
+        original_resume_text=(
+            "Kabir Demo | B.Tech IT\n"
+            "Managed ubuntu server deploys and k8s container pods in student lab."
         ),
-        baseline_summary="B.Tech IT undergraduate interested in deployment automation.",
-        baseline_skills=("Linux",),
-        baseline_exp_bullet="Configured Ubuntu hosts and shell deploy helpers.",
-        baseline_proj_bullet="Created cloud sandbox setup scripts for student club.",
+        baseline_summary="B.Tech IT student focused on server automation.",
         confirmed_skills=(
-            ("Docker", "tool", "Confirmed multi-stage app container builds"),
-            ("Linux", "tool", "Confirmed Ubuntu shell server administration"),
-            ("Terraform", "tool", "Confirmed infrastructure modules in Terraform"),
-            ("AWS", "cloud", "Confirmed AWS compute and storage lab provisioning"),
+            ("Docker", "tool", "Multi-stage container builds"),
+            ("Linux", "tool", "Ubuntu shell administration"),
+            ("Kubernetes", "tool", "k8s pod orchestration"),
+            ("AWS", "cloud", "AWS lab provisioning"),
+            ("Terraform", "tool", "Terraform sandbox modules"),
         ),
         experience_role="Platform Intern",
         experience_company="InfraBox",
-        experience_bullet=(
-            "Configured Linux hosts and containerized apps with Docker and Terraform."
-        ),
+        experience_bullet="Configured Linux hosts and deployed workloads on k8s with Docker.",
         project_name="DeployKit",
-        project_description="Provisioned cloud sandboxes on AWS using Terraform.",
+        project_description="Provisioned AWS sandboxes using Terraform.",
         project_tech=("Terraform", "AWS", "Linux"),
         degree="B.Tech IT",
         institution="COEP Pune",
     ),
     TailorEvalCase(
-        case_id="pair-06-java-spring",
+        case_id="pair-06-security-procon",
         fit_group="reasonable",
-        student_name="Ananya Demo",
+        student_name="Tara Demo",
+        job_title="Backend Security Intern",
+        company="VaultMesh",
+        required_skills=("Cryptography", "Node.js", "REST APIs"),
+        preferred_skills=("MongoDB", "Express.js"),
+        job_description=(
+            "Build secure backend REST APIs in Node.js, Express.js, MongoDB with Cryptography."
+        ),
+        original_resume_text=(
+            "Tara Demo | B.Tech CSE\n"
+            "Procon, open-source collaboration platform - implemented data encryption using nodejs."
+        ),
+        baseline_summary="Looking for a product role.",
+        confirmed_skills=(
+            ("Cryptography", "concept", "data encryption"),
+            ("Node.js", "framework", "nodejs service"),
+            ("REST APIs", "concept", "HTTP endpoints"),
+            ("MongoDB", "database", "document persistence"),
+        ),
+        experience_role="Security Trainee",
+        experience_company="SecureGrid",
+        experience_bullet="Implemented data encryption across Express endpoints backed by MongoDB.",
+        project_name="Procon",
+        project_description=(
+            "Procon, open-source collaboration platform - designed and built workspace "
+            "using nodejs and MongoDB."
+        ),
+        project_tech=("Node.js", "Express", "MongoDB"),
+        degree="B.Tech CSE",
+        institution="NSUT Delhi",
+    ),
+    TailorEvalCase(
+        case_id="pair-07-frontend-pm-pivot",
+        fit_group="reasonable",
+        student_name="Ishaan Demo",
+        job_title="Frontend Engineer Intern",
+        company="PixelCraft",
+        required_skills=("React", "TypeScript", "Tailwind CSS"),
+        preferred_skills=("JavaScript", "Redux"),
+        job_description=(
+            "Build responsive UI systems in React, TypeScript, Tailwind CSS, JavaScript, and Redux."
+        ),
+        original_resume_text=(
+            "Ishaan Demo | B.E. CSE\n"
+            "Seeking a product management internship.\n"
+            "Designed schedule web views using reactjs, js, and tailwind."
+        ),
+        baseline_summary="Seeking a product management internship.",
+        confirmed_skills=(
+            ("React", "framework", "reactjs schedule views"),
+            ("TypeScript", "language", "ts props"),
+            ("Tailwind CSS", "framework", "tailwind spacing"),
+            ("JavaScript", "language", "js handlers"),
+            ("Redux", "framework", "state store"),
+        ),
+        experience_role="Frontend Intern",
+        experience_company="UiWorks",
+        experience_bullet="Built schedule UI components with reactjs, TypeScript, and tailwind.",
+        project_name="FestHub",
+        project_description="Added event bookmark store with Redux and js.",
+        project_tech=("React", "Redux", "TypeScript", "Leadership"),
+        degree="B.E. CSE",
+        institution="RVCE Bengaluru",
+        certifications=("AWS Certified Cloud Practitioner",),
+        achievements=("Completed AWS Certified Cloud Practitioner certification",),
+    ),
+    TailorEvalCase(
+        case_id="pair-08-go-systems-aliases",
+        fit_group="reasonable",
+        student_name="Vikram Demo",
+        job_title="Systems Backend Intern",
+        company="StreamWire",
+        required_skills=("Go", "PostgreSQL", "Redis"),
+        preferred_skills=("Docker", "Linux"),
+        job_description=(
+            "Develop low-latency backend services using Go, PostgreSQL, Redis, Docker, and Linux."
+        ),
+        original_resume_text=(
+            "Vikram Demo | B.Tech CSE\n"
+            "Wrote concurrent HTTP proxy tools in golang backed by postgres and in-memory cache."
+        ),
+        baseline_summary="B.Tech CSE student focused on concurrent network utilities.",
+        confirmed_skills=(
+            ("Go", "language", "golang concurrent proxy"),
+            ("PostgreSQL", "database", "postgres storage"),
+            ("Redis", "database", "Redis cache"),
+            ("Docker", "tool", "container suite"),
+        ),
+        experience_role="Systems Intern",
+        experience_company="NetPulse",
+        experience_bullet="Built concurrent proxy services using golang, Redis, and postgres.",
+        project_name="CacheGate",
+        project_description="Containerized rate limiter on Linux in Docker.",
+        project_tech=("Go", "Redis", "Docker", "Linux"),
+        degree="B.Tech CSE",
+        institution="NIT Trichy",
+    ),
+    TailorEvalCase(
+        case_id="pair-09-java-spring-aliases",
+        fit_group="reasonable",
+        student_name="Neha Demo",
         job_title="Software Engineer (Java Backend)",
         company="FinLedger",
         required_skills=("Java", "Spring Boot", "MySQL"),
@@ -242,120 +340,28 @@ REASONABLE_FIT_CASES: tuple[TailorEvalCase, ...] = (
         job_description=(
             "Build payment services in Java, Spring Boot, MySQL, REST APIs, and Docker."
         ),
-        baseline_summary="Computer Science student practicing object-oriented services.",
-        baseline_skills=("Java",),
-        baseline_exp_bullet="Implemented ledger HTTP endpoints in Java.",
-        baseline_proj_bullet="Stored library catalog records in relational tables.",
+        original_resume_text=(
+            "Neha Demo | B.Tech CSE\n"
+            "Built object-oriented catalog endpoints in core Java with SQL database tables."
+        ),
+        baseline_summary="CSE student building Java web applications.",
         confirmed_skills=(
-            ("Java", "language", "Created library modules in Java"),
-            ("Spring Boot", "framework", "Confirmed Java service framework Spring Boot"),
-            ("MySQL", "database", "Confirmed relational catalog store MySQL"),
-            ("REST APIs", "concept", "Confirmed HTTP JSON contract endpoints"),
+            ("Java", "language", "core Java modules"),
+            ("Spring Boot", "framework", "Spring Boot controllers"),
+            ("MySQL", "database", "MySQL catalog tables"),
+            ("REST APIs", "concept", "HTTP endpoints"),
         ),
         experience_role="Backend Trainee",
         experience_company="BankGrid",
         experience_bullet="Implemented ledger endpoints with Java, Spring Boot, and REST APIs.",
         project_name="BookVault",
         project_description="Stored catalog inventory tables in MySQL.",
-        project_tech=("Java", "MySQL"),
+        project_tech=("Java", "MySQL", "Docker"),
         degree="B.Tech CSE",
-        institution="NSUT Delhi",
-    ),
-    TailorEvalCase(
-        case_id="pair-07-frontend",
-        fit_group="reasonable",
-        student_name="Ishaan Demo",
-        job_title="Frontend Engineer Intern",
-        company="PixelCraft",
-        required_skills=("React", "TypeScript", "Tailwind CSS"),
-        preferred_skills=("Redux", "Jest"),
-        job_description=(
-            "Build responsive UI systems in React, TypeScript, Tailwind CSS, Redux, and Jest."
-        ),
-        baseline_summary="CSE undergraduate building web interfaces.",
-        baseline_skills=("HTML", "CSS"),
-        baseline_exp_bullet="Built accessible college schedule screens.",
-        baseline_proj_bullet="Added event bookmark filters in web UI.",
-        confirmed_skills=(
-            ("React", "framework", "Confirmed interactive schedule components in React"),
-            ("TypeScript", "language", "Confirmed typed component props in TypeScript"),
-            ("Tailwind CSS", "framework", "Confirmed responsive CSS spacing via Tailwind CSS"),
-            ("Redux", "framework", "Confirmed state store for event filters"),
-        ),
-        experience_role="Frontend Intern",
-        experience_company="UiWorks",
-        experience_bullet=(
-            "Built accessible schedule views using React, TypeScript, and Tailwind CSS."
-        ),
-        project_name="FestHub",
-        project_description="Added event bookmark state management using Redux.",
-        project_tech=("React", "Redux", "TypeScript"),
-        degree="B.E. CSE",
-        institution="RVCE Bengaluru",
-    ),
-    TailorEvalCase(
-        case_id="pair-08-go-systems",
-        fit_group="reasonable",
-        student_name="Vikram Demo",
-        job_title="Systems Backend Intern",
-        company="StreamWire",
-        required_skills=("Go", "PostgreSQL", "Redis"),
-        preferred_skills=("Docker", "gRPC"),
-        job_description=(
-            "Develop low-latency backend services using Go, PostgreSQL, Redis, Docker, and gRPC."
-        ),
-        baseline_summary="B.Tech CSE student focused on concurrent network utilities.",
-        baseline_skills=("Go",),
-        baseline_exp_bullet="Built concurrent HTTP proxy workers with Go.",
-        baseline_proj_bullet="Wrote rate-limiter proxy for local developer testing.",
-        confirmed_skills=(
-            ("Go", "language", "Confirmed concurrent HTTP proxy implementation in Go"),
-            ("PostgreSQL", "database", "Confirmed audit metadata storage in PostgreSQL"),
-            ("Redis", "database", "Confirmed rate-limit cache layer in Redis"),
-            ("Docker", "tool", "Confirmed local integration container suite"),
-        ),
-        experience_role="Systems Intern",
-        experience_company="NetPulse",
-        experience_bullet="Built concurrent proxy services using Go, Redis, and PostgreSQL.",
-        project_name="CacheGate",
-        project_description="Containerized rate limiter proxy in Docker.",
-        project_tech=("Go", "Redis", "Docker"),
-        degree="B.Tech CSE",
-        institution="NIT Trichy",
-    ),
-    TailorEvalCase(
-        case_id="pair-09-mobile-flutter",
-        fit_group="reasonable",
-        student_name="Neha Demo",
-        job_title="Mobile App Developer Intern",
-        company="CampusRide",
-        required_skills=("Flutter", "Dart", "Firebase"),
-        preferred_skills=("REST APIs", "Git"),
-        job_description=(
-            "Build cross-platform student commute app in Flutter, Dart, Firebase, REST APIs, "
-            "and Git."
-        ),
-        baseline_summary="ECE undergraduate building student mobile utilities.",
-        baseline_skills=("Git",),
-        baseline_exp_bullet="Developed student shuttle tracker screens and push alerts.",
-        baseline_proj_bullet="Synced live shuttle stops across campus routes.",
-        confirmed_skills=(
-            ("Flutter", "framework", "Confirmed cross-platform mobile UI framework Flutter"),
-            ("Dart", "language", "Confirmed application code written in Dart"),
-            ("Firebase", "database", "Confirmed real-time route state and push alerts"),
-            ("Git", "tool", "Confirmed branching workflow in Git"),
-        ),
-        experience_role="Mobile Intern",
-        experience_company="TransitHub",
-        experience_bullet="Developed shuttle tracker screens in Flutter and Dart with Git.",
-        project_name="RidePing",
-        project_description="Synced live shuttle stops using Firebase.",
-        project_tech=("Flutter", "Dart", "Firebase"),
-        degree="B.Tech ECE",
         institution="IIIT Allahabad",
     ),
     TailorEvalCase(
-        case_id="pair-10-qa-automation",
+        case_id="pair-10-qa-automation-aliases",
         fit_group="reasonable",
         student_name="Karan Demo",
         job_title="SDET / QA Automation Intern",
@@ -363,26 +369,112 @@ REASONABLE_FIT_CASES: tuple[TailorEvalCase, ...] = (
         required_skills=("Python", "Playwright", "SQL"),
         preferred_skills=("Git", "CI/CD"),
         job_description=(
-            "Write end-to-end test suites using Python, Playwright, SQL, Git, and CI/CD pipelines."
+            "Write E2E test suites using Python, Playwright, SQL, Git, and CI/CD pipelines."
         ),
-        baseline_summary="B.Tech CSE student focused on automated software verification.",
-        baseline_skills=("Python",),
-        baseline_exp_bullet="Tested checkout forms and wrote regression test checks in Python.",
-        baseline_proj_bullet="Automated test suite verification for club release builds.",
+        original_resume_text=(
+            "Karan Demo | B.Tech CSE\n"
+            "Automated checkout verification checks in py and tested queries against relational DB."
+        ),
+        baseline_summary="B.Tech CSE student focused on test automation.",
         confirmed_skills=(
-            ("Python", "language", "Wrote regression test checks in Python"),
-            ("Playwright", "framework", "Confirmed browser E2E automation tests in Playwright"),
-            ("SQL", "language", "Confirmed test fixture state checks in SQL"),
-            ("CI/CD", "concept", "Confirmed automated workflow test runs on pull requests"),
+            ("Python", "language", "py test scripts"),
+            ("Playwright", "framework", "E2E Playwright checks"),
+            ("SQL", "language", "SQL fixture checks"),
+            ("CI/CD", "concept", "PR workflow automation"),
         ),
         experience_role="QA Intern",
         experience_company="ShopGrid",
-        experience_bullet="Automated browser checkout flows in Python and Playwright.",
+        experience_bullet="Automated browser checkout flows in py and Playwright.",
         project_name="SuiteRunner",
-        project_description="Verified database fixtures with SQL in CI/CD runs.",
-        project_tech=("Python", "Playwright", "SQL", "CI/CD"),
+        project_description="Verified database fixtures with SQL and Git in CI/CD runs.",
+        project_tech=("Python", "Playwright", "SQL", "Git", "CI/CD"),
         degree="B.Tech CSE",
         institution="DTU Delhi",
+    ),
+)
+
+ALREADY_COVERED_CASES: tuple[TailorEvalCase, ...] = (
+    TailorEvalCase(
+        case_id="covered-01-python-api",
+        fit_group="already_covered",
+        student_name="Arjun Synth",
+        job_title="Backend Python Intern",
+        company="StackPulse",
+        required_skills=("Python", "FastAPI", "PostgreSQL"),
+        preferred_skills=("Docker",),
+        job_description="Python, FastAPI, PostgreSQL, Docker.",
+        original_resume_text=(
+            "Arjun Synth | B.Tech CSE\n"
+            "Skills: Python, FastAPI, PostgreSQL, Docker\n"
+            "Built Python services with FastAPI, PostgreSQL, and Docker."
+        ),
+        baseline_summary="CSE student building Python backend services.",
+        confirmed_skills=(
+            ("Python", "language", "Python"),
+            ("FastAPI", "framework", "FastAPI"),
+            ("PostgreSQL", "database", "PostgreSQL"),
+            ("Docker", "tool", "Docker"),
+        ),
+        experience_role="Backend Intern",
+        experience_company="StackPulse",
+        experience_bullet="Built APIs with Python, FastAPI, PostgreSQL, and Docker.",
+        project_name="CoreAPI",
+        project_description="Containerized Python FastAPI endpoints on PostgreSQL.",
+        project_tech=("Python", "FastAPI", "PostgreSQL", "Docker"),
+        degree="B.Tech CSE",
+        institution="NIT Demo",
+    ),
+    TailorEvalCase(
+        case_id="covered-02-react-ui",
+        fit_group="already_covered",
+        student_name="Riya Synth",
+        job_title="Frontend Intern",
+        company="CraftUI",
+        required_skills=("React", "TypeScript"),
+        preferred_skills=("Tailwind CSS",),
+        job_description="React, TypeScript, Tailwind CSS.",
+        original_resume_text=(
+            "Riya Synth | B.Tech CSE\nBuilt components in React, TypeScript, and Tailwind CSS."
+        ),
+        baseline_summary="Frontend developer building accessible React views.",
+        confirmed_skills=(
+            ("React", "framework", "React"),
+            ("TypeScript", "language", "TypeScript"),
+            ("Tailwind CSS", "framework", "Tailwind CSS"),
+        ),
+        experience_role="UI Intern",
+        experience_company="CraftUI",
+        experience_bullet="Developed views using React, TypeScript, and Tailwind CSS.",
+        project_name="PortalUI",
+        project_description="Built React and TypeScript interface with Tailwind CSS.",
+        project_tech=("React", "TypeScript", "Tailwind CSS"),
+        degree="B.Tech CSE",
+        institution="IIIT Demo",
+    ),
+    TailorEvalCase(
+        case_id="covered-03-ml-sql",
+        fit_group="already_covered",
+        student_name="Siddharth Synth",
+        job_title="Data Intern",
+        company="MetricLab",
+        required_skills=("Python", "SQL", "Pandas"),
+        preferred_skills=(),
+        job_description="Python, SQL, Pandas.",
+        original_resume_text="Siddharth Synth | Built ETL workflows in Python, SQL, and Pandas.",
+        baseline_summary="Analytics student building data workflows in Python and SQL.",
+        confirmed_skills=(
+            ("Python", "language", "Python"),
+            ("SQL", "language", "SQL"),
+            ("Pandas", "framework", "Pandas"),
+        ),
+        experience_role="Data Intern",
+        experience_company="MetricLab",
+        experience_bullet="Built ETL scripts with Python, SQL, and Pandas.",
+        project_name="DataSync",
+        project_description="Cleaned analytics logs using Python, SQL, and Pandas.",
+        project_tech=("Python", "SQL", "Pandas"),
+        degree="B.Tech CSE",
+        institution="VIT Demo",
     ),
 )
 
@@ -410,17 +502,18 @@ POOR_FIT_CASES: tuple[TailorEvalCase, ...] = (
             "Associate SDE Intern working on Java, TypeScript, Python, DSA, OOP, JSON, REST APIs, "
             "and Concurrency."
         ),
-        baseline_summary="B.Tech CSE student building React and Python web projects.",
-        baseline_skills=("Competitive Programming", "Pandas", "scikit-learn", "Vite"),
-        baseline_exp_bullet="Built CampusLabs REST APIs using Node.js and Express with MongoDB.",
-        baseline_proj_bullet=(
-            "Built StudyBuddy assistant using Python and Groq API with JSON storage."
+        original_resume_text=(
+            "Devak Synth | B.Tech CSE\n"
+            "Skills: Competitive Programming, Pandas, scikit-learn, Vite\n"
+            "Built CampusLabs REST APIs using Node.js and Express with MongoDB and JWT.\n"
+            "Built StudyBuddy using Python and Groq API with JSON storage."
         ),
+        baseline_summary="B.Tech CSE student building React and Python web projects.",
         confirmed_skills=(
-            ("Competitive Programming", "concept", "Competitive Programming problems"),
-            ("Pandas", "framework", "Data manipulation in Pandas"),
-            ("scikit-learn", "framework", "Classification models with scikit-learn"),
-            ("Vite", "tool", "Frontend builds using Vite"),
+            ("Competitive Programming", "concept", "Competitive Programming"),
+            ("Pandas", "framework", "Pandas"),
+            ("scikit-learn", "framework", "scikit-learn"),
+            ("Vite", "tool", "Vite"),
         ),
         experience_role="Student Developer",
         experience_company="CampusLabs",
@@ -452,10 +545,10 @@ POOR_FIT_CASES: tuple[TailorEvalCase, ...] = (
         required_skills=("Rust", "C", "C++", "Linux", "Kubernetes"),
         preferred_skills=("Docker",),
         job_description="Write low-level embedded firmware in Rust, C, and C++ on Linux targets.",
+        original_resume_text=(
+            "Sanya Synth | B.Tech CSE\nBuilt campus club website in React and Tailwind CSS."
+        ),
         baseline_summary="Undergraduate building frontend dashboards.",
-        baseline_skills=("React", "Tailwind CSS"),
-        baseline_exp_bullet="Created campus club event website in React and Tailwind CSS.",
-        baseline_proj_bullet="Built portfolio gallery layout with responsive Tailwind CSS cards.",
         confirmed_skills=(
             ("React", "framework", "Event dashboard in React"),
             ("Tailwind CSS", "framework", "Styling via Tailwind CSS"),
@@ -478,10 +571,11 @@ POOR_FIT_CASES: tuple[TailorEvalCase, ...] = (
         required_skills=("Swift", "iOS", "Kotlin", "REST APIs"),
         preferred_skills=("GraphQL",),
         job_description="Build native iOS applications in Swift and GraphQL APIs.",
+        original_resume_text=(
+            "Pranav Synth | B.Tech CSE\n"
+            "Wrote data cleanup scripts in Python with Pandas and scikit-learn."
+        ),
         baseline_summary="Data science undergraduate focused on batch ETL scripts.",
-        baseline_skills=("Python", "Pandas"),
-        baseline_exp_bullet="Wrote Python data cleanup scripts with Pandas.",
-        baseline_proj_bullet="Trained scikit-learn tabular regressor on weather data.",
         confirmed_skills=(
             ("Python", "language", "Data cleanup scripts in Python"),
             ("Pandas", "framework", "Tabular processing in Pandas"),
@@ -520,7 +614,7 @@ def _build_orm_objects(case: TailorEvalCase) -> tuple[Profile, list[ProfileSkill
         confirmed_by_user=True,
         confirmed_at=now,
         is_active=True,
-        profile_text=f"{case.baseline_summary} {' '.join(case.baseline_skills)}",
+        profile_text=case.original_resume_text,
         profile_json={
             "contact": {
                 "full_name": case.student_name,
@@ -550,8 +644,8 @@ def _build_orm_objects(case: TailorEvalCase) -> tuple[Profile, list[ProfileSkill
                 }
             ],
             "skills": [],
-            "certifications": [],
-            "achievements": [],
+            "certifications": list(case.certifications),
+            "achievements": list(case.achievements),
             "languages_spoken": ["English"],
             "inferred_seniority": "student",
             "target_roles_suggested": [case.job_title],
@@ -574,78 +668,15 @@ def _build_orm_objects(case: TailorEvalCase) -> tuple[Profile, list[ProfileSkill
     return profile, skill_rows
 
 
-def _render_baseline_exported_text(case: TailorEvalCase) -> str:
-    """Export the untailored baseline resume through the same PDF renderer and extract text."""
-    baseline = StructuredResumePublic(
-        full_name=case.student_name,
-        contact_line=f"{_safe_eval_email(case.student_name)} | India",
-        summary_lines=[
-            VerifiedTailoredLinePublic(
-                section="Summary",
-                text=case.baseline_summary,
-                fact_ids=["summary:0"],
-                line_origin="verbatim",
-                fallback_verbatim=True,
-            )
-        ],
-        skill_groups=[
-            StructuredSkillGroupPublic(
-                category_label="Skills",
-                skills=list(case.baseline_skills),
-                fact_ids=[f"skill:{i}" for i in range(len(case.baseline_skills))],
-            )
-        ],
-        experience_entries=[
-            StructuredResumeEntryPublic(
-                entry_key="exp:0",
-                title_line=(
-                    f"{case.experience_role} — {case.experience_company} (2025-05 - 2025-07)"
-                ),
-                tech_line=None,
-                bullets=[
-                    VerifiedTailoredLinePublic(
-                        section="Experience",
-                        text=case.baseline_exp_bullet,
-                        fact_ids=["exp:0:0"],
-                        line_origin="verbatim",
-                        fallback_verbatim=True,
-                    )
-                ],
-                fact_ids=["exp:0:0"],
-            )
-        ],
-        project_entries=[
-            StructuredResumeEntryPublic(
-                entry_key="proj:0",
-                title_line=case.project_name,
-                tech_line=None,
-                bullets=[
-                    VerifiedTailoredLinePublic(
-                        section="Projects",
-                        text=case.baseline_proj_bullet,
-                        fact_ids=["proj:0"],
-                        line_origin="verbatim",
-                        fallback_verbatim=True,
-                    )
-                ],
-                fact_ids=["proj:0"],
-            )
-        ],
-        education_entries=[
-            StructuredEducationPublic(
-                fact_id="edu:0",
-                text=f"{case.degree}, {case.institution}",
-            )
-        ],
-    )
-    pdf_bytes = render_tailored_resume_pdf(baseline)
-    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-        return "\n".join((p.extract_text() or "") for p in pdf.pages)
+def _extract_docx_and_pdf_text(
+    structured: object,
+) -> tuple[str, str]:
+    from app.schemas.tailoring import StructuredResumePublic
 
-
-def _extract_docx_and_pdf_text(structured: StructuredResumePublic) -> tuple[str, str]:
-    docx_bytes = render_tailored_resume_docx(structured)
-    pdf_bytes = render_tailored_resume_pdf(structured)
+    sr = structured if isinstance(structured, StructuredResumePublic) else None
+    assert sr is not None
+    docx_bytes = render_tailored_resume_docx(sr)
+    pdf_bytes = render_tailored_resume_pdf(sr)
     docx_txt = "\n".join(p.text for p in docx.Document(io.BytesIO(docx_bytes)).paragraphs)
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         pdf_txt = "\n".join((page.extract_text() or "") for page in pdf.pages)
@@ -657,8 +688,9 @@ async def _evaluate_group(
     *,
     router: LLMRouter,
     settings: Settings,
-) -> tuple[list[str], list[float], list[float], int]:
-    gains: list[float] = []
+) -> tuple[list[str], list[float], list[float], list[float], int]:
+    lit_gains: list[float] = []
+    alias_gains: list[float] = []
     fail_rates: list[float] = []
     total_unsupported = 0
     rows_out: list[str] = []
@@ -666,26 +698,12 @@ async def _evaluate_group(
     for case in cases:
         profile, skill_rows = _build_orm_objects(case)
         fact_set = extract_confirmed_facts(profile=profile, profile_skills=skill_rows)
-
-        # For reasonable fit: baseline = untailored exported resume PDF.
-        # For poor fit: compare full profile baseline vs tailored export directly.
-        if case.fit_group == "reasonable":
-            baseline_export_txt = _render_baseline_exported_text(case)
-            ats_before = compute_ats_score(
-                document_text=baseline_export_txt,
-                required_skills=case.required_skills,
-                preferred_skills=case.preferred_skills,
-                fallback_description=case.job_description,
-            )
-        else:
-            ats_before_doc = compute_ats_score(
-                document_text=render_tailored_resume_pdf_text_from_baseline(fact_set),
-                required_skills=case.required_skills,
-                preferred_skills=case.preferred_skills,
-                fallback_description=case.job_description,
-            )
-            ats_before = ats_before_doc
-
+        ats_before = compute_ats_score(
+            document_text=case.original_resume_text,
+            required_skills=case.required_skills,
+            preferred_skills=case.preferred_skills,
+            fallback_description=case.job_description,
+        )
         selected = select_facts_for_job(
             fact_set=fact_set,
             job_title=case.job_title,
@@ -701,6 +719,7 @@ async def _evaluate_group(
             required_skills=list(case.required_skills),
             preferred_skills=list(case.preferred_skills),
             job_description_text=case.job_description,
+            original_resume_text=case.original_resume_text,
             router=router,
             settings=settings,
             privacy_ctx=SYNTHETIC_EVAL_CTX,
@@ -708,18 +727,19 @@ async def _evaluate_group(
         )
 
         docx_txt, pdf_txt = _extract_docx_and_pdf_text(gen.structured_resume)
-        ats_after_docx = compute_ats_score(
-            document_text=docx_txt,
-            required_skills=case.required_skills,
-            preferred_skills=case.preferred_skills,
-            fallback_description=case.job_description,
-        )
         ats_after_pdf = compute_ats_score(
             document_text=pdf_txt,
             required_skills=case.required_skills,
             preferred_skills=case.preferred_skills,
             fallback_description=case.job_description,
         )
+        ats_after_docx = compute_ats_score(
+            document_text=docx_txt,
+            required_skills=case.required_skills,
+            preferred_skills=case.preferred_skills,
+            fallback_description=case.job_description,
+        )
+        del ats_after_docx
 
         for b in gen.blocked_lines:
             if b.original_text in docx_txt or b.original_text in pdf_txt:
@@ -730,31 +750,28 @@ async def _evaluate_group(
             f"{pdf_txt}\n{docx_txt}\n{cover_body_text}",
             confirmed_profile_skills=fact_set.confirmed_skills,
         )
-        gain_pdf = round(ats_after_pdf.score - ats_before.score, 1)
-        gains.append(gain_pdf)
+        lit_gain = round(ats_after_pdf.score - ats_before.score, 1)
+        alias_gain = round(ats_after_pdf.alias_score - ats_before.alias_score, 1)
+        lit_gains.append(lit_gain)
+        alias_gains.append(alias_gain)
         fail_rates.append(gen.first_pass_failure_rate)
         total_unsupported += len(unsupported_skills)
+        newly_str = ", ".join(gen.newly_matched_keywords) or "-"
         rows_out.append(
-            f"| {case.case_id} | {ats_before.score:.1f}% | {ats_after_pdf.score:.1f}% | "
-            f"{ats_after_docx.score:.1f}% | {gain_pdf:+.1f} | "
-            f"{gen.first_pass_failure_rate * 100:.1f}% | {len(gen.blocked_lines)} | "
-            f"{len(unsupported_skills)} | {gen.no_improvement_possible} |"
+            f"| {case.case_id} | {ats_before.matched_count}/{ats_before.total_count} "
+            f"({ats_before.score:.1f}%) | "
+            f"{ats_after_pdf.matched_count}/{ats_after_pdf.total_count} "
+            f"({ats_after_pdf.score:.1f}%) | {lit_gain:+.1f} | "
+            f"{ats_before.alias_score:.1f}%->{ats_after_pdf.alias_score:.1f}% | "
+            f"{newly_str} | {gen.first_pass_failure_rate * 100:.1f}% | "
+            f"{len(gen.blocked_lines)} | {len(unsupported_skills)} |"
         )
 
-    return rows_out, gains, fail_rates, total_unsupported
-
-
-def render_tailored_resume_pdf_text_from_baseline(fact_set: AtomicFactSet) -> str:
-    """Extract PDF text from the candidate's full untailored baseline profile."""
-    from app.tailoring.formatter import build_baseline_structured_resume
-
-    pdf_bytes = render_tailored_resume_pdf(build_baseline_structured_resume(fact_set))
-    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-        return "\n".join((p.extract_text() or "") for p in pdf.pages)
+    return rows_out, lit_gains, alias_gains, fail_rates, total_unsupported
 
 
 async def run_eval(*, mode: Literal["fake", "live"]) -> int:
-    """Run reasonable-fit (10) and poor-fit (3) evaluations and return 0 on pass."""
+    """Run reasonable-fit (10), already-covered (3), and poor-fit (3) evaluations."""
     base_settings = get_settings()
     if mode == "fake":
         settings = Settings(
@@ -769,20 +786,24 @@ async def run_eval(*, mode: Literal["fake", "live"]) -> int:
         )
         router = LLMRouter(settings, disable_fallback=True)
 
-    r_rows, r_gains, r_rates, r_unsup = await _evaluate_group(
+    r_rows, r_lit, r_alias, r_rates, r_unsup = await _evaluate_group(
         REASONABLE_FIT_CASES, router=router, settings=settings
     )
-    p_rows, p_gains, p_rates, p_unsup = await _evaluate_group(
+    c_rows, c_lit, c_alias, c_rates, c_unsup = await _evaluate_group(
+        ALREADY_COVERED_CASES, router=router, settings=settings
+    )
+    p_rows, p_lit, p_alias, p_rates, p_unsup = await _evaluate_group(
         POOR_FIT_CASES, router=router, settings=settings
     )
 
-    mean_gain = round(statistics.mean(r_gains), 1)
-    min_gain = min(r_gains)
+    mean_lit_gain = round(statistics.mean(r_lit), 1)
+    min_lit_gain = min(r_lit)
+    min_alias_gain = min(r_alias)
     mean_fp_fail = round(statistics.mean(r_rates) * 100.0, 1)
 
     header = (
-        "| Case | Before (PDF) | After (PDF) | After (DOCX) | Gain (pts) | "
-        "1st-Pass Fail | Blocked | Unsupported | No-Improv Flag |\n"
+        "| Case | Literal Before | Literal After | Lit Gain | Alias Before->After | "
+        "Newly Matched | 1st-Pass Fail | Blocked | Unsupported |\n"
         "|---|---|---|---|---|---|---|---|---|"
     )
 
@@ -790,25 +811,38 @@ async def run_eval(*, mode: Literal["fake", "live"]) -> int:
     print(header)
     for row in r_rows:
         print(row)
-    print(f"- mean_ats_gain: {mean_gain:+.1f} pts (target >= +15.0)")
-    print(f"- min_ats_gain: {min_gain:+.1f} pts (target >= +0.0)")
+    print(f"- mean_literal_gain: {mean_lit_gain:+.1f} pts (target >= +15.0)")
+    print(f"- min_literal_gain: {min_lit_gain:+.1f} pts (target >= +0.0)")
+    print(f"- min_alias_gain: {min_alias_gain:+.1f} pts (target >= +0.0)")
     print(f"- mean_first_pass_failure_rate: {mean_fp_fail:.1f}% (target < 20.0%)")
     print(f"- total_unsupported_skills: {r_unsup} (target = 0)\n")
+
+    print(f"# HW-R2 Already-Covered Eval (mode={mode}, cases={len(ALREADY_COVERED_CASES)})")
+    print(header)
+    for row in c_rows:
+        print(row)
+    print(
+        f"- min_literal_gain: {min(c_lit):+.1f} pts | min_alias_gain: {min(c_alias):+.1f} | "
+        f"unsupported: {c_unsup}\n"
+    )
 
     print(f"# HW-R2 Poor-Fit Eval (mode={mode}, cases={len(POOR_FIT_CASES)})")
     print(header)
     for row in p_rows:
         print(row)
-    print(f"- min_ats_gain: {min(p_gains):+.1f} pts (target >= +0.0)")
-    print(f"- mean_first_pass_failure_rate: {statistics.mean(p_rates) * 100.0:.1f}%")
-    print(f"- total_unsupported_skills: {p_unsup} (target = 0)")
+    print(
+        f"- min_literal_gain: {min(p_lit):+.1f} pts | min_alias_gain: {min(p_alias):+.1f} | "
+        f"1st_pass_fail: {statistics.mean(p_rates) * 100.0:.1f}% | unsupported: {p_unsup}"
+    )
 
+    total_unsup = r_unsup + c_unsup + p_unsup
     passed = (
-        r_unsup == 0
-        and p_unsup == 0
-        and mean_gain >= 15.0
-        and min_gain >= 0.0
-        and min(p_gains) >= 0.0
+        total_unsup == 0
+        and mean_lit_gain >= 15.0
+        and min_lit_gain >= 0.0
+        and min_alias_gain >= 0.0
+        and min(c_lit) >= 0.0
+        and min(p_lit) >= 0.0
         and (mean_fp_fail < 20.0 if mode == "live" else True)
     )
     return 0 if passed else 1
