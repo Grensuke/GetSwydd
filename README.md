@@ -3,7 +3,7 @@
 AI-assisted internship and job discovery workspace built for students in India. Upload your PDF or DOCX resume once; GetSwydd extracts an evidence-verified profile, discovers opportunities from official Greenhouse/Lever career boards and Jobs by Adzuna (plus private student-captured roles via paste or an active-tab Chrome MV3 extension), ranks fit using local CPU embeddings and Groq (`200K` TPD free tier with ZDR, `~7–8` active users/day ceiling), prepares evidence-grounded tailored resumes and cover letters verified line-by-line against your confirmed facts (`HW-R2`), supports natural-language job search with saved-search alerts (`HW-R1`), and includes encrypted Apply Kits, review-gated form autofill, `"Open in Gmail"` drafts, and deadline alerts. GetSwydd never invents experience or auto-submits applications.
 
 ### Project Status
-- **Status:** **Phase 1 complete, Phase 2 demo-ready + R1 NL Search + R2 Grounded Tailoring** (`p2-m7-approved`, `phase2-demo-ready`, `hw-r1-approved`)
+- **Status:** **Phase 1 complete, Phase 2 demo-ready + R1 NL Search + R2 Grounded Tailoring** (`p2-m7-approved`, `phase2-demo-ready`, `hw-r1-approved`, `hw-r2-approved`)
 - **Deferred List:**
   - **Custom-question open-ended AI Apply Kit drafts (`P2-M4c`)** — strictly deferred (role-grounded resume & cover letter lines shipped in `HW-R2` with deterministic fact verification; arbitrary custom form Q&A answers in Apply Kit Settings remain `0`-AI encrypted templates)
   - **Gmail OAuth send (`P2-M6b`)** — parked (`ENABLE_GMAIL_SEND=false`; zero-OAuth `"Open in Gmail"` draft preparation shipped in `P2-M6a`)
