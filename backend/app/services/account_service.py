@@ -342,6 +342,30 @@ class AccountService:
             }
             for td in bundle.tailored_documents
         ]
+        stage_events_out = [
+            {
+                "id": str(se.id),
+                "job_id": str(se.job_id),
+                "from_stage": se.from_stage,
+                "to_stage": se.to_stage,
+                "at": se.at.isoformat(),
+            }
+            for se in bundle.stage_events
+        ]
+        interview_preps_out = [
+            {
+                "id": str(ip.id),
+                "job_id": str(ip.job_id),
+                "profile_id": str(ip.profile_id),
+                "model": ip.model,
+                "provider": ip.provider,
+                "questions": list(ip.questions_json or []),
+                "used_fallback": ip.used_fallback,
+                "created_at": ip.created_at.isoformat(),
+                "updated_at": ip.updated_at.isoformat(),
+            }
+            for ip in bundle.interview_preps
+        ]
 
         await self.repo.add_audit_event(
             user_id=user_id,
@@ -354,6 +378,8 @@ class AccountService:
                 "applications": len(applications_out),
                 "saved_searches": len(saved_searches_out),
                 "tailored_documents": len(tailored_documents_out),
+                "stage_events": len(stage_events_out),
+                "interview_preps": len(interview_preps_out),
             },
         )
         await self.repo.session.commit()
@@ -385,6 +411,8 @@ class AccountService:
             application_email_dispatches=email_dispatches_out,
             saved_searches=saved_searches_out,
             tailored_documents=tailored_documents_out,
+            stage_events=stage_events_out,
+            interview_preps=interview_preps_out,
         )
 
     async def delete_account(

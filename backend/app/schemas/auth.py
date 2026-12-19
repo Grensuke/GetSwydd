@@ -151,3 +151,5 @@ class AccountExportResponse(BaseModel):
     application_email_dispatches: list[dict[str, Any]] = Field(default_factory=list)
     saved_searches: list[dict[str, Any]] = Field(default_factory=list)
     tailored_documents: list[dict[str, Any]] = Field(default_factory=list)
+    stage_events: list[dict[str, Any]] = Field(default_factory=list)
+    interview_preps: list[dict[str, Any]] = Field(default_factory=list)

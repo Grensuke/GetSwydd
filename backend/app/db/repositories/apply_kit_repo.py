@@ -210,6 +210,16 @@ class ApplyKitRepository:
             )
         )
         await self.session.execute(stmt)
+        from app.db.repositories.tracker_repo import sync_tracker_stage_on_status_change
+
+        await sync_tracker_stage_on_status_change(
+            self.session,
+            user_id=user_id,
+            job_id=job_id,
+            next_status=status,
+            now=now,
+            source_action="apply_kit",
+        )
 
     async def list_applications_with_jobs(
         self,

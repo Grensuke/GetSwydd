@@ -44,6 +44,7 @@ from app.schemas.profile import (
 )
 from app.schemas.search import SearchParseLLMOutput
 from app.schemas.tailoring import TailoringLLMLine, TailoringLLMOutput
+from app.schemas.tracker import InterviewPrepLLMItem, InterviewPrepLLMOutput
 
 _COMMON_SKILL_MAP: list[tuple[str, SkillCategory]] = [
     ("python", "language"),
@@ -920,6 +921,45 @@ class FakeLLMClient:
             cover_letter_body_lines=cover_lines,
         )
 
+    def _fake_interview_prep(self, user_content: str) -> InterviewPrepLLMOutput:
+        fact_entries = re.findall(
+            r"-\s+\[([a-z0-9:_]+)\]\s+\(([^;]+);\s*([^)]+)\):\s*(.+)",
+            user_content,
+        )
+        role_m = re.search(r"Role:\s*(.+)", user_content)
+        req_m = re.search(r"Required skills:\s*(.+)", user_content)
+        role = role_m.group(1).strip() if role_m else "Software Intern"
+        reqs = [
+            s.strip()
+            for s in (req_m.group(1).split(",") if req_m else ["Python"])
+            if s.strip() and s.strip().lower() != "none listed"
+        ]
+        fallback_fid = fact_entries[0][0] if fact_entries else "summary:0"
+        items: list[InterviewPrepLLMItem] = []
+        cats = ("technical", "project_deep_dive", "problem_solving", "behavioral")
+        for idx in range(8):
+            if fact_entries:
+                fid, _cat, title, text = fact_entries[idx % len(fact_entries)]
+            else:
+                fid, title, text = fallback_fid, "Confirmed work", "software engineering work"
+            skill = reqs[idx % len(reqs)] if reqs else "Core Engineering"
+            items.append(
+                InterviewPrepLLMItem(
+                    question=(
+                        f"For {role}, referencing {title.strip()}, how would you apply "
+                        f"{skill} or adapt your approach ({text.strip()[:70]})?"
+                    )[:300],
+                    category=cats[idx % len(cats)],
+                    why_asked=f"Connects {role} skill ({skill}) to confirmed fact {fid}.",
+                    key_points=[
+                        f"Cite specific work in {title.strip()}",
+                        f"Discuss trade-offs relevant to {skill}",
+                    ],
+                    fact_ids=[fid],
+                )
+            )
+        return InterviewPrepLLMOutput(questions=items)
+
     async def extract_structured(
         self,
         *,
@@ -945,6 +985,8 @@ class FakeLLMClient:
             parsed = cast(TModel, self._fake_parse_search_query(user_content))
         elif schema is TailoringLLMOutput:
             parsed = cast(TModel, self._fake_tailor_resume(user_content))
+        elif schema is InterviewPrepLLMOutput:
+            parsed = cast(TModel, self._fake_interview_prep(user_content))
         elif schema is NormalizedSkillBatch:
             parsed = cast(
                 TModel,

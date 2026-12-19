@@ -14,6 +14,7 @@ from app.db.models.match import Match, UserJobStatus
 from app.db.models.notification import Notification
 from app.db.models.preference import Preference
 from app.db.models.profile import Profile
+from app.db.models.tracker import ApplicationStageEvent
 from app.db.models.user import AuditEvent, User
 from app.db.repositories.job_scope import visible_jobs_filter
 
@@ -54,6 +55,16 @@ class SavedJobRecord:
 
     job: Job
     saved_updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class FollowupApplicationRecord:
+    """Applied job still in Applied stage paired with latest applied stage event."""
+
+    status_row: UserJobStatus
+    job: Job
+    applied_event_id: UUID | None
+    applied_at: datetime
 
 
 class NotificationRepository:
@@ -217,6 +228,68 @@ class NotificationRepository:
             .limit(1)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def load_due_followup_applications(
+        self,
+        *,
+        user_id: UUID,
+    ) -> list[FollowupApplicationRecord]:
+        """Load active Applied jobs with reminders enabled, paired with latest Applied event."""
+        rows = (
+            await self.db.execute(
+                select(UserJobStatus, Job)
+                .join(Job, Job.id == UserJobStatus.job_id)
+                .where(
+                    UserJobStatus.user_id == user_id,
+                    UserJobStatus.status == "applied",
+                    UserJobStatus.tracker_stage == "applied",
+                    UserJobStatus.reminder_interval_days.is_not(None),
+                    Job.is_active.is_(True),
+                    visible_jobs_filter(user_id),
+                )
+            )
+        ).all()
+        if not rows:
+            return []
+
+        job_ids = [job.id for _, job in rows]
+        ev_rows = (
+            (
+                await self.db.execute(
+                    select(ApplicationStageEvent)
+                    .where(
+                        ApplicationStageEvent.user_id == user_id,
+                        ApplicationStageEvent.job_id.in_(job_ids),
+                        ApplicationStageEvent.to_stage == "applied",
+                    )
+                    .order_by(ApplicationStageEvent.at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        latest_applied_event: dict[UUID, ApplicationStageEvent] = {}
+        for ev in ev_rows:
+            if ev.job_id not in latest_applied_event:
+                latest_applied_event[ev.job_id] = ev
+
+        out: list[FollowupApplicationRecord] = []
+        for srow, job in rows:
+            matched_ev = latest_applied_event.get(job.id)
+            applied_at = (
+                matched_ev.at
+                if matched_ev is not None
+                else (srow.tracker_updated_at or srow.updated_at)
+            )
+            out.append(
+                FollowupApplicationRecord(
+                    status_row=srow,
+                    job=job,
+                    applied_event_id=matched_ev.id if matched_ev is not None else None,
+                    applied_at=applied_at,
+                )
+            )
+        return out
 
     async def insert_notifications_idempotent(
         self, drafts: list[NotificationDraft]

@@ -20,6 +20,7 @@ from app.db.models.profile import Profile, ProfileSkill
 from app.db.models.resume import Resume
 from app.db.models.search import SavedSearch
 from app.db.models.tailoring import TailoredDocument
+from app.db.models.tracker import ApplicationStageEvent, InterviewPrep
 from app.db.models.user import (
     AuditEvent,
     AuthToken,
@@ -49,6 +50,8 @@ class ExportedAccountRows:
     email_dispatches: list[ApplicationEmailDispatch]
     saved_searches: list[SavedSearch]
     tailored_documents: list[TailoredDocument]
+    stage_events: list[ApplicationStageEvent]
+    interview_preps: list[InterviewPrep]
 
 
 class AccountRepository:
@@ -222,6 +225,28 @@ class AccountRepository:
             .scalars()
             .all()
         )
+        stage_events = list(
+            (
+                await self.session.execute(
+                    select(ApplicationStageEvent)
+                    .where(ApplicationStageEvent.user_id == user_id)
+                    .order_by(ApplicationStageEvent.at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        interview_preps = list(
+            (
+                await self.session.execute(
+                    select(InterviewPrep)
+                    .where(InterviewPrep.user_id == user_id)
+                    .order_by(InterviewPrep.updated_at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
 
         return ExportedAccountRows(
             user=user,
@@ -239,6 +264,8 @@ class AccountRepository:
             email_dispatches=email_dispatches,
             saved_searches=saved_searches,
             tailored_documents=tailored_documents,
+            stage_events=stage_events,
+            interview_preps=interview_preps,
         )
 
     async def list_resume_storage_keys(self, user_id: UUID) -> list[str]:

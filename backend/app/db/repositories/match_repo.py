@@ -477,6 +477,16 @@ class MatchRepository:
             await self.session.execute(
                 delete(Match).where(Match.user_id == user_id, Match.job_id == job_id)
             )
+        from app.db.repositories.tracker_repo import sync_tracker_stage_on_status_change
+
+        await sync_tracker_stage_on_status_change(
+            self.session,
+            user_id=user_id,
+            job_id=job_id,
+            next_status=status,
+            now=now,
+            source_action="status_update",
+        )
         row = (
             await self.session.execute(
                 select(UserJobStatus).where(

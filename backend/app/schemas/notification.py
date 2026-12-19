@@ -12,6 +12,7 @@ NotificationKind = Literal[
     "daily_digest",
     "saved_nudge",
     "saved_search_match",
+    "application_followup",
 ]
 NotificationChannelName = Literal["inapp", "email"]
 NotificationStatusName = Literal["pending", "sent", "failed", "skipped"]
