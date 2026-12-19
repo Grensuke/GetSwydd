@@ -188,7 +188,7 @@ export function AppShell({
       )}
     >
       {/* Desktop Top Floating Navigation Header */}
-      <header className="sticky top-0 z-30 hidden shrink-0 border-b border-border/70 bg-bg/90 backdrop-blur-md md:block">
+      <header className="sticky top-0 z-30 hidden shrink-0 border-b border-border/70 bg-bg/90 backdrop-blur-md lg:block">
         <div className="mx-auto flex h-[64px] w-full items-center justify-between gap-2 px-4 lg:gap-4 lg:px-7">
           <div className="flex shrink-0 items-center">
             <AppShellBrand />
@@ -299,8 +299,8 @@ export function AppShell({
         </div>
       </header>
 
-      {/* Mobile Top Bar */}
-      <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between border-b border-border bg-surface/95 px-4 backdrop-blur md:hidden">
+      {/* Mobile / Tablet Top Bar */}
+      <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between border-b border-border bg-surface/95 px-4 backdrop-blur lg:hidden">
         <AppShellBrand compact />
         <div className="flex items-center gap-1">
           {initialUser.role === "admin" ? (
@@ -390,7 +390,7 @@ export function AppShell({
 
         <main
           className={cn(
-            "w-full flex-1 px-4 py-4 pb-24 sm:px-6 lg:px-7 md:pb-8",
+            "w-full flex-1 px-4 py-4 pb-24 sm:px-6 lg:px-7 lg:pb-8",
             isDashboard
               ? "lg:flex lg:min-h-0 lg:flex-col lg:overflow-hidden lg:py-4 lg:pb-4"
               : "mx-auto max-w-[1280px] md:py-6",
@@ -400,10 +400,10 @@ export function AppShell({
         </main>
       </div>
 
-      {/* Mobile Bottom Tab Bar */}
+      {/* Mobile / Tablet Bottom Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur lg:hidden"
       >
         <div className="grid grid-cols-6 gap-0.5 px-1 py-1.5">
           {MOBILE_NAV_ITEMS.map(({ href, label, icon: Icon }) => {

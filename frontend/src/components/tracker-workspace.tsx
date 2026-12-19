@@ -466,7 +466,7 @@ export function TrackerWorkspace({
                               variant="outline"
                               size="sm"
                               onClick={() => setPrepCard(card)}
-                              className="min-h-[44px] flex-1"
+                              className="min-h-[44px] flex-1 whitespace-nowrap px-2.5 text-[12px]"
                             >
                               <BookOpenCheck className="h-4 w-4" aria-hidden="true" />
                               <span>{TRACKER_STRINGS.interviewPrepButton}</span>
@@ -569,7 +569,12 @@ export function TrackerWorkspace({
                 </div>
               ) : null}
 
-              <div className="overflow-x-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label={TRACKER_STRINGS.analyticsTitle}
+                className="overflow-x-auto rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
                 <table className="w-full min-w-[520px] border-collapse text-left text-[14px]">
                   <thead>
                     <tr className="border-b border-border text-[12px] uppercase tracking-[0.04em] text-text-muted">

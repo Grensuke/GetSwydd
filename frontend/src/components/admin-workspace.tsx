@@ -248,7 +248,11 @@ export function AdminWorkspace({
           {(overview.jobs_by_source ?? []).length > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
               {(overview.jobs_by_source ?? []).map((src) => (
-                <Badge key={src.source_kind} variant="neutral" className="font-mono tabular-nums">
+                <Badge
+                  key={`${src.source_kind}:${src.source_label}`}
+                  variant="neutral"
+                  className="font-mono tabular-nums"
+                >
                   {src.source_label}: {src.active_count}/{src.active_count + src.inactive_count}
                 </Badge>
               ))}
@@ -478,7 +482,7 @@ export function AdminWorkspace({
                 type="text"
                 value={eventFilter}
                 onChange={(e) => setEventFilter(e.target.value)}
-                placeholder="Filter event (e.g. job.flagged)"
+                placeholder="Filter event (e.g. admin_flag_resolved)"
                 className="h-11 rounded-[8px] border border-border bg-surface px-3 text-[14px] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
               <Button
@@ -502,7 +506,12 @@ export function AdminWorkspace({
               {ADMIN_STRINGS.auditEmpty}
             </p>
           ) : (
-            <div className="overflow-x-auto">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label={ADMIN_STRINGS.auditLogTitle}
+              className="overflow-x-auto rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
               <table className="w-full min-w-[640px] border-collapse text-left text-[14px]">
                 <thead>
                   <tr className="border-b border-border text-[12px] uppercase tracking-[0.04em] text-text-muted">
