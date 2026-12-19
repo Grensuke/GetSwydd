@@ -16,6 +16,8 @@ export const TAILORING_STRINGS = {
   quotaStatus: (used: number, limit: number) => `Daily generations used: ${used} of ${limit}`,
   cachedBadge: "Cached for current profile & job",
   fallbackBannerTitle: "Built deterministically from confirmed facts",
+  noImprovementTitle: "Honest fit check",
+  noImprovementFallback: "No improvement possible: you don't have these required skills",
   requiresConfirmedProfileHint:
     "Confirm your parsed profile before generating a tailored resume or cover letter.",
   goToProfileLabel: "Review profile",
@@ -36,9 +38,15 @@ export const TAILORING_STRINGS = {
   missingNoneLabel: "Every extracted job skill keyword is already covered by your confirmed facts.",
 
   resumeTabHeading: "Tailored resume (fact-cited)",
+  summaryHeading: "Summary",
+  skillsHeading: "Skills",
+  experienceHeading: "Experience",
+  projectsHeading: "Projects",
+  educationHeading: "Education",
+  certificationsHeading: "Certifications",
+  achievementsHeading: "Achievements",
   coverLetterHeading: "Tailored cover letter",
-  blockedLinesHeading: (count: number) =>
-    `Blocked ungrounded proposals (${count})`,
+  blockedLinesHeading: (count: number) => `Blocked (${count})`,
   blockedLinesSubtext:
     "Lines below failed deterministic skill, metric, date, strong-verb, or ownership checks and were safely replaced or removed.",
   resolutionReplacedBadge: "Replaced with verbatim fact",
@@ -47,8 +55,8 @@ export const TAILORING_STRINGS = {
   evidenceChipCount: (count: number) =>
     count === 1 ? "Evidence: 1 fact" : `Evidence: ${count} facts`,
   evidenceHideLabel: "Hide evidence",
-  verbatimBadge: "Verbatim fact",
-  repairedBadge: "Repaired on retry",
+  rewrittenBadge: "Rewritten",
+  verbatimBadge: "Verbatim",
   confirmedFactLabel: "Confirmed fact:",
   resumeSnippetLabel: "Resume snippet:",
 
@@ -56,6 +64,11 @@ export const TAILORING_STRINGS = {
   copyCoverLetterButton: "Copy cover letter",
   downloadMdButton: "Download .md",
   downloadTxtButton: "Download .txt",
+  downloadResumeDocx: "Resume .docx",
+  downloadResumePdf: "Resume .pdf",
+  downloadCoverDocx: "Cover letter .docx",
+  downloadCoverPdf: "Cover letter .pdf",
+  exportFailedToast: "Could not export file. Please try again.",
   copiedResumeToast: "Tailored resume copied to clipboard.",
   copiedCoverLetterToast: "Tailored cover letter copied to clipboard.",
   clipboardErrorToast: "Could not access clipboard; use Download .md or .txt instead.",

@@ -37,7 +37,7 @@ async def run():
             id=rid, user_id=uid, original_filename="r2.pdf", mime_type="application/pdf",
             size_bytes=1024, file_sha256=uuid.uuid4().hex + uuid.uuid4().hex,
             storage_key=f"qa/{rid}.pdf",
-            extracted_text="Hero R2\\nB.Tech CSE NIT Pune\\nBuilt Python scripts.",
+            extracted_text="Devak Demo\\nB.Tech CSE NIT Pune\\nBuilt Python scripts.",
             status="confirmed", is_active=True,
         ))
         await db.flush()
@@ -48,7 +48,7 @@ async def run():
             confirmed_by_user=True, confirmed_at=now,
             profile_text="Python FastAPI PostgreSQL Docker",
             profile_json={
-                "contact": {"full_name": "Hero R2", "email": ${JSON.stringify(email)}, "phone": "+919800011122", "location": "Bengaluru", "links": {}},
+                "contact": {"full_name": "Devak Demo", "email": ${JSON.stringify(email)}, "phone": "+919800011122", "location": "Bengaluru", "links": {}},
                 "summary": "CSE undergraduate building Python backend systems.",
                 "education": [{"institution": "NIT Pune", "degree": "B.Tech", "field_of_study": "CSE", "end_year": 2027}],
                 "experience": [{"company": "CampusPay", "role": "Backend Intern", "start": "2025-05", "end": "2025-07", "summary": ["Built REST APIs using Python, FastAPI, PostgreSQL, and Docker."], "skills_used": ["Python", "FastAPI", "PostgreSQL", "Docker"]}],
@@ -105,7 +105,7 @@ async def run():
     sf = get_session_factory()
     async with f_ctx(sf) as db, db.begin():
         await db.execute(text("DELETE FROM users WHERE email = :em"), {"em": ${JSON.stringify(email)}})
-        jid = ${JSON.stringify(jobId)}
+        jid = ${jobId ? JSON.stringify(jobId) : "None"}
         if jid:
             src = (await db.execute(text("DELETE FROM jobs WHERE id = :jid RETURNING source_id"), {"jid": jid})).scalar_one_or_none()
             if src:
@@ -160,12 +160,12 @@ test.describe("HW-R2 Grounded Tailoring & ATS Proxy QA", () => {
     });
     page.on("pageerror", (err) => consoleErrors.push(err.message));
 
-    const testEmail = `hero.r2.qa.${Date.now()}@example.edu`;
+    const testEmail = `devak.r2.qa.${Date.now()}@example.edu`;
     let seededJobId: string | null = null;
 
     try {
       await page.goto("/signup");
-      await page.getByLabel(/Full name/i).fill("Hero R2");
+      await page.getByLabel(/Full name/i).fill("Devak Demo");
       await page.getByRole("button", { name: /^Next$/i }).click();
       await page.getByLabel(/Enter mail/i).fill(testEmail);
       await page.getByLabel("Password", { exact: true }).fill("R2QaPass!2026");
@@ -190,6 +190,11 @@ test.describe("HW-R2 Grounded Tailoring & ATS Proxy QA", () => {
       await expect(page.getByTestId("tailored-cover-letter-section")).toContainText(
         "NilaStack QA",
       );
+      await expect(page.getByText("Repaired on retry")).toHaveCount(0);
+      await expect(page.getByTestId("export-resume-docx-button")).toBeVisible();
+      await expect(page.getByTestId("export-resume-pdf-button")).toBeVisible();
+      await expect(page.getByTestId("export-cover-docx-button")).toBeVisible();
+      await expect(page.getByTestId("export-cover-pdf-button")).toBeVisible();
 
       // Click first evidence chip and assert evidence drawer appears
       const firstChip = page.locator('[data-testid^="evidence-chip-"]').first();

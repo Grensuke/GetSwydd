@@ -33,8 +33,7 @@ export interface TailoringPanelProps {
   jobId: string;
 }
 
-function downloadPlainFile(filename: string, content: string, mimeType: string) {
-  const blob = new Blob([content], { type: mimeType });
+function downloadBlob(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -43,6 +42,10 @@ function downloadPlainFile(filename: string, content: string, mimeType: string) 
   anchor.click();
   document.body.removeChild(anchor);
   URL.revokeObjectURL(url);
+}
+
+function downloadPlainFile(filename: string, content: string, mimeType: string) {
+  downloadBlob(filename, new Blob([content], { type: mimeType }));
 }
 
 function CitedLineCard({
@@ -62,6 +65,7 @@ function CitedLineCard({
   const linkedFacts = line.fact_ids
     .map((fid) => factMap.get(fid))
     .filter((f): f is TailoringFactPublic => Boolean(f));
+  const origin = line.line_origin ?? (line.fallback_verbatim ? "verbatim" : "rewritten");
 
   return (
     <div className="space-y-2 rounded-[10px] border border-border bg-surface-muted p-3">
@@ -70,12 +74,11 @@ function CitedLineCard({
           {line.text}
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
-          {line.fallback_verbatim ? (
+          {origin === "rewritten" ? (
+            <Badge variant="accent">{TAILORING_STRINGS.rewrittenBadge}</Badge>
+          ) : (
             <Badge variant="neutral">{TAILORING_STRINGS.verbatimBadge}</Badge>
-          ) : null}
-          {line.repaired_from_retry ? (
-            <Badge variant="accent">{TAILORING_STRINGS.repairedBadge}</Badge>
-          ) : null}
+          )}
           <button
             type="button"
             onClick={() => onToggleExpand(lineKey)}
@@ -99,7 +102,10 @@ function CitedLineCard({
           className="space-y-2 rounded-[8px] border border-border bg-surface p-2.5 text-[12px]"
         >
           {linkedFacts.map((fact) => (
-            <div key={fact.fact_id} className="space-y-1 border-b border-border/60 pb-1.5 last:border-0 last:pb-0">
+            <div
+              key={fact.fact_id}
+              className="space-y-1 border-b border-border/60 pb-1.5 last:border-0 last:pb-0"
+            >
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-mono text-[12px] font-semibold text-accent">
                   {fact.fact_id}
@@ -128,6 +134,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
   const [dailyUsed, setDailyUsed] = useState(0);
   const [dailyLimit, setDailyLimit] = useState(10);
   const [generating, setGenerating] = useState(false);
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [expandedEvidenceKey, setExpandedEvidenceKey] = useState<string | null>(null);
@@ -201,6 +208,33 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
     toast.success(TAILORING_STRINGS.downloadedToast(`.${ext}`));
   }
 
+  async function handleBinaryExport(fmt: "docx" | "pdf", docKind: "resume" | "cover_letter") {
+    if (!doc) return;
+    const key = `${docKind}-${fmt}`;
+    setExportingKey(key);
+    try {
+      const res = await fetch(
+        `/api/v1/jobs/${encodeURIComponent(doc.job_id)}/tailor/export?format=${fmt}&doc=${docKind}`,
+        { credentials: "include" },
+      );
+      if (!res.ok) {
+        toast.error(TAILORING_STRINGS.exportFailedToast);
+        return;
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get("content-disposition") ?? "";
+      const match = cd.match(/filename="([^"]+)"/i);
+      const fallbackSlug = docKind === "resume" ? "resume" : "cover-letter";
+      const filename = match?.[1] || `getswydd-${fallbackSlug}-${doc.job_id.slice(0, 8)}.${fmt}`;
+      downloadBlob(filename, blob);
+      toast.success(TAILORING_STRINGS.downloadedToast(`.${fmt}`));
+    } catch {
+      toast.error(TAILORING_STRINGS.exportFailedToast);
+    } finally {
+      setExportingKey(null);
+    }
+  }
+
   const factMap = new Map<string, TailoringFactPublic>();
   if (doc) {
     for (const f of doc.facts) {
@@ -208,22 +242,11 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
     }
   }
 
-  const groupedSections: Array<[string, VerifiedTailoredLinePublic[]]> = [];
-  if (doc) {
-    const map = new Map<string, VerifiedTailoredLinePublic[]>();
-    for (const line of doc.resume_lines) {
-      const arr = map.get(line.section) ?? [];
-      arr.push(line);
-      map.set(line.section, arr);
-    }
-    for (const entry of map.entries()) {
-      groupedSections.push(entry);
-    }
-  }
-
   function toggleEvidence(key: string) {
     setExpandedEvidenceKey((cur) => (cur === key ? null : key));
   }
+
+  const sr = doc?.structured_resume ?? null;
 
   return (
     <Card data-testid="tailoring-panel">
@@ -298,6 +321,20 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
 
         {doc ? (
           <div className="space-y-5" data-testid="tailoring-result">
+            {doc.no_improvement_possible ? (
+              <div
+                role="status"
+                data-testid="no-improvement-banner"
+                className="flex items-start gap-2.5 rounded-[10px] border border-border bg-warning-soft px-3.5 py-2.5 text-[13px] text-warning-text"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="font-semibold">{TAILORING_STRINGS.noImprovementTitle}</p>
+                  <p>{doc.status_message || TAILORING_STRINGS.noImprovementFallback}</p>
+                </div>
+              </div>
+            ) : null}
+
             {doc.used_fallback && doc.fallback_reason ? (
               <div
                 role="status"
@@ -411,7 +448,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
               )}
             </section>
 
-            {/* Action Toolbar (Copy & Download .md / .txt) */}
+            {/* Action Toolbar (Copy + Download .md/.txt/.docx/.pdf) */}
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -462,24 +499,80 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                 <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{TAILORING_STRINGS.downloadTxtButton}</span>
               </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-[38px]"
+                disabled={exportingKey === "resume-docx"}
+                onClick={() => void handleBinaryExport("docx", "resume")}
+                data-testid="export-resume-docx-button"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{TAILORING_STRINGS.downloadResumeDocx}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-[38px]"
+                disabled={exportingKey === "resume-pdf"}
+                onClick={() => void handleBinaryExport("pdf", "resume")}
+                data-testid="export-resume-pdf-button"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{TAILORING_STRINGS.downloadResumePdf}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-[38px]"
+                disabled={exportingKey === "cover_letter-docx"}
+                onClick={() => void handleBinaryExport("docx", "cover_letter")}
+                data-testid="export-cover-docx-button"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{TAILORING_STRINGS.downloadCoverDocx}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-[38px]"
+                disabled={exportingKey === "cover_letter-pdf"}
+                onClick={() => void handleBinaryExport("pdf", "cover_letter")}
+                data-testid="export-cover-pdf-button"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{TAILORING_STRINGS.downloadCoverPdf}</span>
+              </Button>
             </div>
 
-            {/* Tailored Resume Sections with Evidence Chips */}
-            <section className="space-y-3" data-testid="tailored-resume-section">
+            {/* Structured ATS Resume Preview with Evidence Chips */}
+            <section className="space-y-4" data-testid="tailored-resume-section">
               <h3 className="text-[16px] font-semibold text-text">
                 {TAILORING_STRINGS.resumeTabHeading}
               </h3>
-              <div className="space-y-4">
-                {groupedSections.map(([sectionName, sectionLines]) => (
-                  <div key={sectionName} className="space-y-2">
-                    <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
-                      {sectionName}
-                    </h4>
+
+              {sr ? (
+                <div className="space-y-4 rounded-[12px] border border-border bg-surface p-4">
+                  <div className="border-b border-border pb-2.5">
+                    <p className="text-[16px] font-semibold text-text">{sr.full_name}</p>
+                    {sr.contact_line ? (
+                      <p className="break-words text-[12px] text-text-muted">{sr.contact_line}</p>
+                    ) : null}
+                  </div>
+
+                  {sr.summary_lines && sr.summary_lines.length > 0 ? (
                     <div className="space-y-2">
-                      {sectionLines.map((line, idx) => (
+                      <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+                        {TAILORING_STRINGS.summaryHeading}
+                      </h4>
+                      {sr.summary_lines.map((line, idx) => (
                         <CitedLineCard
-                          key={`${sectionName}-${idx}`}
-                          lineKey={`resume-${sectionName}-${idx}`}
+                          key={`sum-${idx}`}
+                          lineKey={`resume-Summary-${idx}`}
                           line={line}
                           factMap={factMap}
                           expandedKey={expandedEvidenceKey}
@@ -487,12 +580,142 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                         />
                       ))}
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ) : null}
+
+                  {sr.skill_groups && sr.skill_groups.length > 0 ? (
+                    <div className="space-y-1.5">
+                      <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+                        {TAILORING_STRINGS.skillsHeading}
+                      </h4>
+                      <div className="space-y-1 rounded-[10px] border border-border bg-surface-muted p-3 text-[13px] text-text">
+                        {sr.skill_groups.map((grp, idx) => (
+                          <p key={`sg-${idx}`} className="break-words">
+                            {sr.skill_groups && sr.skill_groups.length === 1 && grp.category_label === "Skills" ? (
+                              <span>{grp.skills.join(", ")}</span>
+                            ) : (
+                              <>
+                                <strong className="font-semibold">{grp.category_label}:</strong>{" "}
+                                <span>{grp.skills.join(", ")}</span>
+                              </>
+                            )}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {sr.experience_entries && sr.experience_entries.length > 0 ? (
+                    <div className="space-y-3">
+                      <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+                        {TAILORING_STRINGS.experienceHeading}
+                      </h4>
+                      {sr.experience_entries.map((exp, eIdx) => (
+                        <div key={`exp-${exp.entry_key}`} className="space-y-1.5">
+                          <p className="text-[14px] font-semibold text-text">{exp.title_line}</p>
+                          {exp.tech_line ? (
+                            <p className="text-[12px] italic text-text-muted">{exp.tech_line}</p>
+                          ) : null}
+                          <div className="space-y-2">
+                            {(exp.bullets ?? []).map((b, bIdx) => (
+                              <CitedLineCard
+                                key={`exp-${eIdx}-${bIdx}`}
+                                lineKey={`resume-Experience-${eIdx === 0 && bIdx === 0 ? "0" : `${eIdx}-${bIdx}`}`}
+                                line={b}
+                                factMap={factMap}
+                                expandedKey={expandedEvidenceKey}
+                                onToggleExpand={toggleEvidence}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {sr.project_entries && sr.project_entries.length > 0 ? (
+                    <div className="space-y-3">
+                      <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+                        {TAILORING_STRINGS.projectsHeading}
+                      </h4>
+                      {sr.project_entries.map((proj, pIdx) => (
+                        <div key={`proj-${proj.entry_key}`} className="space-y-1.5">
+                          <p className="text-[14px] font-semibold text-text">{proj.title_line}</p>
+                          {proj.tech_line ? (
+                            <p className="text-[12px] italic text-text-muted">{proj.tech_line}</p>
+                          ) : null}
+                          <div className="space-y-2">
+                            {(proj.bullets ?? []).map((b, bIdx) => (
+                              <CitedLineCard
+                                key={`proj-${pIdx}-${bIdx}`}
+                                lineKey={`resume-Projects-${pIdx}-${bIdx}`}
+                                line={b}
+                                factMap={factMap}
+                                expandedKey={expandedEvidenceKey}
+                                onToggleExpand={toggleEvidence}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {sr.education_entries && sr.education_entries.length > 0 ? (
+                    <div className="space-y-1.5">
+                      <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+                        {TAILORING_STRINGS.educationHeading}
+                      </h4>
+                      <div className="space-y-1 text-[13px] text-text">
+                        {sr.education_entries.map((edu) => (
+                          <p key={edu.fact_id}>{edu.text}</p>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {sr.certification_lines && sr.certification_lines.length > 0 ? (
+                    <div className="space-y-1.5">
+                      <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+                        {TAILORING_STRINGS.certificationsHeading}
+                      </h4>
+                      <ul className="list-disc space-y-1 pl-5 text-[13px] text-text">
+                        {sr.certification_lines.map((c, idx) => (
+                          <li key={`cert-${idx}`}>{c.text}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+
+                  {sr.achievement_lines && sr.achievement_lines.length > 0 ? (
+                    <div className="space-y-1.5">
+                      <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+                        {TAILORING_STRINGS.achievementsHeading}
+                      </h4>
+                      <ul className="list-disc space-y-1 pl-5 text-[13px] text-text">
+                        {sr.achievement_lines.map((a, idx) => (
+                          <li key={`ach-${idx}`}>{a.text}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {doc.resume_lines.map((line, idx) => (
+                    <CitedLineCard
+                      key={`fallback-${idx}`}
+                      lineKey={`resume-${line.section}-${idx}`}
+                      line={line}
+                      factMap={factMap}
+                      expandedKey={expandedEvidenceKey}
+                      onToggleExpand={toggleEvidence}
+                    />
+                  ))}
+                </div>
+              )}
             </section>
 
-            {/* Cover Letter (Templated Greeting + Cited Body + Templated Closing) */}
+            {/* Cover Letter (Templated Opening + Cited Body Paragraphs + Templated Closing) */}
             <section
               className="space-y-3 rounded-[12px] border border-border bg-surface p-4"
               data-testid="tailored-cover-letter-section"

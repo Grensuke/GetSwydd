@@ -87,6 +87,10 @@ export type TailoredDocumentPublic = components["schemas"]["TailoredDocumentPubl
 export type VerifiedTailoredLinePublic = components["schemas"]["VerifiedTailoredLinePublic"];
 export type BlockedTailoredLinePublic = components["schemas"]["BlockedTailoredLinePublic"];
 export type TailoringFactPublic = components["schemas"]["TailoringFactPublic"];
+export type StructuredResumePublic = components["schemas"]["StructuredResumePublic"];
+export type StructuredSkillGroupPublic = components["schemas"]["StructuredSkillGroupPublic"];
+export type StructuredResumeEntryPublic = components["schemas"]["StructuredResumeEntryPublic"];
+export type StructuredEducationPublic = components["schemas"]["StructuredEducationPublic"];
 
 export interface ApiErrorBody {
   error?: {

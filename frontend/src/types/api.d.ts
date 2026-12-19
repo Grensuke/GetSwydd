@@ -1316,6 +1316,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{job_id}/tailor/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Tailored Document
+         * @description Download verified tailored resume or cover letter as ATS-friendly DOCX or PDF.
+         */
+        get: operations["export_tailored_document_api_v1_jobs__job_id__tailor_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4048,6 +4068,68 @@ export interface components {
             aliases: string[];
         };
         /**
+         * StructuredEducationPublic
+         * @description Single verbatim Education entry.
+         */
+        StructuredEducationPublic: {
+            /** Fact Id */
+            fact_id: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * StructuredResumeEntryPublic
+         * @description Single Experience or Project block: title line, Tech line, and verified bullets.
+         */
+        StructuredResumeEntryPublic: {
+            /** Entry Key */
+            entry_key: string;
+            /** Title Line */
+            title_line: string;
+            /** Tech Line */
+            tech_line?: string | null;
+            /** Bullets */
+            bullets?: components["schemas"]["VerifiedTailoredLinePublic"][];
+            /** Fact Ids */
+            fact_ids?: string[];
+        };
+        /**
+         * StructuredResumePublic
+         * @description Canonical ATS-friendly single-column structured resume rendered across TXT/MD/DOCX/PDF.
+         */
+        StructuredResumePublic: {
+            /** Full Name */
+            full_name: string;
+            /** Contact Line */
+            contact_line: string;
+            /** Summary Lines */
+            summary_lines?: components["schemas"]["VerifiedTailoredLinePublic"][];
+            /** Skill Groups */
+            skill_groups?: components["schemas"]["StructuredSkillGroupPublic"][];
+            /** Experience Entries */
+            experience_entries?: components["schemas"]["StructuredResumeEntryPublic"][];
+            /** Project Entries */
+            project_entries?: components["schemas"]["StructuredResumeEntryPublic"][];
+            /** Education Entries */
+            education_entries?: components["schemas"]["StructuredEducationPublic"][];
+            /** Certification Lines */
+            certification_lines?: components["schemas"]["VerifiedTailoredLinePublic"][];
+            /** Achievement Lines */
+            achievement_lines?: components["schemas"]["VerifiedTailoredLinePublic"][];
+        };
+        /**
+         * StructuredSkillGroupPublic
+         * @description Single grouped row in the single-column ATS Skills section.
+         */
+        StructuredSkillGroupPublic: {
+            /** Category Label */
+            category_label: string;
+            /** Skills */
+            skills: string[];
+            /** Fact Ids */
+            fact_ids: string[];
+        };
+        /**
          * TailorGetResponse
          * @description GET /api/v1/jobs/{job_id}/tailor response avoiding 404 noise before first generation.
          */
@@ -4107,6 +4189,18 @@ export interface components {
             used_fallback: boolean;
             /** Fallback Reason */
             fallback_reason?: string | null;
+            /**
+             * No Improvement Possible
+             * @default false
+             */
+            no_improvement_possible: boolean;
+            /** Status Message */
+            status_message?: string | null;
+            /**
+             * First Pass Failure Rate
+             * @default 0
+             */
+            first_pass_failure_rate: number;
             /** Ats Before */
             ats_before: number;
             /** Ats After */
@@ -4129,6 +4223,7 @@ export interface components {
             missing_preferred_after: string[];
             /** Resume Lines */
             resume_lines: components["schemas"]["VerifiedTailoredLinePublic"][];
+            structured_resume?: components["schemas"]["StructuredResumePublic"] | null;
             /** Cover Letter Greeting */
             cover_letter_greeting: string;
             /** Cover Letter Body Lines */
@@ -4249,15 +4344,20 @@ export interface components {
             /** Fact Ids */
             fact_ids: string[];
             /**
-             * Repaired From Retry
-             * @default false
+             * Line Origin
+             * @default rewritten
+             * @enum {string}
              */
-            repaired_from_retry: boolean;
+            line_origin: "rewritten" | "verbatim";
             /**
              * Fallback Verbatim
              * @default false
              */
             fallback_verbatim: boolean;
+            /** Entry Key */
+            entry_key?: string | null;
+            /** Paragraph */
+            paragraph?: number | null;
         };
         /**
          * VerifyEmailRequest
@@ -6480,6 +6580,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TailoredDocumentPublic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_tailored_document_api_v1_jobs__job_id__tailor_export_get: {
+        parameters: {
+            query: {
+                /** @description Export file format */
+                format: "docx" | "pdf";
+                /** @description Document to export */
+                doc?: "resume" | "cover_letter";
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
