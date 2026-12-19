@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
@@ -20,27 +21,47 @@ from app.llm.rate_limit import PostgresDailyBudgetStore, TokenBudgetReservation,
 from app.llm.router import LLMRouter
 from app.schemas.tailoring import (
     BlockedTailoredLinePublic,
+    StructuredResumePublic,
     TailoringLLMOutput,
     VerifiedTailoredLinePublic,
 )
-from app.tailoring.facts import AtomicFactSet, CandidateContact
+from app.tailoring.ats_score import (
+    AtsScoreResult,
+    _text_contains_literal_keyword,
+    compute_ats_score,
+)
+from app.tailoring.facts import (
+    AtomicFactSet,
+    CandidateContact,
+    strip_raw_tech_markers,
+)
+from app.tailoring.formatter import (
+    build_baseline_structured_resume,
+    build_structured_resume,
+    fix_article_grammar,
+    flatten_structured_resume_lines,
+    render_structured_resume_markdown,
+    render_structured_resume_text,
+)
 from app.tailoring.selector import (
     SelectedFactsPlan,
     build_verbatim_cover_letter_body,
-    build_verbatim_resume_lines,
     render_cover_letter_framing,
 )
+from app.tailoring.taxonomy import extract_taxonomy_skills
 from app.tailoring.verifier import verify_line
 
 logger = get_logger(__name__)
 
 TAILOR_GROQ_POOL_KEY = "groq:tailor"
+NO_IMPROVEMENT_MSG = "No improvement possible: you don't have these required skills"
 
 
 @dataclass(frozen=True, slots=True)
 class TailoringGenerationResult:
     """Verified resume & cover-letter generation output ready for ATS scoring & persistence."""
 
+    structured_resume: StructuredResumePublic
     resume_lines: list[VerifiedTailoredLinePublic]
     cover_letter_greeting: str
     cover_letter_body_lines: list[VerifiedTailoredLinePublic]
@@ -49,6 +70,11 @@ class TailoringGenerationResult:
     resume_markdown: str
     resume_text: str
     cover_letter_full_text: str
+    ats_before: AtsScoreResult
+    ats_after: AtsScoreResult
+    no_improvement_possible: bool
+    status_message: str | None
+    first_pass_failure_rate: float
     provider: str
     model: str
     prompt_version: str
@@ -85,7 +111,7 @@ def render_tailored_resume_text(
         "Achievements",
     ]
     for line in resume_lines:
-        by_section.setdefault(line.section, []).append(line.text)
+        by_section.setdefault(line.section, []).append(strip_raw_tech_markers(line.text))
 
     ordered_sections = [s for s in section_order if s in by_section] + [
         s for s in by_section if s not in section_order
@@ -107,11 +133,30 @@ def render_cover_letter_text(
     body_lines: list[VerifiedTailoredLinePublic],
     closing: str,
 ) -> str:
-    """Assemble full plain-text cover letter from code-templated framing + verified body."""
-    body_paras = "\n\n".join(line.text for line in body_lines)
+    """Assemble full plain-text cover letter grouping paragraph=1 and paragraph=2 cleanly."""
+    para1: list[str] = []
+    para2: list[str] = []
+    extra: list[str] = []
+
+    for idx, line in enumerate(body_lines):
+        cleaned = fix_article_grammar(strip_raw_tech_markers(line.text)).strip()
+        if not cleaned:
+            continue
+        p = line.paragraph
+        if p == 1 or (p is None and idx == 0):
+            para1.append(cleaned)
+        elif p == 2 or (p is None and idx >= 1):
+            para2.append(cleaned)
+        else:
+            extra.append(cleaned)
+
     parts = [greeting]
-    if body_paras:
-        parts.append(body_paras)
+    if para1:
+        parts.append(" ".join(para1))
+    if para2:
+        parts.append(" ".join(para2))
+    if extra:
+        parts.append(" ".join(extra))
     parts.append(closing)
     return "\n\n".join(parts)
 
@@ -136,12 +181,15 @@ def _canonical_section(raw: str) -> str:
     return mapping.get(low, "Experience")
 
 
+def _clean_verified_text(text: str) -> str:
+    return fix_article_grammar(strip_raw_tech_markers(text.strip()))
+
+
 def _verify_and_finalize_batch(
     *,
     proposed: TailoringLLMOutput,
     fact_set: AtomicFactSet,
     user_id: UUID,
-    repaired_from_retry: bool,
     allow_fallback_on_fail: bool,
 ) -> tuple[
     list[VerifiedTailoredLinePublic],
@@ -157,26 +205,32 @@ def _verify_and_finalize_batch(
 
     for line in proposed.resume_lines:
         sec = _canonical_section(line.section)
+        cleaned_proposed = _clean_verified_text(line.text)
         verdict = verify_line(
             section=sec,
-            text=line.text,
+            text=cleaned_proposed,
             fact_ids=line.fact_ids,
             user_id=user_id,
             fact_map=fact_set.fact_map,
         )
         if verdict.passed:
+            first_fact = next(
+                (fact_set.fact_map[fid] for fid in line.fact_ids if fid in fact_set.fact_map),
+                None,
+            )
             verified_resume.append(
                 VerifiedTailoredLinePublic(
                     section=sec,
-                    text=line.text.strip(),
+                    text=cleaned_proposed,
                     fact_ids=list(dict.fromkeys(line.fact_ids)),
-                    repaired_from_retry=repaired_from_retry,
+                    line_origin="rewritten",
                     fallback_verbatim=False,
+                    entry_key=first_fact.entry_key if first_fact is not None else None,
                 )
             )
         else:
             feedback.append(
-                f"[{sec}] '{line.text[:90]}' -> {', '.join(verdict.reason_codes)}: "
+                f"[{sec}] '{cleaned_proposed[:90]}' -> {', '.join(verdict.reason_codes)}: "
                 f"{'; '.join(verdict.reason_messages)}"
             )
             if allow_fallback_on_fail:
@@ -187,6 +241,7 @@ def _verify_and_finalize_batch(
                         if fid in fact_set.fact_map
                         and fact_set.fact_map[fid].user_id == user_id
                         and fid not in emitted_fallback_fids
+                        and fact_set.fact_map[fid].category in {"summary", "experience", "project"}
                     ),
                     None,
                 )
@@ -196,10 +251,11 @@ def _verify_and_finalize_batch(
                     verified_resume.append(
                         VerifiedTailoredLinePublic(
                             section=sec,
-                            text=replacement_fact.text,
+                            text=_clean_verified_text(replacement_fact.text),
                             fact_ids=[replacement_fact.fact_id],
-                            repaired_from_retry=False,
+                            line_origin="verbatim",
                             fallback_verbatim=True,
+                            entry_key=replacement_fact.entry_key,
                         )
                     )
                     resolution = "replaced_with_verbatim_fact"
@@ -216,10 +272,12 @@ def _verify_and_finalize_batch(
                     )
                 )
 
-    for line in proposed.cover_letter_body_lines:
+    for idx, line in enumerate(proposed.cover_letter_body_lines):
+        cleaned_cl = _clean_verified_text(line.text)
+        para = line.paragraph if line.paragraph in (1, 2) else (1 if idx == 0 else 2)
         verdict = verify_line(
             section="Cover Letter",
-            text=line.text,
+            text=cleaned_cl,
             fact_ids=line.fact_ids,
             user_id=user_id,
             fact_map=fact_set.fact_map,
@@ -228,15 +286,16 @@ def _verify_and_finalize_batch(
             verified_cover.append(
                 VerifiedTailoredLinePublic(
                     section="Cover Letter",
-                    text=line.text.strip(),
+                    text=cleaned_cl,
                     fact_ids=list(dict.fromkeys(line.fact_ids)),
-                    repaired_from_retry=repaired_from_retry,
+                    line_origin="rewritten",
                     fallback_verbatim=False,
+                    paragraph=para,
                 )
             )
         else:
             feedback.append(
-                f"[Cover Letter] '{line.text[:90]}' -> {', '.join(verdict.reason_codes)}: "
+                f"[Cover Letter] '{cleaned_cl[:90]}' -> {', '.join(verdict.reason_codes)}: "
                 f"{'; '.join(verdict.reason_messages)}"
             )
             if allow_fallback_on_fail:
@@ -256,10 +315,11 @@ def _verify_and_finalize_batch(
                     verified_cover.append(
                         VerifiedTailoredLinePublic(
                             section="Cover Letter",
-                            text=replacement_fact.text,
+                            text=_clean_verified_text(replacement_fact.text),
                             fact_ids=[replacement_fact.fact_id],
-                            repaired_from_retry=False,
+                            line_origin="verbatim",
                             fallback_verbatim=True,
+                            paragraph=para,
                         )
                     )
                     cl_resolution = "replaced_with_verbatim_fact"
@@ -279,53 +339,101 @@ def _verify_and_finalize_batch(
     return verified_resume, verified_cover, blocked, feedback
 
 
-def _ensure_confirmed_skills_and_fallback_lines(
+def _preserve_matched_keywords_per_line(
     *,
-    resume_lines: list[VerifiedTailoredLinePublic],
+    lines: list[VerifiedTailoredLinePublic],
+    fact_set: AtomicFactSet,
+    job_keywords: Sequence[str],
+) -> list[VerifiedTailoredLinePublic]:
+    """Never let a rewritten line drop a job keyword present in its source confirmed fact."""
+    if not job_keywords:
+        return lines
+
+    out: list[VerifiedTailoredLinePublic] = []
+    for ln in lines:
+        if ln.line_origin != "rewritten" or not ln.fact_ids:
+            out.append(ln)
+            continue
+        primary = fact_set.fact_map.get(ln.fact_ids[0])
+        if primary is None:
+            out.append(ln)
+            continue
+        orig_clean = _clean_verified_text(primary.text)
+        orig_skills = {s.lower() for s in extract_taxonomy_skills(orig_clean)}
+        new_skills = {s.lower() for s in extract_taxonomy_skills(ln.text)}
+
+        dropped = False
+        for kw in job_keywords:
+            kw_low = kw.lower()
+            had_kw = kw_low in orig_skills or _text_contains_literal_keyword(orig_clean, kw)
+            has_kw = kw_low in new_skills or _text_contains_literal_keyword(ln.text, kw)
+            if had_kw and not has_kw:
+                dropped = True
+                break
+
+        if dropped:
+            out.append(
+                VerifiedTailoredLinePublic(
+                    section=ln.section,
+                    text=orig_clean,
+                    fact_ids=[primary.fact_id],
+                    line_origin="verbatim",
+                    fallback_verbatim=True,
+                    entry_key=primary.entry_key,
+                    paragraph=ln.paragraph,
+                )
+            )
+        else:
+            out.append(ln)
+    return out
+
+
+def _extract_para_num(val: object) -> int:
+    return val if isinstance(val, int) and val in (1, 2) else 1
+
+
+def _ensure_cover_letter_body(
+    *,
     cover_lines: list[VerifiedTailoredLinePublic],
     selected: SelectedFactsPlan,
-) -> tuple[list[VerifiedTailoredLinePublic], list[VerifiedTailoredLinePublic]]:
-    cited_ids = {fid for ln in resume_lines for fid in ln.fact_ids}
-    missing_skill_facts = [
-        f for f in selected.selected_facts if f.category == "skill" and f.fact_id not in cited_ids
-    ]
-    if missing_skill_facts:
-        names = ", ".join(f.skills[0] for f in missing_skill_facts if f.skills)
-        if names:
-            resume_lines.insert(
-                0,
-                VerifiedTailoredLinePublic(
-                    section="Skills",
-                    text=f"Confirmed Relevant Skills: {names}",
-                    fact_ids=[f.fact_id for f in missing_skill_facts],
-                    repaired_from_retry=False,
-                    fallback_verbatim=True,
-                ),
-            )
+) -> list[VerifiedTailoredLinePublic]:
+    if cover_lines:
+        has_p1 = any((ln.paragraph or 1) == 1 for ln in cover_lines)
+        has_p2 = any(ln.paragraph == 2 for ln in cover_lines)
+        if has_p1 and has_p2:
+            return cover_lines
+        fallback_items = build_verbatim_cover_letter_body(selected)
+        out = list(cover_lines)
+        for item in fallback_items:
+            para = _extract_para_num(item.get("paragraph"))
+            if (para == 1 and not has_p1) or (para == 2 and not has_p2):
+                out.append(
+                    VerifiedTailoredLinePublic(
+                        section="Cover Letter",
+                        text=_clean_verified_text(str(item["text"])),
+                        fact_ids=[str(fid) for fid in item["fact_ids"]],  # type: ignore[attr-defined]
+                        line_origin="verbatim",
+                        fallback_verbatim=True,
+                        paragraph=para,
+                    )
+                )
+                if para == 1:
+                    has_p1 = True
+                else:
+                    has_p2 = True
+        return out
 
-    if not resume_lines:
-        for item in build_verbatim_resume_lines(selected):
-            resume_lines.append(
-                VerifiedTailoredLinePublic(
-                    section=str(item["section"]),
-                    text=str(item["text"]),
-                    fact_ids=[str(fid) for fid in item["fact_ids"]],  # type: ignore[attr-defined]
-                    repaired_from_retry=False,
-                    fallback_verbatim=True,
-                )
-            )
-    if not cover_lines:
-        for item in build_verbatim_cover_letter_body(selected):
-            cover_lines.append(
-                VerifiedTailoredLinePublic(
-                    section="Cover Letter",
-                    text=str(item["text"]),
-                    fact_ids=[str(fid) for fid in item["fact_ids"]],  # type: ignore[attr-defined]
-                    repaired_from_retry=False,
-                    fallback_verbatim=True,
-                )
-            )
-    return resume_lines, cover_lines
+    return [
+        VerifiedTailoredLinePublic(
+            section="Cover Letter",
+            text=_clean_verified_text(str(item["text"])),
+            fact_ids=[str(fid) for fid in item["fact_ids"]],  # type: ignore[attr-defined]
+            line_origin="verbatim",
+            fallback_verbatim=True,
+            paragraph=_extract_para_num(item.get("paragraph")),
+        )
+        for item in build_verbatim_cover_letter_body(selected)
+    ]
 
 
 async def _call_tailoring_with_budget(
@@ -409,148 +517,200 @@ async def generate_grounded_tailoring(
     job_company: str,
     required_skills: list[str],
     preferred_skills: list[str],
+    job_description_text: str = "",
     router: LLMRouter,
     settings: Settings,
     privacy_ctx: LLMPrivacyContext,
     budget_store: PostgresDailyBudgetStore | None = None,
 ) -> TailoringGenerationResult:
-    """Propose tailored lines via Groq ZDR only (no Gemini fallback), then verify & fallback."""
+    """Propose tailored editable lines via Groq ZDR only, verify, format, and guard score."""
     greeting, closing = render_cover_letter_framing(
         company=job_company,
         job_title=job_title,
         contact=fact_set.contact,
     )
 
-    if not selected.selected_facts:
-        resume_lines, cover_lines = _ensure_confirmed_skills_and_fallback_lines(
-            resume_lines=[],
-            cover_lines=[],
-            selected=selected,
-        )
-        md, txt = render_tailored_resume_text(contact=fact_set.contact, resume_lines=resume_lines)
-        cl_txt = render_cover_letter_text(
-            greeting=greeting, body_lines=cover_lines, closing=closing
-        )
-        return TailoringGenerationResult(
-            resume_lines=resume_lines,
-            cover_letter_greeting=greeting,
-            cover_letter_body_lines=cover_lines,
-            cover_letter_closing=closing,
-            blocked_lines=[],
-            resume_markdown=md,
-            resume_text=txt,
-            cover_letter_full_text=cl_txt,
-            provider="deterministic",
-            model="verbatim-facts-v1",
-            prompt_version=PROMPT_VERSION,
-            input_tokens=0,
-            output_tokens=0,
-            used_fallback=True,
-            fallback_reason="No matching confirmed facts available.",
-        )
-
-    base_user_content = build_tailoring_user_content(
-        job_title=job_title,
+    baseline_structured = build_baseline_structured_resume(fact_set)
+    baseline_text = render_structured_resume_text(baseline_structured)
+    ats_before = compute_ats_score(
+        document_text=baseline_text,
         required_skills=required_skills,
         preferred_skills=preferred_skills,
-        job_keywords=selected.job_keywords,
-        facts=selected.selected_facts,
+        fallback_description=job_description_text,
     )
 
     total_in = 0
     total_out = 0
     provider = "deterministic"
-    model = "verbatim-facts-v1"
+    model = "verbatim-facts-v2"
     used_fallback = False
     fallback_reason: str | None = None
+    first_pass_failure_rate = 0.0
 
-    try:
-        draft, provider, model, in_tok, out_tok = await _call_tailoring_with_budget(
-            router=router,
-            settings=settings,
-            user_content=base_user_content,
-            privacy_ctx=privacy_ctx,
-            budget_store=budget_store,
-        )
-        total_in += in_tok
-        total_out += out_tok
+    editable_facts = selected.llm_editable_facts
+    res_lines: list[VerifiedTailoredLinePublic] = []
+    cl_lines: list[VerifiedTailoredLinePublic] = []
+    blocked: list[BlockedTailoredLinePublic] = []
 
-        res_lines, cl_lines, blocked, feedback = _verify_and_finalize_batch(
-            proposed=draft,
-            fact_set=fact_set,
-            user_id=fact_set.user_id,
-            repaired_from_retry=False,
-            allow_fallback_on_fail=False,
-        )
-
-        # At most ONE retry with explicit verifier feedback if any line failed.
-        if feedback:
-            retry_content = build_tailoring_retry_content(
-                base_user_content=base_user_content,
-                violations=feedback,
-            )
-            try:
-                retry_draft, provider, model, r_in, r_out = await _call_tailoring_with_budget(
-                    router=router,
-                    settings=settings,
-                    user_content=retry_content,
-                    privacy_ctx=privacy_ctx,
-                    budget_store=budget_store,
-                )
-                total_in += r_in
-                total_out += r_out
-                res_lines, cl_lines, blocked, _ = _verify_and_finalize_batch(
-                    proposed=retry_draft,
-                    fact_set=fact_set,
-                    user_id=fact_set.user_id,
-                    repaired_from_retry=True,
-                    allow_fallback_on_fail=True,
-                )
-            except (LLMBudgetExceededError, LLMError) as retry_exc:
-                # Re-run finalization cleanly on the initial draft replacing failed lines verbatim.
-                logger.info(
-                    "Tailoring retry degraded gracefully to verbatim replacement",
-                    extra={"extra_fields": {"err": type(retry_exc).__name__}},
-                )
-                res_lines, cl_lines, blocked, _ = _verify_and_finalize_batch(
-                    proposed=draft,
-                    fact_set=fact_set,
-                    user_id=fact_set.user_id,
-                    repaired_from_retry=False,
-                    allow_fallback_on_fail=True,
-                )
-    except (LLMBudgetExceededError, LLMError) as exc:
-        logger.info(
-            "Tailoring degraded cleanly to deterministic verbatim builder",
-            extra={"extra_fields": {"err": type(exc).__name__}},
-        )
-        res_lines = []
-        cl_lines = []
-        blocked = []
+    if not editable_facts:
         used_fallback = True
         fallback_reason = (
-            "Groq tailoring token pool exhausted; built deterministically from confirmed facts."
-            if isinstance(exc, LLMBudgetExceededError)
-            else "LLM temporarily unavailable; built deterministically from confirmed facts."
+            "No editable summary, experience, or project facts available; built deterministically."
         )
+    else:
+        base_user_content = build_tailoring_user_content(
+            job_title=job_title,
+            required_skills=required_skills,
+            preferred_skills=preferred_skills,
+            job_keywords=selected.job_keywords,
+            facts=editable_facts,
+        )
+        try:
+            draft, provider, model, in_tok, out_tok = await _call_tailoring_with_budget(
+                router=router,
+                settings=settings,
+                user_content=base_user_content,
+                privacy_ctx=privacy_ctx,
+                budget_store=budget_store,
+            )
+            total_in += in_tok
+            total_out += out_tok
 
-    final_resume, final_cover = _ensure_confirmed_skills_and_fallback_lines(
-        resume_lines=res_lines,
-        cover_lines=cl_lines,
-        selected=selected,
+            res_lines, cl_lines, blocked, feedback = _verify_and_finalize_batch(
+                proposed=draft,
+                fact_set=fact_set,
+                user_id=fact_set.user_id,
+                allow_fallback_on_fail=False,
+            )
+
+            first_pass_total = len(draft.resume_lines) + len(draft.cover_letter_body_lines)
+            first_pass_failed = len(feedback)
+            first_pass_failure_rate = (
+                round(first_pass_failed / first_pass_total, 4) if first_pass_total > 0 else 0.0
+            )
+            logger.info(
+                "Tailoring first-pass verification complete",
+                extra={
+                    "extra_fields": {
+                        "first_pass_total": first_pass_total,
+                        "first_pass_failed": first_pass_failed,
+                        "first_pass_failure_rate": first_pass_failure_rate,
+                        "prompt_version": PROMPT_VERSION,
+                    }
+                },
+            )
+
+            # At most ONE retry with explicit verifier feedback if any line failed.
+            if feedback:
+                retry_content = build_tailoring_retry_content(
+                    base_user_content=base_user_content,
+                    violations=feedback,
+                )
+                try:
+                    retry_draft, provider, model, r_in, r_out = await _call_tailoring_with_budget(
+                        router=router,
+                        settings=settings,
+                        user_content=retry_content,
+                        privacy_ctx=privacy_ctx,
+                        budget_store=budget_store,
+                    )
+                    total_in += r_in
+                    total_out += r_out
+                    res_lines, cl_lines, blocked, _ = _verify_and_finalize_batch(
+                        proposed=retry_draft,
+                        fact_set=fact_set,
+                        user_id=fact_set.user_id,
+                        allow_fallback_on_fail=True,
+                    )
+                except (LLMBudgetExceededError, LLMError) as retry_exc:
+                    logger.info(
+                        "Tailoring retry degraded gracefully to verbatim replacement",
+                        extra={"extra_fields": {"err": type(retry_exc).__name__}},
+                    )
+                    res_lines, cl_lines, blocked, _ = _verify_and_finalize_batch(
+                        proposed=draft,
+                        fact_set=fact_set,
+                        user_id=fact_set.user_id,
+                        allow_fallback_on_fail=True,
+                    )
+        except (LLMBudgetExceededError, LLMError) as exc:
+            logger.info(
+                "Tailoring degraded cleanly to deterministic verbatim builder",
+                extra={"extra_fields": {"err": type(exc).__name__}},
+            )
+            res_lines = []
+            cl_lines = []
+            blocked = []
+            used_fallback = True
+            fallback_reason = (
+                "Groq tailoring token pool exhausted; built deterministically from confirmed facts."
+                if isinstance(exc, LLMBudgetExceededError)
+                else "LLM temporarily unavailable; built deterministically from confirmed facts."
+            )
+
+    res_lines = _preserve_matched_keywords_per_line(
+        lines=res_lines,
+        fact_set=fact_set,
+        job_keywords=selected.job_keywords,
     )
-    md, txt = render_tailored_resume_text(contact=fact_set.contact, resume_lines=final_resume)
+    final_cover = _ensure_cover_letter_body(cover_lines=cl_lines, selected=selected)
+
+    structured_resume = build_structured_resume(
+        fact_set=fact_set,
+        resume_lines=res_lines,
+        job_keywords=selected.job_keywords,
+        include_bullet_derived_skills=True,
+        reorder_by_relevance=True,
+    )
+    resume_txt = render_structured_resume_text(structured_resume)
+    resume_md = render_structured_resume_markdown(structured_resume)
+    final_resume = flatten_structured_resume_lines(structured_resume)
+
+    ats_after = compute_ats_score(
+        document_text=resume_txt,
+        required_skills=required_skills,
+        preferred_skills=preferred_skills,
+        fallback_description=job_description_text,
+    )
+
+    dropped_matched = set(ats_before.matched_keywords) - set(ats_after.matched_keywords)
+    no_improvement_possible = False
+    status_message: str | None = None
+
+    if dropped_matched or ats_after.score < ats_before.score:
+        # Invariant 1b: never lose a matched keyword or regress below baseline.
+        structured_resume = baseline_structured
+        resume_txt = baseline_text
+        resume_md = render_structured_resume_markdown(baseline_structured)
+        final_resume = flatten_structured_resume_lines(baseline_structured)
+        ats_after = ats_before
+
+    if ats_after.score <= ats_before.score and len(ats_after.missing_required) > 0:
+        structured_resume = baseline_structured
+        resume_txt = baseline_text
+        resume_md = render_structured_resume_markdown(baseline_structured)
+        final_resume = flatten_structured_resume_lines(baseline_structured)
+        ats_after = ats_before
+        no_improvement_possible = True
+        status_message = NO_IMPROVEMENT_MSG
+
     cl_txt = render_cover_letter_text(greeting=greeting, body_lines=final_cover, closing=closing)
 
     return TailoringGenerationResult(
+        structured_resume=structured_resume,
         resume_lines=final_resume,
         cover_letter_greeting=greeting,
         cover_letter_body_lines=final_cover,
         cover_letter_closing=closing,
         blocked_lines=blocked,
-        resume_markdown=md,
-        resume_text=txt,
+        resume_markdown=resume_md,
+        resume_text=resume_txt,
         cover_letter_full_text=cl_txt,
+        ats_before=ats_before,
+        ats_after=ats_after,
+        no_improvement_possible=no_improvement_possible,
+        status_message=status_message,
+        first_pass_failure_rate=first_pass_failure_rate,
         provider=provider,
         model=model,
         prompt_version=PROMPT_VERSION,

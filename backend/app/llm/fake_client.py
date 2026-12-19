@@ -823,70 +823,89 @@ class FakeLLMClient:
         )
         raw_block = facts_m.group(1) if facts_m else ""
         skill_entries: list[tuple[str, str]] = []
-        other_entries: list[tuple[str, str, str]] = []
+        other_entries: list[tuple[str, str, str, str]] = []
         for line in raw_block.splitlines():
             m = re.match(
-                r"^\s*-\s*\[([^\]]+)\]\s*\(([^)]+)\):\s*(.*?)\s*\|\s*Evidence:",
+                r"^\s*-\s*\[([^\]]+)\]\s*\(([^)]+)\):\s*(.*?)\s*$",
                 line,
             )
             if not m:
                 continue
-            fid, cat, body = m.group(1).strip(), m.group(2).strip().lower(), m.group(3).strip()
+            fid = m.group(1).strip()
+            cat = m.group(2).strip().lower()
+            rest = m.group(3).strip()
+            parts = [p.strip() for p in rest.split("|")]
+            body = parts[0]
+            tech_tail = ""
+            for p in parts[1:]:
+                if p.lower().startswith("technologies:"):
+                    tech_tail = p.split(":", 1)[1].strip()
             if cat == "skill":
                 skill_name = body.split("(", 1)[0].strip()
                 skill_entries.append((fid, skill_name))
             else:
-                other_entries.append((fid, cat, body))
+                other_entries.append((fid, cat, body, tech_tail))
 
         cat_to_sec = {
             "summary": "Summary",
             "experience": "Experience",
             "project": "Projects",
-            "education": "Education",
-            "certification": "Certifications",
-            "achievement": "Achievements",
         }
         resume_lines: list[TailoringLLMLine] = []
-        if skill_entries:
+        for fid, cat, body, tech_tail in other_entries[:12]:
+            if cat not in cat_to_sec:
+                continue
+            # Weave confirmed Technologies cleanly if not already in body so keyword match rises.
+            text = body[:400]
+            if tech_tail and tech_tail.lower() not in text.lower():
+                first_tech = tech_tail.split(",")[0].strip()
+                if first_tech and first_tech.lower() not in text.lower():
+                    text = f"{text.rstrip('.')} using {first_tech}."
             resume_lines.append(
                 TailoringLLMLine(
-                    section="Skills",
-                    text="Confirmed Relevant Skills: " + ", ".join(s for _, s in skill_entries),
-                    fact_ids=[fid for fid, _ in skill_entries[:12]],
-                )
-            )
-        for fid, cat, body in other_entries[:10]:
-            resume_lines.append(
-                TailoringLLMLine(
-                    section=cat_to_sec.get(cat, "Experience"),
-                    text=body[:440],
+                    section=cat_to_sec[cat],
+                    text=text,
                     fact_ids=[fid],
                 )
             )
 
         cover_lines: list[TailoringLLMLine] = []
-        if skill_entries:
-            top_skills = skill_entries[:6]
+        work_entries = [e for e in other_entries if e[1] in {"experience", "project"}]
+        if work_entries[:2]:
+            p1_texts = " ".join(e[2].rstrip(".") + "." for e in work_entries[:2])
             cover_lines.append(
                 TailoringLLMLine(
                     section="Cover Letter",
+                    paragraph=1,
+                    text=(
+                        "My practical experience aligns with your engineering requirements: "
+                        f"{p1_texts}"
+                    ),
+                    fact_ids=[e[0] for e in work_entries[:2]],
+                )
+            )
+        if work_entries[2:3]:
+            fid3, _cat3, body3, _t3 = work_entries[2]
+            cover_lines.append(
+                TailoringLLMLine(
+                    section="Cover Letter",
+                    paragraph=2,
+                    text=f"In addition, {body3[:340]}",
+                    fact_ids=[fid3],
+                )
+            )
+        elif skill_entries:
+            top_skills = skill_entries[:5]
+            cover_lines.append(
+                TailoringLLMLine(
+                    section="Cover Letter",
+                    paragraph=2,
                     text="My confirmed technical skills include "
                     + ", ".join(s for _, s in top_skills)
                     + ".",
                     fact_ids=[fid for fid, _ in top_skills],
                 )
             )
-        for fid, cat, body in other_entries:
-            if cat in {"experience", "project"}:
-                cover_lines.append(
-                    TailoringLLMLine(
-                        section="Cover Letter",
-                        text=body[:440],
-                        fact_ids=[fid],
-                    )
-                )
-                if len(cover_lines) >= 3:
-                    break
 
         return TailoringLLMOutput(
             resume_lines=resume_lines,

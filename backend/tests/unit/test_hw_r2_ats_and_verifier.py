@@ -652,3 +652,210 @@ def test_independent_profile_skill_audit_flags_missing_skills() -> None:
         confirmed_profile_skills=frozenset({"Python", "FastAPI"}),
     )
     assert clean == []
+
+
+def test_formatter_article_grammar_and_strip_tech_markers() -> None:
+    from app.tailoring.facts import strip_raw_tech_markers
+    from app.tailoring.formatter import fix_article_grammar
+
+    assert fix_article_grammar("Built a FastAPI and a AI pipeline.") == (
+        "Built a FastAPI and an AI pipeline."
+    )
+    assert fix_article_grammar("Designed a LLM agent using an HTTP client.") == (
+        "Designed an LLM agent using an HTTP client."
+    )
+    assert fix_article_grammar("Created an MongoDB backend with a React UI.") == (
+        "Created a MongoDB backend with a React UI."
+    )
+    assert strip_raw_tech_markers("TaskApp [Tech: Python, FastAPI]: Built API routes") == (
+        "TaskApp: Built API routes"
+    )
+
+
+def test_formatter_dedupes_experience_and_projects_and_lifts_bullet_skills() -> None:
+    from app.schemas.tailoring import VerifiedTailoredLinePublic
+    from app.tailoring.formatter import build_structured_resume, render_structured_resume_text
+
+    uid = uuid.uuid4()
+    pid = uuid.uuid4()
+    now = datetime.now(UTC)
+    profile = Profile(
+        id=pid,
+        user_id=uid,
+        resume_id=uuid.uuid4(),
+        version_number=1,
+        generation_key="dedupe-1",
+        confirmed_by_user=True,
+        confirmed_at=now,
+        is_active=True,
+        profile_text="B.Tech CSE",
+        profile_json={
+            "contact": {"full_name": "Devak Synth", "email": "devak@example.edu"},
+            "summary": "CSE undergraduate building full-stack software.",
+            "education": [
+                {"institution": "IIIT Demo", "degree": "B.Tech", "field_of_study": "CSE"}
+            ],
+            "experience": [
+                {
+                    "company": "CampusLabs",
+                    "role": "CampusPortal",
+                    "start": "2025-05",
+                    "end": "2025-07",
+                    "summary": [
+                        "Built a React+Vite portal and Node.js REST API with MongoDB and JWT."
+                    ],
+                    "skills_used": ["React", "Vite", "Node.js", "MongoDB", "JWT"],
+                }
+            ],
+            "projects": [
+                {
+                    "name": "CampusPortal",
+                    "description": (
+                        "Built a React+Vite portal and Node.js REST API with MongoDB and JWT."
+                    ),
+                    "tech": ["React", "Vite", "Node.js", "MongoDB", "JWT"],
+                },
+                {
+                    "name": "StudyBuddy AI",
+                    "description": "Created a CLI assistant in Python using Groq API.",
+                    "tech": ["Python", "Groq API"],
+                },
+            ],
+        },
+    )
+    skills = [
+        ProfileSkill(
+            id=uuid.uuid4(),
+            profile_id=pid,
+            raw_name="Competitive Programming",
+            normalized_name="Competitive Programming",
+            category="concept",
+            evidence="CP",
+            source="explicit",
+            confidence=0.9,
+            user_confirmed=True,
+        ),
+        ProfileSkill(
+            id=uuid.uuid4(),
+            profile_id=pid,
+            raw_name="Pandas",
+            normalized_name="Pandas",
+            category="library",
+            evidence="Pandas",
+            source="explicit",
+            confidence=0.9,
+            user_confirmed=True,
+        ),
+    ]
+    fact_set = extract_confirmed_facts(profile=profile, profile_skills=skills)
+    lines = [
+        VerifiedTailoredLinePublic(
+            section="Projects",
+            text=fact_set.fact_map["proj:1"].text,
+            fact_ids=["proj:1"],
+            line_origin="rewritten",
+            entry_key="proj:1",
+        )
+    ]
+    structured = build_structured_resume(
+        fact_set=fact_set,
+        resume_lines=lines,
+        job_keywords=["Python"],
+        include_bullet_derived_skills=True,
+        reorder_by_relevance=True,
+    )
+    # CampusPortal appeared in Experience; dedupe removes duplicate from Projects.
+    proj_titles = [p.title_line for p in structured.project_entries]
+    assert len(structured.experience_entries) == 1
+    assert not any("CampusPortal" in t for t in proj_titles)
+    assert any("StudyBuddy AI" in t for t in proj_titles)
+
+    # Bullet-derived skills cite their bullet's fact_id cleanly.
+    all_skill_names = {sk for g in structured.skill_groups for sk in g.skills}
+    assert "Python" in all_skill_names
+    assert "React" in all_skill_names
+    assert "MongoDB" in all_skill_names
+    assert "Pandas" in all_skill_names
+    rendered = render_structured_resume_text(structured)
+    assert "[Tech:" not in rendered
+    assert "Tech: " in rendered
+
+
+def test_exporter_docx_and_pdf_roundtrip_excludes_blocked_and_handles_inr() -> None:
+    import io
+
+    import docx
+    import pdfplumber
+    from app.schemas.tailoring import VerifiedTailoredLinePublic
+    from app.tailoring.exporter import (
+        render_tailored_cover_letter_docx,
+        render_tailored_cover_letter_pdf,
+        render_tailored_resume_docx,
+        render_tailored_resume_pdf,
+    )
+    from app.tailoring.formatter import build_structured_resume
+
+    prof, skills = _sample_profile()
+    fact_set = extract_confirmed_facts(profile=prof, profile_skills=skills)
+    lines = [
+        VerifiedTailoredLinePublic(
+            section="Experience",
+            text="Built FastAPI APIs processing ₹5000 ledger entries cleanly.",
+            fact_ids=["exp:0:0"],
+            line_origin="rewritten",
+            entry_key="exp:0",
+        )
+    ]
+    structured = build_structured_resume(
+        fact_set=fact_set,
+        resume_lines=lines,
+        job_keywords=["Python", "FastAPI", "SQL"],
+    )
+    docx_bytes = render_tailored_resume_docx(structured)
+    pdf_bytes = render_tailored_resume_pdf(structured)
+
+    doc_obj = docx.Document(io.BytesIO(docx_bytes))
+    assert doc_obj.tables == []
+    docx_text = "\n".join(p.text for p in doc_obj.paragraphs)
+    assert "Aarav Sharma" in docx_text
+    assert "FastAPI" in docx_text
+    assert "[Tech:" not in docx_text
+
+    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        pdf_text = "\n".join((page.extract_text() or "") for page in pdf.pages)
+    assert "Aarav Sharma" in pdf_text
+    assert "INR 5000" in pdf_text
+    assert "BlockedSecretKubernetes" not in pdf_text
+
+    cl_body = [
+        VerifiedTailoredLinePublic(
+            section="Cover Letter",
+            paragraph=1,
+            text="I built billing APIs using FastAPI & PostgreSQL.",
+            fact_ids=["exp:0:0"],
+            line_origin="rewritten",
+        ),
+        VerifiedTailoredLinePublic(
+            section="Cover Letter",
+            paragraph=2,
+            text="I implemented async task queues in Python and Docker.",
+            fact_ids=["proj:0"],
+            line_origin="rewritten",
+        ),
+    ]
+    cl_docx = render_tailored_cover_letter_docx(
+        greeting="Dear NilaPay Hiring Team,",
+        body_lines=cl_body,
+        closing="Sincerely,\nAarav Sharma",
+    )
+    cl_pdf = render_tailored_cover_letter_pdf(
+        greeting="Dear NilaPay Hiring Team,",
+        body_lines=cl_body,
+        closing="Sincerely,\nAarav Sharma",
+    )
+    cl_doc_obj = docx.Document(io.BytesIO(cl_docx))
+    assert "FastAPI & PostgreSQL" in "\n".join(p.text for p in cl_doc_obj.paragraphs)
+    with pdfplumber.open(io.BytesIO(cl_pdf)) as pdf:
+        cl_pdf_txt = "\n".join((p.extract_text() or "") for p in pdf.pages)
+    assert "FastAPI & PostgreSQL" in cl_pdf_txt
+    assert "Dear NilaPay Hiring Team," in cl_pdf_txt

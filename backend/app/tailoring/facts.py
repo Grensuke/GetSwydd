@@ -15,6 +15,8 @@ from app.db.models.profile import Profile, ProfileSkill
 from app.schemas.profile import ResumeProfile
 from app.tailoring.taxonomy import extract_taxonomy_skills, normalize_skill_token
 
+_TECH_BRACKET_RE = re.compile(r"\s*\[Tech:\s*[^\]]+\]\s*:?", re.IGNORECASE)
+
 
 @dataclass(frozen=True, slots=True)
 class CandidateContact:
@@ -39,6 +41,12 @@ class ConfirmedFact:
     evidence: str
     skills: tuple[str, ...]
     grounding_text: str
+    entry_key: str | None = None
+    entry_title: str | None = None
+    entry_org: str | None = None
+    entry_date_span: str | None = None
+    entry_tech: tuple[str, ...] = ()
+    skill_display_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,9 +62,10 @@ class AtomicFactSet:
     contact: CandidateContact
 
 
-def _slugify(value: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "_", value.strip().lower()).strip("_")
-    return slug[:32] or "item"
+def strip_raw_tech_markers(text: str) -> str:
+    """Remove legacy '[Tech: ...]' inline brackets without altering surrounding content."""
+    cleaned = _TECH_BRACKET_RE.sub(": ", text)
+    return re.sub(r"\s+", " ", cleaned).strip(" :")
 
 
 def _add_skills_from_items(raw_items: Sequence[str], target: set[str]) -> tuple[str, ...]:
@@ -77,7 +86,7 @@ def extract_confirmed_facts(
     fallback_full_name: str = "Candidate",
     fallback_email: str | None = None,
 ) -> AtomicFactSet:
-    """Split a confirmed Profile + confirmed ProfileSkill rows into atomic, cited facts."""
+    """Split a confirmed Profile + confirmed ProfileSkill rows into clean atomic facts."""
     if not profile.confirmed_by_user:
         raise ValidationDomainError(
             "Please review and confirm your profile before generating tailored documents.",
@@ -100,12 +109,14 @@ def extract_confirmed_facts(
     facts: list[ConfirmedFact] = []
     confirmed_skills: set[str] = set()
 
-    # 1. User-confirmed skills strictly (skip unconfirmed inferred suggestions).
+    # 1. User-confirmed skills strictly (clean short IDs skill:0, skill:1, ...).
     seen_skill_keys: set[str] = set()
-    for idx, sk in enumerate(profile_skills):
+    skill_idx = 0
+    for sk in profile_skills:
         if not sk.user_confirmed:
             continue
-        canon = normalize_skill_token(sk.normalized_name or sk.raw_name)
+        raw_clean = re.sub(r"\s+", " ", sk.raw_name).strip()
+        canon = normalize_skill_token(sk.normalized_name or raw_clean)
         if not canon:
             continue
         confirmed_skills.add(canon)
@@ -113,33 +124,34 @@ def extract_confirmed_facts(
         if key_low in seen_skill_keys:
             continue
         seen_skill_keys.add(key_low)
+        display_name = canon
+        if raw_clean and raw_clean.lower() != canon.lower() and len(raw_clean) <= 18:
+            display_name = f"{canon} ({raw_clean})" if raw_clean.isupper() else canon
         ev = (sk.evidence or f"Confirmed profile skill: {canon}")[:200]
-        raw_alias_note = (
-            f" ({sk.raw_name})"
-            if sk.raw_name.strip().lower() != canon.lower() and sk.raw_name.strip()
-            else ""
-        )
         facts.append(
             ConfirmedFact(
-                fact_id=f"skill:{idx}:{_slugify(canon)}",
+                fact_id=f"skill:{skill_idx}",
                 user_id=profile.user_id,
                 category="skill",
                 title=f"Skill: {canon}",
-                text=f"{canon}{raw_alias_note}",
+                text=canon,
                 evidence=ev,
                 skills=(canon,),
-                grounding_text=f"{canon} {sk.raw_name} {ev}",
+                grounding_text=f"{canon} {raw_clean} {ev}",
+                skill_display_name=display_name,
             )
         )
+        skill_idx += 1
 
-    # 2. Confirmed experience bullets.
+    # 2. Confirmed experience bullets (structured title/org/dates + clean bullet text).
     for exp_idx, exp in enumerate(parsed.experience):
-        date_span = " - ".join(part for part in (exp.start, exp.end) if part)
+        date_span = " - ".join(part for part in (exp.start, exp.end) if part) or None
         exp_header = f"{exp.role} at {exp.company}" + (f" ({date_span})" if date_span else "")
+        exp_tech = tuple(dict.fromkeys(t.strip() for t in exp.skills_used if t.strip()))
         exp_skills = set(_add_skills_from_items(exp.skills_used, confirmed_skills))
         if exp.summary:
             for b_idx, bullet in enumerate(exp.summary):
-                clean_b = re.sub(r"\s+", " ", bullet).strip()
+                clean_b = strip_raw_tech_markers(re.sub(r"\s+", " ", bullet).strip())
                 if not clean_b:
                     continue
                 detected = extract_taxonomy_skills(clean_b)
@@ -151,37 +163,51 @@ def extract_confirmed_facts(
                         user_id=profile.user_id,
                         category="experience",
                         title=exp_header,
-                        text=f"{exp_header}: {clean_b}",
+                        text=clean_b,
                         evidence=clean_b[:200],
                         skills=row_skills,
-                        grounding_text=f"{exp_header} {clean_b} {' '.join(exp.skills_used)}",
+                        grounding_text=f"{exp_header} {clean_b} {' '.join(exp_tech)}",
+                        entry_key=f"exp:{exp_idx}",
+                        entry_title=exp.role.strip(),
+                        entry_org=exp.company.strip(),
+                        entry_date_span=date_span,
+                        entry_tech=exp_tech,
                     )
                 )
         else:
-            stack_note = f" (Tech: {', '.join(exp.skills_used)})" if exp.skills_used else ""
+            fallback_b = (
+                f"Worked as {exp.role} at {exp.company} using {', '.join(exp_tech)}."
+                if exp_tech
+                else f"Worked as {exp.role} at {exp.company}."
+            )
             facts.append(
                 ConfirmedFact(
                     fact_id=f"exp:{exp_idx}:0",
                     user_id=profile.user_id,
                     category="experience",
                     title=exp_header,
-                    text=f"{exp_header}{stack_note}",
-                    evidence=f"{exp_header}{stack_note}"[:200],
+                    text=fallback_b,
+                    evidence=exp_header[:200],
                     skills=tuple(sorted(exp_skills)),
-                    grounding_text=f"{exp_header} {' '.join(exp.skills_used)}",
+                    grounding_text=f"{exp_header} {' '.join(exp_tech)}",
+                    entry_key=f"exp:{exp_idx}",
+                    entry_title=exp.role.strip(),
+                    entry_org=exp.company.strip(),
+                    entry_date_span=date_span,
+                    entry_tech=exp_tech,
                 )
             )
 
-    # 3. Confirmed projects.
+    # 3. Confirmed projects (split project title + tech list + clean bullet descriptions!).
     for p_idx, proj in enumerate(parsed.projects):
-        clean_desc = re.sub(r"\s+", " ", proj.description).strip()
-        tech_skills = _add_skills_from_items(proj.tech, confirmed_skills)
+        clean_desc = strip_raw_tech_markers(re.sub(r"\s+", " ", proj.description).strip())
+        proj_tech = tuple(dict.fromkeys(t.strip() for t in proj.tech if t.strip()))
+        tech_skills = _add_skills_from_items(proj_tech, confirmed_skills)
         desc_skills = extract_taxonomy_skills(f"{proj.name} {clean_desc}")
         confirmed_skills.update(desc_skills)
         all_proj_skills = tuple(dict.fromkeys([*tech_skills, *desc_skills]))
-        tech_suffix = f" [Tech: {', '.join(proj.tech)}]" if proj.tech else ""
-        text = (
-            f"{proj.name}{tech_suffix}: {clean_desc}" if clean_desc else f"{proj.name}{tech_suffix}"
+        text = clean_desc or (
+            f"Built {proj.name} with {', '.join(proj_tech)}." if proj_tech else proj.name
         )
         ev = (clean_desc or text)[:200]
         facts.append(
@@ -189,15 +215,19 @@ def extract_confirmed_facts(
                 fact_id=f"proj:{p_idx}",
                 user_id=profile.user_id,
                 category="project",
-                title=proj.name,
+                title=proj.name.strip(),
                 text=text,
                 evidence=ev,
                 skills=all_proj_skills,
-                grounding_text=f"{proj.name} {clean_desc} {' '.join(proj.tech)}",
+                grounding_text=f"{proj.name} {clean_desc} {' '.join(proj_tech)}",
+                entry_key=f"proj:{p_idx}",
+                entry_title=proj.name.strip(),
+                entry_org=(proj.links[0].strip() if proj.links else None),
+                entry_tech=proj_tech,
             )
         )
 
-    # 4. Education.
+    # 4. Education (copied verbatim in formatter/exporter without LLM).
     for edu_idx, edu in enumerate(parsed.education):
         parts = [
             p
@@ -221,15 +251,25 @@ def extract_confirmed_facts(
                     fact_id=f"edu:{edu_idx}",
                     user_id=profile.user_id,
                     category="education",
-                    title=edu.institution,
+                    title=edu.institution.strip(),
                     text=edu_text,
                     evidence=edu_text[:200],
                     skills=tuple(extract_taxonomy_skills(edu_text)),
                     grounding_text=edu_text,
+                    entry_key=f"edu:{edu_idx}",
+                    entry_title=" — ".join(p for p in (edu.degree, edu.field_of_study) if p)
+                    or edu.institution.strip(),
+                    entry_org=edu.institution.strip(),
+                    entry_date_span=(
+                        f"{edu.start_year}-{edu.end_year}"
+                        if edu.start_year and edu.end_year
+                        else (str(edu.end_year) if edu.end_year else None)
+                    ),
+                    entry_tech=((f"Grade: {edu.grade}",) if edu.grade else ()),
                 )
             )
 
-    # 5. Certifications & achievements & optional summary.
+    # 5. Certifications, achievements & optional summary.
     for c_idx, cert in enumerate(parsed.certifications):
         clean_c = re.sub(r"\s+", " ", cert).strip()
         if clean_c:
@@ -286,7 +326,10 @@ def extract_confirmed_facts(
 
     fact_map = {fact.fact_id: fact for fact in facts}
     hash_payload = json.dumps(
-        [{"id": f.fact_id, "cat": f.category, "text": f.text, "ev": f.evidence} for f in facts],
+        [
+            {"id": f.fact_id, "cat": f.category, "text": f.text, "tech": list(f.entry_tech)}
+            for f in facts
+        ],
         sort_keys=True,
         ensure_ascii=True,
     )
@@ -308,10 +351,9 @@ def build_raw_resume_baseline_text(
     resume_extracted_text: str | None,
     profile: Profile,
 ) -> str:
-    """Return un-tailored original resume text used as the honest before-ATS baseline."""
+    """Fallback un-tailored text helper preserved for callers needing raw text."""
     if resume_extracted_text and resume_extracted_text.strip():
         return resume_extracted_text.strip()
-    # Fallback strictly to non-inferred raw sections if extracted_text is unavailable.
     parsed = ResumeProfile.model_validate(profile.profile_json)
     chunks: list[str] = []
     if parsed.summary:

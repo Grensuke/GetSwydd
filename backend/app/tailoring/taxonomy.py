@@ -20,6 +20,30 @@ class TaxonomyMatcherData:
     patterns: tuple[tuple[str, str, re.Pattern[str]], ...]
     canonical_by_lower: dict[str, str]
     alias_to_canonical: dict[str, str]
+    category_by_canonical_lower: dict[str, str]
+
+
+CATEGORY_DISPLAY_LABELS: dict[str, str] = {
+    "language": "Languages",
+    "framework": "Frameworks & Libraries",
+    "database": "Databases",
+    "tool": "Tools",
+    "cloud": "Cloud",
+    "concept": "Concepts",
+    "soft_skill": "Soft Skills",
+    "other": "Other",
+}
+
+CATEGORY_DISPLAY_ORDER: tuple[str, ...] = (
+    "Languages",
+    "Frameworks & Libraries",
+    "Databases",
+    "Tools",
+    "Cloud",
+    "Concepts",
+    "Soft Skills",
+    "Other",
+)
 
 
 @lru_cache(maxsize=1)
@@ -29,12 +53,14 @@ def get_taxonomy_matcher() -> TaxonomyMatcherData:
     term_pairs: list[tuple[str, str]] = []
     canonical_by_lower: dict[str, str] = {}
     alias_to_canonical: dict[str, str] = {}
+    category_by_canonical_lower: dict[str, str] = {}
 
     for entry in entries:
         canon = entry.canonical_name
         canon_low = canon.lower()
         canonical_by_lower[canon_low] = canon
         alias_to_canonical[canon_low] = canon
+        category_by_canonical_lower[canon_low] = entry.category
         term_pairs.append((canon, canon))
         for raw_alias in entry.aliases:
             alias = raw_alias.strip()
@@ -88,7 +114,25 @@ def get_taxonomy_matcher() -> TaxonomyMatcherData:
         patterns=tuple(compiled),
         canonical_by_lower=canonical_by_lower,
         alias_to_canonical=alias_to_canonical,
+        category_by_canonical_lower=category_by_canonical_lower,
     )
+
+
+def get_skill_category(raw_or_canonical: str) -> str | None:
+    """Return raw taxonomy category ('language', 'framework', ...) if present, else None."""
+    norm = normalize_skill_token(raw_or_canonical)
+    if not norm:
+        return None
+    data = get_taxonomy_matcher()
+    return data.category_by_canonical_lower.get(norm.lower())
+
+
+def get_skill_category_label(raw_or_canonical: str) -> str | None:
+    """Return human-readable grouped category label if skill exists in taxonomy."""
+    raw_cat = get_skill_category(raw_or_canonical)
+    if raw_cat is None:
+        return None
+    return CATEGORY_DISPLAY_LABELS.get(raw_cat, "Other")
 
 
 def normalize_skill_token(raw: str) -> str:

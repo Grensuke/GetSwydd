@@ -10,8 +10,8 @@ from app.tailoring.facts import AtomicFactSet, CandidateContact, ConfirmedFact
 from app.tailoring.taxonomy import extract_taxonomy_skills, normalize_skill_token
 
 _SECTION_ORDER: dict[str, int] = {
-    "Skills": 0,
-    "Summary": 1,
+    "Summary": 0,
+    "Skills": 1,
     "Experience": 2,
     "Projects": 3,
     "Education": 4,
@@ -25,6 +25,7 @@ class SelectedFactsPlan:
     """Subset of candidate confirmed facts relevant to a specific job opening."""
 
     selected_facts: tuple[ConfirmedFact, ...]
+    llm_editable_facts: tuple[ConfirmedFact, ...]
     matched_required_skills: tuple[str, ...]
     matched_preferred_skills: tuple[str, ...]
     job_keywords: tuple[str, ...]
@@ -42,9 +43,9 @@ def select_facts_for_job(
     required_skills: Sequence[str],
     preferred_skills: Sequence[str],
     description_text: str,
-    max_facts: int = 20,
+    max_facts: int = 24,
 ) -> SelectedFactsPlan:
-    """Deterministically rank and select confirmed facts aligned with job requirements."""
+    """Deterministically rank facts; keep ALL keyword-matching facts without dropping."""
     req_norm = tuple(dict.fromkeys(normalize_skill_token(s) for s in required_skills if s.strip()))
     pref_norm = tuple(
         dict.fromkeys(
@@ -60,7 +61,7 @@ def select_facts_for_job(
     desc_low = {s.lower() for s in desc_skills}
     title_toks = _role_tokens(job_title, description_text)
 
-    scored: list[tuple[int, int, ConfirmedFact]] = []
+    scored: list[tuple[int, int, bool, ConfirmedFact]] = []
     for idx, fact in enumerate(fact_set.facts):
         fact_sk_low = {s.lower() for s in fact.skills}
         req_hits = len(fact_sk_low & req_low)
@@ -69,29 +70,34 @@ def select_facts_for_job(
         fact_toks = set(re.findall(r"[a-z0-9]{4,}", fact.text.lower()))
         lex_hits = min(4, len(fact_toks & title_toks))
 
+        has_kw_match = (req_hits + pref_hits + desc_hits) > 0
         score = (req_hits * 10) + (pref_hits * 5) + (desc_hits * 3) + lex_hits
-        if fact.category == "education":
-            score += 2
-        elif fact.category == "experience":
+        if fact.category == "experience":
             score += 3
         elif fact.category == "project":
             score += 2
         elif fact.category == "summary":
             score += 1
-        scored.append((score, -idx, fact))
+        scored.append((score, -idx, has_kw_match, fact))
 
-    scored.sort(reverse=True)
+    scored.sort(key=lambda row: (row[0], row[1]), reverse=True)
 
+    # Invariant: NEVER drop a fact that matched any job keyword; fill up to max_facts after that.
     chosen: list[ConfirmedFact] = []
     seen_ids: set[str] = set()
-    # Always prioritize matching confirmed skill facts + top experience/project/education facts.
-    for _score, _neg_idx, fact in scored:
+    for _score, _neg_idx, has_kw_match, fact in scored:
+        if has_kw_match and fact.fact_id not in seen_ids:
+            seen_ids.add(fact.fact_id)
+            chosen.append(fact)
+
+    for _score, _neg_idx, _has_kw, fact in scored:
         if len(chosen) >= max_facts:
             break
         if fact.fact_id not in seen_ids:
             seen_ids.add(fact.fact_id)
             chosen.append(fact)
 
+    llm_editable = tuple(f for f in chosen if f.category in {"summary", "experience", "project"})
     matched_req = tuple(
         s for s in req_norm if s.lower() in {cs.lower() for cs in fact_set.confirmed_skills}
     )
@@ -101,6 +107,7 @@ def select_facts_for_job(
     combined_kws = tuple(dict.fromkeys([*req_norm, *pref_norm, *desc_skills]))
     return SelectedFactsPlan(
         selected_facts=tuple(chosen),
+        llm_editable_facts=llm_editable,
         matched_required_skills=matched_req,
         matched_preferred_skills=matched_pref,
         job_keywords=combined_kws,
@@ -108,83 +115,81 @@ def select_facts_for_job(
 
 
 def build_verbatim_resume_lines(selected: SelectedFactsPlan) -> list[dict[str, object]]:
-    """Build deterministic verbatim resume lines strictly from selected confirmed facts."""
-    skill_facts = [f for f in selected.selected_facts if f.category == "skill"]
+    """Build deterministic verbatim lines strictly from selected editable facts."""
     lines: list[dict[str, object]] = []
-
-    if skill_facts:
-        skill_names = ", ".join(f.skills[0] for f in skill_facts if f.skills)
-        if skill_names:
-            lines.append(
-                {
-                    "section": "Skills",
-                    "text": f"Technical Skills: {skill_names}",
-                    "fact_ids": [f.fact_id for f in skill_facts],
-                }
-            )
-
     cat_to_section = {
         "summary": "Summary",
         "experience": "Experience",
         "project": "Projects",
-        "education": "Education",
-        "certification": "Certifications",
-        "achievement": "Achievements",
     }
-    for fact in selected.selected_facts:
-        if fact.category == "skill":
-            continue
+    for fact in selected.llm_editable_facts:
         section = cat_to_section.get(fact.category, "Experience")
         lines.append(
             {
                 "section": section,
                 "text": fact.text,
                 "fact_ids": [fact.fact_id],
+                "entry_key": fact.entry_key,
             }
         )
-
     lines.sort(key=lambda row: _SECTION_ORDER.get(str(row["section"]), 99))
     return lines
 
 
 def build_verbatim_cover_letter_body(selected: SelectedFactsPlan) -> list[dict[str, object]]:
-    """Build deterministic body sentences grounded strictly in selected confirmed facts."""
+    """Build clean 2-paragraph deterministic body sentences from confirmed facts (no [Tech:])."""
     body: list[dict[str, object]] = []
-    skill_facts = [f for f in selected.selected_facts if f.category == "skill"][:6]
-    if skill_facts:
-        names = ", ".join(f.skills[0] for f in skill_facts if f.skills)
-        if names:
-            body.append(
-                {
-                    "section": "Cover Letter",
-                    "text": f"My confirmed technical background includes {names}.",
-                    "fact_ids": [f.fact_id for f in skill_facts],
-                }
-            )
+    work_facts = [f for f in selected.llm_editable_facts if f.category in {"experience", "project"}]
 
-    for fact in selected.selected_facts:
-        if fact.category in {"experience", "project"}:
-            lowered_body = (
-                fact.text[0].lower() + fact.text[1:]
-                if len(fact.text) > 1 and not fact.text[:2].isupper()
-                else fact.text
+    # Paragraph 1: primary aligned experience/project achievements.
+    for fact in work_facts[:2]:
+        prefix = (
+            f"During my {fact.entry_title} role at {fact.entry_org}, "
+            if fact.category == "experience" and fact.entry_title and fact.entry_org
+            else (
+                f"In my {fact.entry_title} project, " if fact.entry_title else "In my prior work, "
             )
-            body.append(
-                {
-                    "section": "Cover Letter",
-                    "text": f"In my prior work, {lowered_body}",
-                    "fact_ids": [fact.fact_id],
-                }
-            )
-            if len(body) >= 3:
-                break
+        )
+        lowered = (
+            fact.text[0].lower() + fact.text[1:]
+            if len(fact.text) > 1 and not fact.text[:2].isupper()
+            else fact.text
+        )
+        body.append(
+            {
+                "section": "Cover Letter",
+                "paragraph": 1,
+                "text": f"{prefix}{lowered}".rstrip(".") + ".",
+                "fact_ids": [fact.fact_id],
+            }
+        )
+
+    # Paragraph 2: complementary project/skills/education alignment.
+    for fact in work_facts[2:3]:
+        prefix = (
+            f"Additionally, for {fact.entry_title}, I " if fact.entry_title else "Additionally, I "
+        )
+        lowered = (
+            fact.text[0].lower() + fact.text[1:]
+            if len(fact.text) > 1 and not fact.text[:2].isupper()
+            else fact.text
+        )
+        body.append(
+            {
+                "section": "Cover Letter",
+                "paragraph": 2,
+                "text": f"{prefix}{lowered}".rstrip(".") + ".",
+                "fact_ids": [fact.fact_id],
+            }
+        )
 
     edu_fact = next((f for f in selected.selected_facts if f.category == "education"), None)
     if edu_fact is not None:
         body.append(
             {
                 "section": "Cover Letter",
-                "text": f"My academic foundation covers {edu_fact.text}.",
+                "paragraph": 2,
+                "text": f"My academic background covers {edu_fact.text}.",
                 "fact_ids": [edu_fact.fact_id],
             }
         )
@@ -197,15 +202,15 @@ def render_cover_letter_framing(
     job_title: str,
     contact: CandidateContact,
 ) -> tuple[str, str]:
-    """Deterministically generate code-inserted greeting & closing (never sent to LLM)."""
+    """Deterministically generate opening & closing (contact + employer inserted in code)."""
     safe_company = company.strip() or "Hiring"
     safe_title = job_title.strip() or "this role"
     greeting = (
         f"Dear {safe_company} Hiring Team,\n\n"
-        f"Please consider my application for the {safe_title} position at {safe_company}."
+        f"I am applying for the {safe_title} position at {safe_company}."
     )
 
-    sig_parts = ["Sincerely,", contact.full_name]
+    sig_parts = ["Thank you for your time and consideration.", "", "Sincerely,", contact.full_name]
     contact_line = " | ".join(p for p in (contact.email, contact.phone, contact.location) if p)
     if contact_line:
         sig_parts.append(contact_line)

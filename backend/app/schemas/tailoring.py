@@ -8,29 +8,20 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ResumeSectionName = Literal[
-    "Skills",
-    "Summary",
-    "Experience",
-    "Projects",
-    "Education",
-    "Certifications",
-    "Achievements",
-]
-
 
 class TailoringLLMLine(BaseModel):
-    """Single generated resume bullet or cover-letter sentence with required fact citations."""
+    """Single generated summary, experience/project bullet, or cover letter sentence."""
 
     model_config = ConfigDict(extra="forbid")
 
     section: str = Field(max_length=40)
     text: str = Field(max_length=450)
     fact_ids: list[str] = Field(min_length=1, max_length=12)
+    paragraph: int | None = Field(default=None, ge=1, le=2)
 
 
 class TailoringLLMOutput(BaseModel):
-    """Strict-JSON-Schema LLM response contract (no contact/company fields generated)."""
+    """Strict-JSON-Schema LLM contract covering ONLY summary, bullets, and 2-para cover letter."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -54,8 +45,10 @@ class VerifiedTailoredLinePublic(BaseModel):
     section: str
     text: str
     fact_ids: list[str]
-    repaired_from_retry: bool = False
+    line_origin: Literal["rewritten", "verbatim"] = "rewritten"
     fallback_verbatim: bool = False
+    entry_key: str | None = None
+    paragraph: int | None = None
 
 
 class BlockedTailoredLinePublic(BaseModel):
@@ -67,6 +60,45 @@ class BlockedTailoredLinePublic(BaseModel):
     reason_codes: list[str]
     reason_messages: list[str]
     resolution: Literal["replaced_with_verbatim_fact", "dropped"]
+
+
+class StructuredSkillGroupPublic(BaseModel):
+    """Single grouped row in the single-column ATS Skills section."""
+
+    category_label: str
+    skills: list[str]
+    fact_ids: list[str]
+
+
+class StructuredResumeEntryPublic(BaseModel):
+    """Single Experience or Project block: title line, Tech line, and verified bullets."""
+
+    entry_key: str
+    title_line: str
+    tech_line: str | None = None
+    bullets: list[VerifiedTailoredLinePublic] = Field(default_factory=list)
+    fact_ids: list[str] = Field(default_factory=list)
+
+
+class StructuredEducationPublic(BaseModel):
+    """Single verbatim Education entry."""
+
+    fact_id: str
+    text: str
+
+
+class StructuredResumePublic(BaseModel):
+    """Canonical ATS-friendly single-column structured resume rendered across TXT/MD/DOCX/PDF."""
+
+    full_name: str
+    contact_line: str
+    summary_lines: list[VerifiedTailoredLinePublic] = Field(default_factory=list)
+    skill_groups: list[StructuredSkillGroupPublic] = Field(default_factory=list)
+    experience_entries: list[StructuredResumeEntryPublic] = Field(default_factory=list)
+    project_entries: list[StructuredResumeEntryPublic] = Field(default_factory=list)
+    education_entries: list[StructuredEducationPublic] = Field(default_factory=list)
+    certification_lines: list[VerifiedTailoredLinePublic] = Field(default_factory=list)
+    achievement_lines: list[VerifiedTailoredLinePublic] = Field(default_factory=list)
 
 
 class TailorJobRequest(BaseModel):
@@ -89,6 +121,9 @@ class TailoredDocumentPublic(BaseModel):
     cached: bool
     used_fallback: bool
     fallback_reason: str | None = None
+    no_improvement_possible: bool = False
+    status_message: str | None = None
+    first_pass_failure_rate: float = 0.0
     ats_before: float
     ats_after: float
     ats_gain: float
@@ -100,6 +135,7 @@ class TailoredDocumentPublic(BaseModel):
     missing_required_after: list[str]
     missing_preferred_after: list[str]
     resume_lines: list[VerifiedTailoredLinePublic]
+    structured_resume: StructuredResumePublic | None = None
     cover_letter_greeting: str
     cover_letter_body_lines: list[VerifiedTailoredLinePublic]
     cover_letter_closing: str
