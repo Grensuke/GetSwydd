@@ -1,7 +1,7 @@
 # Hackathon Task R2 Checkpoint — Grounded Tailored Applications (Round 3 Fixes)
 
-- **Status:** **NOT APPROVED YET — PROVISIONALLY MERGED INTO `main` (NO APPROVAL TAG)**
-- **Branch:** `hw/r2-grounded-tailoring` (branched from `main` at `367e090`; provisionally merged into `main` alongside teammate `README.md` update)
+- **Status:** **APPROVED (`hw-r2-approved`)**
+- **Branch:** `hw/r2-grounded-tailoring` (branched from `main` at `367e090`; approved by Hero and ready for PR merge into `main`)
 - **Commits on `hw/r2-grounded-tailoring`:**
   - `e464234` — `docs(r2): record ADR-054 grounded tailoring and align product/privacy claims`
   - `4d580fe` — `feat(tailoring): add confirmed facts extractor, ATS keyword scorer, selector, and 53 verifier tests`
@@ -22,6 +22,11 @@
   - `a1b30d9` — `fix(tailoring): collapse wrapped PDF whitespace in ATS/taxonomy matching and preserve trailing periods`
   - `0fe7e46` — `test(evals): add 10 phrased, 3 covered, and 3 poor-fit Round 3 tailoring eval cases`
   - `1eabb99` — `fix(frontend): remove opacity-80 on missing-keyword weight tags for WCAG AA contrast`
+  - `8ba14bb` — `docs(r2): update HW-R2 checkpoint with Round 3 diagnosis, score redefinition, and eval tables`
+  - `cda6c2c` — `docs(r2): mark checkpoint provisional merge status (not approved yet)`
+  - `4b3bf01` — `Merge branch 'hw/r2-grounded-tailoring' (provisional, not yet approved)`
+  - `da7b5ac` — `fix(tailoring): scope groq:tailor pool by API key, bypass quota in dev fake mode, and auto-refresh fallback cache`
+  - `bd0ee7b` — `feat(frontend): add Upload new resume button to Profile workspace`
 - **Alembic Head:** `0024_hw_r2_literal_alias` (chains off `0023_hw_r2_tailoring_structured` -> `0022_hw_r2_tailored_documents`; reversible `upgrade` and `downgrade`)
 
 ---
@@ -153,8 +158,12 @@ Evaluated on exported tailored PDF/DOCX text vs original resume text across **10
     - [hw-r2-tailoring-dark-tablet-768.png](file:///C:/Users/STARK/.gemini/antigravity/brain/3f1eb417-ce89-480a-92c3-5096ae107ff7/hw-r2-tailoring-dark-tablet-768.png)
     - [hw-r2-tailoring-dark-desktop-1280.png](file:///C:/Users/STARK/.gemini/antigravity/brain/3f1eb417-ce89-480a-92c3-5096ae107ff7/hw-r2-tailoring-dark-desktop-1280.png)
 
+- **Post-Round-3 Follow-up Verification (`da7b5ac`, `bd0ee7b`):**
+  - `ruff check app tests evals`, `ruff format --check app tests evals` (`249` files), `mypy app tests evals` (`241` source files), and `pytest tests/unit/test_hw_r2_ats_and_verifier.py tests/integration/test_hw_r2_tailoring_api.py -v` -> **`62 passed`** (adds key-scoped `groq:tailor:<8hex>` pool, dev fake-mode quota bypass, fallback auto-refresh, and `populate_existing=True` fix).
+  - Frontend `eslint`, `tsc --noEmit`, `npx vitest run --maxWorkers=2` (**`16` files / `66` tests**), `npm run build`, and Playwright `/profile` check (`0` WCAG 2.2 AA Axe violations, `0` console errors, `LEFTOVER_PROFILE_QA: 0`).
+
 ---
 
 ## 5. Next Gate
 
-- **NOT APPROVED YET** — provisionally merged into `main` (with no `hw-r2-approved` tag) so team changes stay integrated while awaiting Hero's approval.
+- **APPROVED** (`hw-r2-approved`) — PR from `hw/r2-grounded-tailoring` into `main` ready for final merge.
