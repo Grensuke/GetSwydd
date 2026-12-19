@@ -4,6 +4,7 @@ import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from uuid import UUID, uuid4
 
 from app.core.config import Settings
@@ -102,11 +103,13 @@ class SignupResult:
 
 
 def _to_public(user: User) -> UserPublic:
+    role_val: Literal["candidate", "admin"] = "admin" if user.role == "admin" else "candidate"
     return UserPublic(
         id=user.id,
         email=user.email,
         full_name=user.full_name,
         timezone=user.timezone,
+        role=role_val,
         email_verified=user.email_verified,
         consent_version=user.consent_version,
         consent_at=user.consent_at,
@@ -144,6 +147,7 @@ class AuthService:
             password_hash=hash_password(payload.password),
             full_name=payload.full_name,
             timezone=payload.timezone,
+            role="candidate",
             email_verified=False,
             consent_version=self.settings.consent_version,
             consent_at=now,

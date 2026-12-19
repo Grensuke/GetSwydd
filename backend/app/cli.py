@@ -1079,5 +1079,286 @@ def tailor_prewarm_cmd(
     asyncio.run(_run(), loop_factory=selector_loop_factory)
 
 
+@cli.command("seed-tracker-demo")
+def seed_tracker_demo_cmd(
+    email: Annotated[str, typer.Option("--email", help="Target synthetic/dev account email")],
+    clear: Annotated[
+        bool, typer.Option("--clear", help="Remove seeded tracker-demo rows before/without seeding")
+    ] = False,
+) -> None:
+    """Seed synthetic multi-source tracker cards and stage history (non-production only)."""
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from sqlalchemy import delete, select
+
+    from app.db.models.job import Job, JobSource
+    from app.db.models.match import UserJobStatus
+    from app.db.models.tracker import ApplicationStageEvent
+    from app.db.models.user import User
+
+    settings = get_settings()
+    if settings.app_env == "production":
+        typer.echo("Refusing to seed tracker demo data when APP_ENV=production.")
+        raise typer.Exit(code=1)
+
+    async def _run() -> None:
+        engine = get_engine()
+        sf = get_session_factory()
+        try:
+            async with sf() as db, db.begin():
+                user = (
+                    await db.execute(select(User).where(User.email == email.strip().lower()))
+                ).scalar_one_or_none()
+                if user is None:
+                    typer.echo(f"User not found: {email}")
+                    raise typer.Exit(code=1)
+
+                demo_job_ids = list(
+                    (await db.execute(select(Job.id).where(Job.external_id.like("tracker-demo-%"))))
+                    .scalars()
+                    .all()
+                )
+                if demo_job_ids:
+                    await db.execute(
+                        delete(ApplicationStageEvent).where(
+                            ApplicationStageEvent.user_id == user.id,
+                            ApplicationStageEvent.job_id.in_(demo_job_ids),
+                        )
+                    )
+                    await db.execute(
+                        delete(UserJobStatus).where(
+                            UserJobStatus.user_id == user.id,
+                            UserJobStatus.job_id.in_(demo_job_ids),
+                        )
+                    )
+                    await db.execute(delete(Job).where(Job.id.in_(demo_job_ids)))
+
+                if clear:
+                    typer.echo(f"Cleared {len(demo_job_ids)} synthetic tracker demo jobs.")
+                    return
+
+                sources: dict[str, JobSource] = {}
+                for kind, name, base_url in (
+                    (
+                        "greenhouse",
+                        "tracker-demo-gh",
+                        "https://boards-api.greenhouse.io/v1/boards/demo/jobs",
+                    ),
+                    ("lever", "tracker-demo-lever", "https://api.lever.co/v0/postings/demo"),
+                    ("adzuna", "tracker-demo-adzuna", "https://api.adzuna.com/v1/api"),
+                    ("manual_csv", "tracker-demo-csv", "https://example.edu/csv"),
+                    ("user_capture", "tracker-demo-capture", "https://getswydd.local/capture"),
+                ):
+                    src = (
+                        await db.execute(select(JobSource).where(JobSource.kind == kind).limit(1))
+                    ).scalar_one_or_none()
+                    if src is None:
+                        src = JobSource(id=uuid4(), name=name, kind=kind, base_url=base_url)
+                        db.add(src)
+                        await db.flush()
+                    sources[kind] = src
+
+                now = datetime.now(UTC)
+                samples = [
+                    # Greenhouse: 2 applied -> 1 interview (50%)
+                    (
+                        "gh-1",
+                        "greenhouse",
+                        "Greenhouse",
+                        "Backend Intern",
+                        "Razorpay Demo",
+                        "interview",
+                        10,
+                        None,
+                    ),
+                    (
+                        "gh-2",
+                        "greenhouse",
+                        "Greenhouse",
+                        "Platform Intern",
+                        "Zerodha Demo",
+                        "applied",
+                        16,
+                        7,
+                    ),
+                    # Lever: 2 applied -> 1 offer (50%)
+                    (
+                        "lv-1",
+                        "lever",
+                        "Lever",
+                        "Full Stack Intern",
+                        "Postman Demo",
+                        "offer",
+                        12,
+                        None,
+                    ),
+                    (
+                        "lv-2",
+                        "lever",
+                        "Lever",
+                        "API Engineer Intern",
+                        "BrowserStack Demo",
+                        "saved",
+                        3,
+                        None,
+                    ),
+                    # Adzuna: 2 applied -> 1 rejected (50%)
+                    (
+                        "az-1",
+                        "adzuna",
+                        "Adzuna",
+                        "Python Junior Dev",
+                        "Kaveri Systems Demo",
+                        "rejected",
+                        9,
+                        None,
+                    ),
+                    ("az-2", "adzuna", "Adzuna", "SDE Intern", "NilaCloud Demo", "applied", 4, 7),
+                    # Unstop capture: 1 applied -> 1 interview
+                    (
+                        "un-1",
+                        "user_capture",
+                        "Unstop",
+                        "Cloud Security Intern",
+                        "FinShield Demo",
+                        "interview",
+                        8,
+                        None,
+                    ),
+                    # Manual CSV: 1 applied -> still applied
+                    (
+                        "cs-1",
+                        "manual_csv",
+                        "Manual CSV",
+                        "Campus SWE Trainee",
+                        "Campus Placement Cell",
+                        "applied",
+                        2,
+                        3,
+                    ),
+                ]
+                created = 0
+                for slug, skind, slabel, title, comp, target, days_ago, rem_days in samples:
+                    is_priv = skind == "user_capture"
+                    jid = uuid4()
+                    db.add(
+                        Job(
+                            id=jid,
+                            source_id=sources[skind].id,
+                            external_id=f"tracker-demo-{slug}",
+                            canonical_key=f"ck-tracker-demo-{slug}-{user.id.hex[:6]}",
+                            title=title,
+                            company=comp,
+                            location="Bengaluru",
+                            country="India",
+                            is_remote=False,
+                            opportunity_type="internship",
+                            description_text=(
+                                f"Synthetic demo posting for {title} using Python and SQL."
+                            ),
+                            required_skills=["Python", "SQL", "REST APIs"],
+                            preferred_skills=["FastAPI", "Docker"],
+                            apply_url=f"https://example.edu/jobs/tracker-demo-{slug}",
+                            origin="user_capture"
+                            if is_priv
+                            else ("manual_csv" if skind == "manual_csv" else "official_api"),
+                            visibility="private" if is_priv else "shared",
+                            owner_user_id=user.id if is_priv else None,
+                            source_label=slabel,
+                            eligibility_json={"india_eligible": True},
+                            content_hash=uuid4().hex,
+                            is_active=True,
+                        )
+                    )
+                    await db.flush()
+                    base_at = now - timedelta(days=days_ago)
+                    db.add(
+                        UserJobStatus(
+                            user_id=user.id,
+                            job_id=jid,
+                            status="saved" if target == "saved" else "applied",
+                            tracker_stage=target,
+                            tracker_updated_at=base_at,
+                            reminder_interval_days=rem_days,
+                            created_at=base_at,
+                            updated_at=base_at,
+                        )
+                    )
+                    if target == "saved":
+                        db.add(
+                            ApplicationStageEvent(
+                                user_id=user.id,
+                                job_id=jid,
+                                from_stage=None,
+                                to_stage="saved",
+                                at=base_at,
+                            )
+                        )
+                    else:
+                        app_at = base_at - timedelta(days=1) if target != "applied" else base_at
+                        db.add(
+                            ApplicationStageEvent(
+                                user_id=user.id,
+                                job_id=jid,
+                                from_stage="saved",
+                                to_stage="applied",
+                                at=app_at,
+                            )
+                        )
+                        if target != "applied":
+                            db.add(
+                                ApplicationStageEvent(
+                                    user_id=user.id,
+                                    job_id=jid,
+                                    from_stage="applied",
+                                    to_stage=target,
+                                    at=base_at,
+                                )
+                            )
+                    created += 1
+            typer.echo(f"Seeded {created} synthetic tracker demo cards for {email}.")
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
+@cli.command("seed-admin")
+def seed_admin_cmd(
+    email: Annotated[
+        str | None,
+        typer.Option("--email", help="Admin login email (defaults to ADMIN_EMAIL from .env)"),
+    ] = None,
+    password: Annotated[
+        str | None,
+        typer.Option("--password", help="Admin password (defaults to ADMIN_PASSWORD from .env)"),
+    ] = None,
+) -> None:
+    """Create or promote an admin user from ADMIN_EMAIL / ADMIN_PASSWORD safely."""
+    from app.services.admin_service import seed_admin_account
+
+    settings = get_settings()
+    raw_email = (email if email is not None else settings.admin_email).strip()
+    raw_pw = password if password is not None else settings.admin_password.get_secret_value()
+
+    async def _run() -> None:
+        engine = get_engine()
+        sf = get_session_factory()
+        try:
+            async with sf() as db, db.begin():
+                user, created = await seed_admin_account(
+                    db,
+                    email=raw_email,
+                    password=raw_pw,
+                    settings=settings,
+                )
+            typer.echo(f"seed-admin user_id={user.id} role={user.role} created={created}")
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_run(), loop_factory=selector_loop_factory)
+
+
 if __name__ == "__main__":
     cli()

@@ -38,11 +38,16 @@ const FORM_LIGHT_TOKENS = {
   "--accent-soft": "#eef2f4",
 } as CSSProperties;
 
-function NextPathSync({ onChange }: { onChange: (nextPath: string) => void }) {
+function NextPathSync({
+  onChange,
+}: {
+  onChange: (nextState: { path: string; explicit: boolean }) => void;
+}) {
   const searchParams = useSearchParams();
   const rawNext = searchParams.get("next");
   useEffect(() => {
-    onChange(sanitizeNextPath(rawNext, "/dashboard"));
+    const clean = sanitizeNextPath(rawNext, "/dashboard");
+    onChange({ path: clean, explicit: Boolean(rawNext && rawNext.trim()) });
   }, [rawNext, onChange]);
   return null;
 }
@@ -50,7 +55,10 @@ function NextPathSync({ onChange }: { onChange: (nextPath: string) => void }) {
 export default function LoginPage() {
   const router = useRouter();
   const shouldReduceMotion = useReducedMotion();
-  const [nextPath, setNextPath] = useState("/dashboard");
+  const [nextTarget, setNextTarget] = useState<{ path: string; explicit: boolean }>({
+    path: "/dashboard",
+    explicit: false,
+  });
   const [serverError, setServerError] = useState<string | null>(null);
   const [tier, setTier] = useState<ViewportTier>("desktop");
 
@@ -71,14 +79,16 @@ export default function LoginPage() {
 
   async function onSubmit(values: LoginValues) {
     setServerError(null);
-    const { error, response } = await apiClient.POST("/api/v1/auth/login", {
+    const { data, error, response } = await apiClient.POST("/api/v1/auth/login", {
       body: values,
     });
     if (error) {
       setServerError(extractApiError(error, response.status).message);
       return;
     }
-    router.push(nextPath);
+    const target =
+      !nextTarget.explicit && data?.user?.role === "admin" ? "/admin" : nextTarget.path;
+    router.push(target);
     router.refresh();
   }
 
@@ -143,7 +153,7 @@ export default function LoginPage() {
           className="flex flex-col justify-between px-4 py-5 sm:px-7 sm:py-6 md:px-9 md:py-7 lg:px-11 lg:py-8"
         >
           <Suspense fallback={null}>
-            <NextPathSync onChange={setNextPath} />
+            <NextPathSync onChange={setNextTarget} />
           </Suspense>
 
           {/* Top ← Back */}

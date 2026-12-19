@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.admin import router as admin_router
 from app.api.apply_kit import router as apply_kit_router
 from app.api.auth import router as auth_router
 from app.api.captures import router as captures_router
@@ -28,6 +29,7 @@ from app.api.resumes import router as resumes_router
 from app.api.search import router as search_router
 from app.api.search import saved_router as saved_searches_router
 from app.api.tailoring import router as tailoring_router
+from app.api.tracker import router as tracker_router
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, get_logger, request_id_ctx
@@ -122,7 +124,10 @@ def create_app() -> FastAPI:
                 or "/apply-kit/" in request.url.path
                 or request.url.path.endswith("/gmail")
                 or "/gmail/" in request.url.path
+                or request.url.path.startswith("/api/v1/tracker")
+                or request.url.path.startswith("/api/v1/admin")
                 or request.url.path.endswith("/tailor")
+                or request.url.path.endswith("/interview-prep")
             ):
                 response.headers.setdefault("Cache-Control", "no-store")
             return response
@@ -153,6 +158,8 @@ def create_app() -> FastAPI:
     app.include_router(apply_kit_router, prefix="/api/v1")
     app.include_router(gmail_router, prefix="/api/v1")
     app.include_router(tailoring_router, prefix="/api/v1")
+    app.include_router(tracker_router, prefix="/api/v1")
+    app.include_router(admin_router, prefix="/api/v1")
     return app
 
 

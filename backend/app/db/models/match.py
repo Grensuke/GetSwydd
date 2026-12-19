@@ -172,11 +172,20 @@ class Match(UUIDMixin, TimestampMixin, Base):
 
 
 class UserJobStatus(TimestampMixin, Base):
-    """Persistent per-user action state (saved/dismissed/applied) independent of match refresh."""
+    """Persistent per-user action state (saved/dismissed/applied) and Kanban tracker state."""
 
     __tablename__ = "user_job_status"
     __table_args__ = (
         CheckConstraint(USER_JOB_STATUS_CHECK, name="ck_user_job_status_state"),
+        CheckConstraint(
+            "tracker_stage IS NULL OR tracker_stage IN "
+            "('saved', 'applied', 'interview', 'offer', 'rejected')",
+            name="ck_user_job_status_tracker_stage",
+        ),
+        CheckConstraint(
+            "reminder_interval_days IS NULL OR reminder_interval_days IN (3, 7, 14)",
+            name="ck_user_job_status_reminder_days",
+        ),
         Index("ix_user_job_status_user_state_updated", "user_id", "status", "updated_at"),
     )
 
@@ -192,4 +201,12 @@ class UserJobStatus(TimestampMixin, Base):
     )
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="new", server_default=text("'new'")
+    )
+    tracker_stage: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    tracker_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    reminder_interval_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_reminded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )

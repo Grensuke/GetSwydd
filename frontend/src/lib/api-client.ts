@@ -91,6 +91,28 @@ export type StructuredResumePublic = components["schemas"]["StructuredResumePubl
 export type StructuredSkillGroupPublic = components["schemas"]["StructuredSkillGroupPublic"];
 export type StructuredResumeEntryPublic = components["schemas"]["StructuredResumeEntryPublic"];
 export type StructuredEducationPublic = components["schemas"]["StructuredEducationPublic"];
+export type ApplicationStage = TrackerCardPublic["stage"];
+export type TrackerColumnSummary = components["schemas"]["TrackerColumnSummary"];
+export type StageHistoryItemPublic = components["schemas"]["StageHistoryItemPublic"];
+export type TrackerCardPublic = components["schemas"]["TrackerCardPublic"];
+export type TrackerBoardResponse = components["schemas"]["TrackerBoardResponse"];
+export type TrackerMoveRequest = components["schemas"]["TrackerMoveRequest"];
+export type SourceAnalyticsRow = components["schemas"]["SourceAnalyticsRow"];
+export type TrackerAnalyticsResponse = components["schemas"]["TrackerAnalyticsResponse"];
+export type InterviewQuestionPublic = components["schemas"]["InterviewQuestionPublic"];
+export type InterviewPrepResponse = components["schemas"]["InterviewPrepResponse"];
+export type FlagReason = JobFlagCreateRequest["reason"];
+export type JobFlagCreateRequest = components["schemas"]["JobFlagCreateRequest"];
+export type JobFlagPublic = components["schemas"]["JobFlagPublic"];
+export type AdminOverviewResponse = components["schemas"]["AdminOverviewResponse"];
+export type AdminSourceCountPublic = components["schemas"]["AdminSourceCountPublic"];
+export type AdminPipelineRunPublic = components["schemas"]["AdminPipelineRunPublic"];
+export type AdminFlagItemPublic = components["schemas"]["AdminFlagItemPublic"];
+export type AdminFlagListResponse = components["schemas"]["AdminFlagListResponse"];
+export type AdminFlagResolveRequest = components["schemas"]["AdminFlagResolveRequest"];
+export type AdminDirectJobFlagRequest = components["schemas"]["AdminDirectJobFlagRequest"];
+export type AdminAuditEventPublic = components["schemas"]["AdminAuditEventPublic"];
+export type AdminAuditLogListResponse = components["schemas"]["AdminAuditLogListResponse"];
 
 export interface ApiErrorBody {
   error?: {

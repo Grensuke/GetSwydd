@@ -1,11 +1,11 @@
 """Authentication, consent, and user profile API schemas."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 from zoneinfo import available_timezones
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 _VALID_TIMEZONES = available_timezones()
 
@@ -24,6 +24,7 @@ class UserPublic(BaseModel):
     email: EmailStr
     full_name: str
     timezone: str
+    role: Literal["candidate", "admin"] = "candidate"
     email_verified: bool
     consent_version: str
     consent_at: datetime
@@ -32,6 +33,8 @@ class UserPublic(BaseModel):
 
 class SignupRequest(BaseModel):
     """Student registration payload with explicit consent."""
+
+    model_config = ConfigDict(extra="forbid")
 
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
@@ -89,6 +92,8 @@ class ResetPasswordRequest(BaseModel):
 
 class UpdateMeRequest(BaseModel):
     """Partial update payload for PATCH /api/v1/me."""
+
+    model_config = ConfigDict(extra="forbid")
 
     full_name: str | None = Field(default=None, min_length=2, max_length=160)
     timezone: str | None = Field(default=None, max_length=64)
@@ -151,3 +156,5 @@ class AccountExportResponse(BaseModel):
     application_email_dispatches: list[dict[str, Any]] = Field(default_factory=list)
     saved_searches: list[dict[str, Any]] = Field(default_factory=list)
     tailored_documents: list[dict[str, Any]] = Field(default_factory=list)
+    stage_events: list[dict[str, Any]] = Field(default_factory=list)
+    interview_preps: list[dict[str, Any]] = Field(default_factory=list)

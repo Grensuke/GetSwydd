@@ -271,6 +271,18 @@ class Settings(BaseSettings):
     tailoring_timeout_seconds: float = 30.0
     tailor_use_fake_in_dev: bool = Field(default=True, alias="TAILOR_USE_FAKE_IN_DEV")
 
+    # Application Tracker, Interview Prep & RBAC Admin (HW-R3 / HW-R4)
+    tracker_default_reminder_days: int = 7
+    tracker_no_reply_days: int = 14
+    interview_prep_daily_llm_tokens: int = 15_000
+    interview_prep_max_output_tokens: int = 1_200
+    interview_prep_timeout_seconds: float = 25.0
+    interview_prep_use_fake_in_dev: bool = Field(
+        default=True, alias="INTERVIEW_PREP_USE_FAKE_IN_DEV"
+    )
+    admin_email: str = Field(default="", alias="ADMIN_EMAIL")
+    admin_password: SecretStr = Field(default=SecretStr(""), alias="ADMIN_PASSWORD")
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def allowed_origins(self) -> list[str]:

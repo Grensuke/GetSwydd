@@ -32,6 +32,9 @@ class User(UUIDMixin, TimestampMixin, Base):
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     full_name: Mapped[str] = mapped_column(String(160), nullable=False)
     timezone: Mapped[str] = mapped_column(String(64), nullable=False, server_default="Asia/Kolkata")
+    role: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="candidate", server_default=text("'candidate'")
+    )
     email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     consent_version: Mapped[str] = mapped_column(String(32), nullable=False)
     consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -53,8 +56,10 @@ class User(UUIDMixin, TimestampMixin, Base):
     )
 
     __table_args__ = (
+        CheckConstraint("role IN ('candidate', 'admin')", name="ck_users_role"),
         Index("uq_users_email_lower", text("LOWER(email)"), unique=True),
         Index("ix_users_active", "is_active"),
+        Index("ix_users_role", "role"),
     )
 
 

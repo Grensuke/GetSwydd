@@ -632,3 +632,32 @@
   3. **UI Disclosure & Isolated `i18n` Dictionary:** Render inside `/jobs/[id]` (`TailoringPanel`) with Before/After ATS proxy gauge, interactive evidence chips revealing exact underlying fact + resume snippet, blocked-lines audit drawer, `"Add only if you really have them"` missing-skills notice, and `.md`/`.txt` copy & download. Isolate all UI strings in `frontend/src/lib/i18n/tailoring-strings.ts` with zero concatenated sentence fragments. Update marketing copy, `/terms`, and `README.md` in lockstep to eliminate contradicting "never tailors" claims.
 - **Why:** Allows students to emphasize confirmed, ATS-compatible project/skill phrasing for specific openings cleanly while structurally eliminating fabricated skills, exaggerated claim verbs, prompt-injected claims, and contact PII egress.
 - **Alternatives rejected:** Allowing free-form LLM bullets without deterministic post-verification; sending candidate contact PII in prompts; falling back to `GEMINI_TIER=free` for user profile facts.
+
+---
+
+## ADR-055: Application Tracker (`R3`) — Five Kanban Stages, Stage Event Log, 7-Day Follow-Up & Fact-Grounded Interview Prep (`2026-12-19`)
+
+- **Status:** Accepted (`2026-12-19`, Hackathon Task R3)
+- **Date:** 2026-12-19
+- **Extends:** `ADR-029` (M7 statuses), `ADR-036` (M8 notifications), `ADR-049` (Groq ZDR + no Gemini free fallback), `ADR-054` (Atomic facts extraction)
+- **Decision:**
+  1. **Dedicated `/tracker` Page + Five Columns:** Render the Kanban board on its own `/tracker` route with a `Tracker` nav item while keeping `Alerts` (`/notifications`) strictly for the notification inbox. Columns are exactly `Saved`, `Applied`, `Interview`, `Offer`, and `Rejected`. `"No reply"` is computed as a derived badge (`(now - applied_at) > 14d` while still in `Applied`), never a column. Cards support both drag-and-drop and a keyboard/mobile `"Move to"` selector.
+  2. **Stage History (`application_stage_events`):** Every transition writes an append-only `(user_id, job_id, from_stage, to_stage, at)` row. Applied timestamps, follow-up reminder timers, and per-source response analytics (`interview`/`offer`/`rejected` reached in history divided by applied jobs) derive strictly from stage history.
+  3. **7-Day Follow-Up Reminder:** Student options are `Off`, `3`, `7`, or `14` days (default `7` days when entering `Applied`). Fires one `application_followup` notification only if the card remains in `Applied` when due, honoring quiet hours, daily caps, email verification, and idempotent `dedupe_key`.
+  4. **Fact-Grounded Interview Prep (`GET /api/v1/jobs/{job_id}/interview-prep`):** Generates 8–10 role-specific questions referencing confirmed profile `fact_id`s from required skills and student projects via **Groq ZDR** (zero contact PII, zero Gemini free fallback) cached in `interview_preps` by `(user_id, job_id, profile_hash, job_hash)`, with a deterministic per-skill/project question bank fallback.
+- **Why:** Prevents silent drop-offs after applying, keeps follow-ups strictly manual/student-paced, and anchors interview practice in real confirmed student projects instead of generic or fabricated claims.
+- **Alternatives rejected:** Putting Kanban inside `/notifications`; adding `"No reply"` as a sixth manual column; storing only current status without stage transition history; allowing ungrounded or identity-leaking interview prep prompts.
+
+---
+
+## ADR-056: Role-Based Access (`candidate` | `admin`), Shared-Only Job Flagging & Zero-PII Read-Only Admin Console (`2026-12-19`)
+
+- **Status:** Accepted (`2026-12-19`, Hackathon Task R4)
+- **Date:** 2026-12-19
+- **Extends:** `ADR-005` (Auth hardening), `ADR-041` (Visibility scoping)
+- **Decision:**
+  1. **Immutable User Role + Single `/login`:** Add `users.role` (`candidate` | `admin`, default `candidate`) enforced via `require_admin` (`403` for candidates, `401` unauthenticated). `role` is excluded from all user-writable API schemas (`SignupRequest`, `UpdateMeRequest`). Single `/login` authenticates both roles and redirects admins to `/admin`.
+  2. **Safe Admin Seeding (`seed-admin`):** Provision admin accounts via `python -m app.cli seed-admin` reading `ADMIN_EMAIL` (Pydantic-validated) and `ADMIN_PASSWORD` from environment/prompt, strictly refusing default/weak passwords in production and writing an `admin_role_seeded` audit event. No hardcoded admin credentials appear in source code.
+  3. **Shared-Only Moderation & Zero-PII Audit Log:** Candidates may open at most one open `job_flags` report per shared job (`visibility = 'shared'`), rate-limited (`429`), while private captures are rejected. Admin endpoints expose only aggregate stats, shared job flags, and read-only zero-PII `audit_events` (`login`, `logout`, `resume_upload`, `account_export`, `account_deleted`, `apply_kit_mark_applied`, `tracker_stage_changed`, `flag_created`, `admin_flag_resolved`, `admin_job_flagged`, `admin_job_deactivated`, `admin_role_seeded`) — never resumes, profiles, answers, or emails.
+- **Why:** Protects student resume/Apply-Kit privacy even from privileged operators while giving moderators clean tooling to deactivate expired/broken/spam shared postings.
+- **Alternatives rejected:** Hardcoding default admin credentials in migrations/code; allowing admins to browse student resumes; allowing flags on private student-captured jobs.

@@ -16,7 +16,6 @@ from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.models.application import (
     Application,
-    ApplicationApprovalLog,
     ApplicationEmailDispatch,
 )
 from app.db.models.job import Job, JobSource
@@ -302,47 +301,74 @@ async def test_alembic_0019_upgrade_and_downgrade_reversible(
             assert "gmail_send_succeeded" in check_def
             assert "gmail_send_failed" in check_def
 
-        sf = async_sessionmaker(bind=bind, expire_on_commit=False)
-        user_a, _ = await _seed_student(sf, email="mig19.a@example.edu", name="Mig Student")
-        job_http, _, _ = await _seed_jobs(sf, owner_a=user_a)
+        uid = uuid.uuid4()
+        sid = uuid.uuid4()
+        jid = uuid.uuid4()
+        app_id = uuid.uuid4()
+        now = datetime.now(UTC)
 
-        async with sf() as db, db.begin():
-            app_row = Application(
-                id=uuid.uuid4(),
-                user_id=user_a.id,
-                job_id=job_http.id,
-                status="approved",
-                provider_kind="guided_form",
-                target_apply_url="mailto:talent@razorpay.com",
+        async with bind.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO users (id, email, password_hash, full_name, timezone, "
+                    "email_verified, is_active, consent_version, consent_at) "
+                    "VALUES (:id, :email, :pw, :fn, 'Asia/Kolkata', true, true, "
+                    "'2026-12-15-v3', :now)"
+                ),
+                {
+                    "id": uid,
+                    "email": "mig19.a@example.edu",
+                    "pw": hash_password("StudentPass!2026"),
+                    "fn": "Mig Student",
+                    "now": now,
+                },
             )
-            db.add(app_row)
-            await db.flush()
+            await conn.execute(
+                text(
+                    "INSERT INTO job_sources (id, name, kind, base_url, enabled) "
+                    "VALUES (:id, 'greenhouse:mig19', 'greenhouse', "
+                    "'https://boards.greenhouse.io/mig19', true)"
+                ),
+                {"id": sid},
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO jobs (id, source_id, external_id, canonical_key, title, company, "
+                    "location, country, is_remote, opportunity_type, description_text, "
+                    "apply_url, origin, visibility, content_hash, is_active) "
+                    "VALUES (:id, :sid, 'mig19-ext', 'ck-mig19', 'Backend Intern', 'Acme', "
+                    "'Bengaluru', 'India', false, 'internship', 'Python FastAPI', "
+                    "'https://boards.greenhouse.io/acme/1', 'official_api', 'shared', "
+                    "'hash-mig19', true)"
+                ),
+                {"id": jid, "sid": sid},
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO applications (id, user_id, job_id, status, provider_kind, "
+                    "target_apply_url) VALUES (:id, :uid, :jid, 'approved', 'guided_form', "
+                    "'mailto:talent@razorpay.com')"
+                ),
+                {"id": app_id, "uid": uid, "jid": jid},
+            )
             for ev in ("gmail_send_approved", "gmail_send_succeeded", "gmail_send_failed"):
-                db.add(
-                    ApplicationApprovalLog(
-                        id=uuid.uuid4(),
-                        application_id=app_row.id,
-                        user_id=user_a.id,
-                        event_type=ev,
-                        payload_hmac_sha256="b" * 64,
-                        explicit_consent_version="2026-12-15-v3",
-                    )
+                await conn.execute(
+                    text(
+                        "INSERT INTO application_approval_logs (id, application_id, user_id, "
+                        "event_type, payload_hmac_sha256, explicit_consent_version) "
+                        "VALUES (:id, :app_id, :uid, :ev, :hm, '2026-12-15-v3')"
+                    ),
+                    {"id": uuid.uuid4(), "app_id": app_id, "uid": uid, "ev": ev, "hm": "b" * 64},
                 )
-            db.add(
-                ApplicationEmailDispatch(
-                    id=uuid.uuid4(),
-                    application_id=app_row.id,
-                    user_id=user_a.id,
-                    job_id=job_http.id,
-                    recipient_email_norm="talent@razorpay.com",
-                    recipient_domain="razorpay.com",
-                    recipient_source="manual_typed",
-                    recipient_unverified=True,
-                    subject="Application",
-                    body_text="Hello hiring team, applying for Backend Intern.",
-                    payload_hmac_sha256="c" * 64,
-                    status="approved",
-                )
+            await conn.execute(
+                text(
+                    "INSERT INTO application_email_dispatches (id, application_id, user_id, "
+                    "job_id, recipient_email_norm, recipient_domain, recipient_source, "
+                    "recipient_unverified, subject, body_text, payload_hmac_sha256, status) "
+                    "VALUES (:id, :app_id, :uid, :jid, 'talent@razorpay.com', 'razorpay.com', "
+                    "'manual_typed', true, 'Application', 'Hello hiring team.', :hm, 'approved')"
+                ),
+                {"id": uuid.uuid4(), "app_id": app_id, "uid": uid, "jid": jid, "hm": "c" * 64},
             )
 
         _run_alembic_sync(env, "downgrade", "0018_p2_m5_extension_apply")

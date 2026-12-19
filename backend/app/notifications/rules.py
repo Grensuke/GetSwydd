@@ -383,6 +383,57 @@ async def evaluate_user_notifications(
                     )
                 )
 
+    # 3b. Application follow-up reminders (default 7d in Applied, only while still in Applied)
+    followup_records = await repo.load_due_followup_applications(user_id=user.id)
+    for frec in followup_records:
+        if frec.job.deadline is not None and frec.job.deadline < local_today:
+            continue
+        interval = frec.status_row.reminder_interval_days
+        if interval is None or interval <= 0:
+            continue
+        if (now_utc - frec.applied_at) < timedelta(days=int(interval)):
+            continue
+        if frec.status_row.last_reminded_at is not None and (
+            frec.status_row.last_reminded_at >= frec.applied_at
+        ):
+            continue
+        days_since = max(1, (now_utc - frec.applied_at).days)
+        event_tag = str(frec.applied_event_id or frec.applied_at.date().isoformat())
+        payload = _job_summary_payload(frec.job)
+        payload["days_since_applied"] = days_since
+        payload["reminder_interval_days"] = int(interval)
+        payload["applied_at"] = frec.applied_at.isoformat()
+        emitted_any = False
+        if inapp_enabled:
+            drafts.append(
+                NotificationDraft(
+                    user_id=user.id,
+                    job_id=frec.job.id,
+                    kind="application_followup",
+                    channel="inapp",
+                    dedupe_key=f"{user.id}:{frec.job.id}:followup:{event_tag}:inapp",
+                    payload_json=payload,
+                    scheduled_for=now_utc,
+                )
+            )
+            emitted_any = True
+        if email_enabled and remaining_total_emails > 0:
+            drafts.append(
+                NotificationDraft(
+                    user_id=user.id,
+                    job_id=frec.job.id,
+                    kind="application_followup",
+                    channel="email",
+                    dedupe_key=f"{user.id}:{frec.job.id}:followup:{event_tag}:email",
+                    payload_json=payload,
+                    scheduled_for=email_scheduled_for,
+                )
+            )
+            remaining_total_emails -= 1
+            emitted_any = True
+        if emitted_any and not dry_run:
+            frec.status_row.last_reminded_at = now_utc
+
     # 4. Daily digest (at/after digest_time_local, excluding individually emailed jobs today)
     digest_time_local = _effective_digest_time(pref, settings)
     local_time_now = local_now.time().replace(tzinfo=None)

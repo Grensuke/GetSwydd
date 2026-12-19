@@ -268,6 +268,47 @@ def render_notification_email(
         )
         return subject, text_body, html_body
 
+    if notification.kind == "application_followup":
+        title = str(payload.get("title") or "Applied role")
+        company = str(payload.get("company") or "Company")
+        days_since = int(payload.get("days_since_applied") or 7)
+        tracker_url = f"{base_url}/tracker"
+        detail_url = (
+            f"{base_url}/jobs/{notification.job_id}" if notification.job_id else tracker_url
+        )
+        loc_text = _format_location(payload)
+
+        subject = f"Follow-up reminder ({days_since}d): {title} at {company}"
+        text_body = (
+            f"Hi {first},\n\n"
+            f"It has been {days_since} days since you moved {title} at {company} ({loc_text}) "
+            f"to Applied, and it is still waiting in Applied.\n\n"
+            f"Consider sending a polite follow-up or updating its stage on your tracker: "
+            f"{tracker_url}\n"
+            f"Opportunity details: {detail_url}\n\n"
+            f"Manage notification settings: {settings_url}{footer_unsub_txt}\n"
+        )
+        body_html = (
+            '<div style="background:#F5F7FA; border-radius:8px; padding:14px 16px;">'
+            f'<p style="font-size:15px; font-weight:600; margin:0 0 4px;">{escape(title)}</p>'
+            f'<p style="font-size:13px; color:#5B6178; margin:0 0 8px;">'
+            f"{escape(company)} · {escape(loc_text)}</p>"
+            f'<p style="font-size:13px; color:#0F1222; margin:0;">'
+            f"Moved to <strong>Applied</strong> {days_since} days ago with no stage update yet."
+            "</p></div>"
+        )
+        html_body = _render_email_shell(
+            title=subject,
+            greeting=f"Hi {first}",
+            intro="time for an application follow-up check-in:",
+            body_html=body_html,
+            cta_label="Open Application Tracker",
+            cta_url=tracker_url,
+            settings_url=settings_url,
+            unsubscribe_url=unsubscribe_url,
+        )
+        return subject, text_body, html_body
+
     # daily_digest (fallback generic formatting if unknown)
     new_matches = list(payload.get("matches") or [])
     upcoming = list(payload.get("deadlines") or [])

@@ -49,6 +49,16 @@ async def get_current_user(
     return user
 
 
+async def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    """Enforce admin role for protected moderation and audit routes (HTTP 403 otherwise)."""
+    if current_user.role != "admin":
+        raise ForbiddenError(
+            "Administrator privileges required.",
+            code="ADMIN_REQUIRED",
+        )
+    return current_user
+
+
 async def get_optional_user(
     request: Request,
     session: AsyncSession = Depends(get_db_session),
