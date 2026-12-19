@@ -306,8 +306,12 @@ def test_ats_score_alias_aware_postgres_and_js() -> None:
         required_skills=["PostgreSQL", "JavaScript"],
         preferred_skills=[],
     )
-    assert res.score == 100.0
-    assert set(res.matched_required) == {"PostgreSQL", "JavaScript"}
+    # Primary literal match does NOT match abbreviations without tailoring:
+    assert res.score == 0.0
+    assert res.matched_required == ()
+    # Secondary alias-aware metric matches canonical aliases:
+    assert res.alias_score == 100.0
+    assert set(res.alias_matched_required) == {"PostgreSQL", "JavaScript"}
 
 
 def test_ats_score_does_not_inflate_on_repetition() -> None:
@@ -859,3 +863,186 @@ def test_exporter_docx_and_pdf_roundtrip_excludes_blocked_and_handles_inr() -> N
         cl_pdf_txt = "\n".join((p.extract_text() or "") for p in pdf.pages)
     assert "FastAPI & PostgreSQL" in cl_pdf_txt
     assert "Dear NilaPay Hiring Team," in cl_pdf_txt
+
+
+def test_round3_summary_drops_objectives_and_rebuilds_from_facts() -> None:
+    from app.tailoring.formatter import build_structured_resume, flatten_structured_resume_lines
+
+    uid = uuid.uuid4()
+    pid = uuid.uuid4()
+    now = datetime.now(UTC)
+    profile = Profile(
+        id=pid,
+        user_id=uid,
+        resume_id=uuid.uuid4(),
+        version_number=1,
+        generation_key="pm-fe-1",
+        confirmed_by_user=True,
+        confirmed_at=now,
+        is_active=True,
+        profile_text="B.Tech CSE React Tailwind CSS",
+        profile_json={
+            "contact": {"full_name": "Ananya Synth", "email": "ananya@example.edu"},
+            "summary": "Seeking a product management internship in high-growth startups.",
+            "education": [
+                {
+                    "institution": "NIT Demo",
+                    "degree": "B.Tech",
+                    "field_of_study": "Computer Science",
+                    "start_year": 2023,
+                    "end_year": 2027,
+                }
+            ],
+            "experience": [],
+            "projects": [
+                {
+                    "name": "CampusUI",
+                    "description": "Built frontend views using React and Tailwind CSS.",
+                    "tech": ["React", "Tailwind CSS", "Leadership"],
+                }
+            ],
+            "certifications": ["AWS Certified Cloud Practitioner"],
+            "achievements": [
+                "Completed AWS Certified Cloud Practitioner certification",
+                "1st Place at Campus HackFest 2025",
+            ],
+        },
+    )
+    skills = [
+        ProfileSkill(
+            id=uuid.uuid4(),
+            profile_id=pid,
+            raw_name="React",
+            normalized_name="React",
+            category="framework",
+            evidence="UI views",
+            source="explicit",
+            confidence=0.95,
+            user_confirmed=True,
+        ),
+        ProfileSkill(
+            id=uuid.uuid4(),
+            profile_id=pid,
+            raw_name="Tailwind CSS",
+            normalized_name="Tailwind CSS",
+            category="framework",
+            evidence="Styling",
+            source="explicit",
+            confidence=0.95,
+            user_confirmed=True,
+        ),
+        ProfileSkill(
+            id=uuid.uuid4(),
+            profile_id=pid,
+            raw_name="Leadership",
+            normalized_name="Leadership",
+            category="soft_skill",
+            evidence="Club lead",
+            source="explicit",
+            confidence=0.9,
+            user_confirmed=True,
+        ),
+    ]
+    fact_set = extract_confirmed_facts(profile=profile, profile_skills=skills)
+    structured = build_structured_resume(
+        fact_set=fact_set,
+        resume_lines=[],
+        job_keywords=["React", "Tailwind CSS", "Frontend"],
+        raw_required_skills=["React", "Tailwind CSS"],
+    )
+    # 3a: Objective phrase stripped completely, factual edu + matched skills kept.
+    assert structured.summary_lines
+    sum_txt = structured.summary_lines[0].text
+    assert "seeking" not in sum_txt.lower()
+    assert "product management" not in sum_txt.lower()
+    assert "NIT Demo" in sum_txt
+    assert "React" in sum_txt
+    assert structured.summary_lines[0].fact_ids
+
+    # 3c: Achievement restating certification is dropped; distinct HackFest kept.
+    assert len(structured.certification_lines) == 1
+    assert len(structured.achievement_lines) == 1
+    assert "HackFest" in structured.achievement_lines[0].text
+
+    # 3d: Tech line contains technical tools only; Leadership moves to Skills used:.
+    proj_entry = structured.project_entries[0]
+    assert proj_entry.tech_line == "Tech: React, Tailwind CSS"
+    assert proj_entry.role_skills_line == "Skills used: Leadership"
+
+    # 4: Every rendered line has non-empty fact_ids, including contact & relevant_skills.
+    assert structured.contact_fact_ids
+    assert structured.relevant_skills is not None
+    assert structured.relevant_skills.skills == ["React", "Tailwind CSS"]
+    assert structured.relevant_skills.fact_ids
+    for ln in flatten_structured_resume_lines(structured):
+        assert ln.fact_ids, f"Line missing fact_ids: {ln}"
+
+
+def test_round3_cover_letter_template_clause_and_inferred_concept_evidence() -> None:
+    from app.tailoring.formatter import build_structured_resume
+    from app.tailoring.selector import clean_cover_letter_clause
+
+    # 3b: Raw bullet prefixes/appositive tags are converted to clean first-person clauses.
+    clause = clean_cover_letter_clause(
+        "Procon, open-source collaboration platform - Designed and built real-time workspace "
+        "using React and MongoDB [Tech: React, MongoDB].",
+        "Procon",
+    )
+    assert "open-source collaboration platform" not in clause.lower()
+    assert "[tech:" not in clause.lower()
+    assert clause.startswith("designed and built")
+
+    # 3e: Inferred concept cites the bullet fact it was inferred from.
+    uid = uuid.uuid4()
+    pid = uuid.uuid4()
+    now = datetime.now(UTC)
+    profile = Profile(
+        id=pid,
+        user_id=uid,
+        resume_id=uuid.uuid4(),
+        version_number=1,
+        generation_key="inf-1",
+        confirmed_by_user=True,
+        confirmed_at=now,
+        is_active=True,
+        profile_text="Procon cryptography",
+        profile_json={
+            "contact": {"full_name": "Rohan Synth", "email": "rohan@example.edu"},
+            "education": [{"institution": "NIT Demo", "degree": "B.Tech", "field_of_study": "CSE"}],
+            "experience": [],
+            "projects": [
+                {
+                    "name": "Procon",
+                    "description": "Implemented data encryption for vault records using Python.",
+                    "tech": ["Python"],
+                }
+            ],
+        },
+    )
+    skills = [
+        ProfileSkill(
+            id=uuid.uuid4(),
+            profile_id=pid,
+            raw_name="Cryptography",
+            normalized_name="Cryptography",
+            category="concept",
+            evidence="data encryption",
+            source="inferred",
+            confidence=0.85,
+            user_confirmed=True,
+        )
+    ]
+    fact_set = extract_confirmed_facts(profile=profile, profile_skills=skills)
+    crypto_fact = next(f for f in fact_set.facts if f.text == "Cryptography")
+    assert "proj:0" in crypto_fact.source_fact_ids
+    assert "proj:0" in crypto_fact.evidence
+
+    structured = build_structured_resume(
+        fact_set=fact_set,
+        resume_lines=[],
+        job_keywords=["Cryptography", "Python"],
+        raw_required_skills=["Cryptography", "Python"],
+    )
+    assert structured.relevant_skills is not None
+    assert "Cryptography" in structured.relevant_skills.skills
+    assert "proj:0" in structured.relevant_skills.fact_ids
