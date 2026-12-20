@@ -220,6 +220,7 @@ export const MOCK_PREFERENCES: PreferencesPublic = {
   deadline_reminder_days: [3, 1],
   quiet_hours_start: "22:30",
   quiet_hours_end: "07:00",
+  ui_language: "en",
   updated_at: null,
 };
 

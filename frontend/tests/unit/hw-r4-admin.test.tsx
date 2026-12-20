@@ -53,6 +53,7 @@ const ADMIN_USER: UserPublic = {
   full_name: "System Moderator",
   timezone: "Asia/Kolkata",
   role: "admin",
+  ui_language: "en",
   email_verified: true,
   consent_version: "2026-12-01-v3",
   consent_at: "2026-12-01T10:00:00Z",

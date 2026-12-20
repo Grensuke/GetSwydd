@@ -23,8 +23,20 @@
   --color-danger-text: var(--danger-text);
   --color-danger-soft: var(--danger-soft);
 
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sans:
+    var(--font-geist-sans), var(--font-noto-telugu), var(--font-noto-devanagari),
+    ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+html:lang(te),
+html:lang(hi) {
+  line-height: 1.6;
+}
+
+html:lang(te) body,
+html:lang(hi) body {
+  overflow-wrap: anywhere;
 }
 
 @layer base {
@@ -83,7 +95,9 @@
 @layer components {
   /* ---------- Display face (extended). Swap the font by changing --font-display only. ---------- */
   .font-display-ext {
-    font-family: var(--font-display), "Archivo", system-ui, sans-serif;
+    font-family:
+      var(--font-display), "Archivo", var(--font-noto-telugu), var(--font-noto-devanagari),
+      system-ui, sans-serif;
     font-weight: 800;
     font-variation-settings: "wdth" 125; /* ignored by fonts without a width axis */
     font-stretch: 125%;

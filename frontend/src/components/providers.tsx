@@ -12,6 +12,8 @@ import {
 } from "react";
 import { Toaster } from "sonner";
 
+import { AlertCueRegion } from "@/components/alert-cue-region";
+
 type Theme = "light" | "dark";
 
 interface ThemeContextValue {
@@ -89,6 +91,7 @@ export function Providers({ children }: { children: ReactNode }) {
     <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>
       <QueryClientProvider client={queryClient}>
         {children}
+        <AlertCueRegion />
         <Toaster
           position="bottom-right"
           expand

@@ -3621,6 +3621,8 @@ export interface components {
             quiet_hours_start: string | null;
             /** Quiet Hours End */
             quiet_hours_end: string | null;
+            /** Ui Language */
+            ui_language: "en" | "te" | "hi";
             /** Updated At */
             updated_at: string | null;
         };
@@ -3659,6 +3661,8 @@ export interface components {
             quiet_hours_start?: string | null;
             /** Quiet Hours End */
             quiet_hours_end?: string | null;
+            /** Ui Language */
+            ui_language?: "en" | "te" | "hi" | null;
         };
         /**
          * ProfileConfirmRequest
@@ -4559,6 +4563,11 @@ export interface components {
              * @default Asia/Kolkata
              */
             timezone: string;
+            /**
+             * Ui Language
+             * @default en
+             */
+            ui_language?: "en" | "te" | "hi";
             /** Consent Accepted */
             consent_accepted: boolean;
         };
@@ -5071,6 +5080,10 @@ export interface components {
             full_name?: string | null;
             /** Timezone */
             timezone?: string | null;
+            /** Ui Language */
+            ui_language?: "en" | "te" | "hi" | null;
+            /** Onboarding Completed */
+            onboarding_completed?: boolean | null;
         };
         /**
          * UserPublic
@@ -5097,6 +5110,16 @@ export interface components {
              * @enum {string}
              */
             role: "candidate" | "admin";
+            /**
+             * Ui Language
+             * @default en
+             */
+            ui_language: "en" | "te" | "hi";
+            /**
+             * Onboarding Completed At
+             * Format: date-time
+             */
+            onboarding_completed_at?: string | null;
             /** Email Verified */
             email_verified: boolean;
             /** Consent Version */

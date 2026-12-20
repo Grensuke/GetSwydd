@@ -46,6 +46,7 @@ const TEST_USER: UserPublic = {
   full_name: "Hero Student",
   timezone: "Asia/Kolkata",
   role: "candidate",
+  ui_language: "en",
   email_verified: true,
   consent_version: "v1",
   consent_at: "2026-12-01T00:00:00Z",
