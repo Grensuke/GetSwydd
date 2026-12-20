@@ -1,118 +1,363 @@
 # GetSwydd
 
-AI-assisted internship and job discovery workspace built for students in India. Upload your PDF or DOCX resume once; GetSwydd extracts an evidence-verified profile, discovers opportunities from official Greenhouse/Lever career boards and Jobs by Adzuna (plus private student-captured roles via paste or an active-tab Chrome MV3 extension), ranks fit using local CPU embeddings and Groq (`200K` TPD free tier with ZDR, `~7–8` active users/day ceiling), prepares evidence-grounded tailored resumes and cover letters verified line-by-line against your confirmed facts (`HW-R2`), supports natural-language job search with saved-search alerts (`HW-R1`), and includes encrypted Apply Kits, review-gated form autofill, `"Open in Gmail"` drafts, and deadline alerts. GetSwydd never invents experience or auto-submits applications.
+**Find opportunities that fit your real resume. Apply without inventing a single word.**
 
-### Project Status
-- **Status:** **Phase 1 complete, Phase 2 demo-ready + R1 NL Search + R2 Grounded Tailoring** (`p2-m7-approved`, `phase2-demo-ready`, `hw-r1-approved`, `hw-r2-approved`)
-- **Deferred List:**
-  - **Custom-question open-ended AI Apply Kit drafts (`P2-M4c`)** — strictly deferred (role-grounded resume & cover letter lines shipped in `HW-R2` with deterministic fact verification; arbitrary custom form Q&A answers in Apply Kit Settings remain `0`-AI encrypted templates)
-  - **Gmail OAuth send (`P2-M6b`)** — parked (`ENABLE_GMAIL_SEND=false`; zero-OAuth `"Open in Gmail"` draft preparation shipped in `P2-M6a`)
-  - **Internshala / Naukri** — blocked by terms (`source_policy.json` refuses server fetch and extension capture)
-  - **CSP nonces and launch infrastructure** — per-request nonces, custom HTTPS domain, production SMTP (`SPF`/`DKIM`/`DMARC`), paid Groq above `~7–8` active users/day, Web Store ID, and always-on worker heartbeat (`docs/checkpoints/P2-M7-hardening-release.md` Part B)
+GetSwydd is an AI-assisted internship and job workspace built for students in India. Upload your resume once, and GetSwydd builds a profile you can verify, finds opportunities you are actually eligible for, explains every match, warns you before deadlines, tailors your resume and cover letter from facts you confirmed, and helps you apply and track every application, in English, Telugu or Hindi. It is currently free for students.
+
+![GetSwydd dashboard](docs/screenshots/01-dashboard.png)
+
+**Contents:** [Why](#why-getswydd) · [How it works](#how-it-works) · [Features](#features) · [Trust by design](#trust-by-design) · [Architecture](#architecture) · [Sources](#data-sources-and-compliance) · [Quality](#measured-quality) · [Quick start](#quick-start) · [Configuration](#configuration) · [Testing](#testing) · [Project structure](#project-structure) · [User feedback](#user-feedback) · [Roadmap](#limitations-and-roadmap) · [Team](#team-and-credits)
 
 ---
+
+## Why GetSwydd
+
+Students looking for internships and first jobs run into the same problems:
+
+1. **Opportunities are scattered** across career pages, portals and group chats, and deadlines hide in long postings.
+2. **Most listings are not for them.** Experience requirements, graduation years and locations make many "matches" unusable.
+3. **Filters do not match how people think.** Nobody wants to fill a form to say "Python internship in Bengaluru".
+4. **AI resume tools invent things,** and a fabricated skill can cost an interview or an offer.
+5. **Applying is repetitive,** and it is easy to lose track of what was sent and when.
+
+GetSwydd addresses all five in one workflow, built on three principles:
+
+| Principle | What it means in practice |
+|---|---|
+| **Grounded** | The AI proposes, ordinary code verifies. Every extracted skill, every deadline and every generated line has to be backed by evidence, or it is dropped. |
+| **Private** | Embeddings run on our own server, the LLM provider runs with zero data retention, and sensitive fields are encrypted and never put in a prompt. |
+| **Human in control** | Nothing is submitted, sent or marked without the student's explicit approval. GetSwydd prepares, the student decides. |
+
+---
+
+## How it works
+
+1. **Upload your resume** (PDF or DOCX). GetSwydd extracts a profile, and every skill is linked to the text in your resume that supports it.
+2. **Review and confirm.** You correct anything wrong and confirm your skills, preferences and graduation year.
+3. **Discover.** Every day GetSwydd gathers opportunities from official sources, removes the ones you cannot apply to, and finds deadlines that are literally stated in the posting.
+4. **Match and understand.** Each opportunity is scored against your profile and grouped as Apply Soon, Good Fit or Stretch, with a plain-English reason. You can also just ask: *"remote backend internship in Bengaluru, stipend above 15k"*.
+5. **Prepare.** Generate a tailored resume and cover letter in which every line cites a fact you confirmed, then use the Apply Kit and the browser extension to fill forms in your own browser.
+6. **Apply and track.** You review and submit, mark the application, and follow it across a board with reminders and analytics. Alerts reach you in app and by email, in your language.
+
+---
+
 ## Features
 
-### Natural-Language Job Search (`HW-R1`)
-Describe what you want in plain English, e.g. *"remote backend internship in Bengaluru, 3 months, stipend above 15k"*, and optionally save the search to get alerts.
-1. **Parsing:** a deterministic parser extracts structured filters (role, location, work mode, duration, stipend, etc.) from the query.
-2. **Semantic matching:** the remaining intent is matched with `pgvector` similarity search over local CPU embeddings (`BAAI/bge-small-en-v1.5`, `384`-d), so this step has `$0` egress.
-3. **LLM fallback:** only when parsing and vector search cannot interpret the query confidently, it falls back to Groq (ZDR enabled).
+### 1. Resume understanding you can verify
+- **PDF and DOCX upload** with safe, size-limited text extraction. Scanned image-only PDFs are rejected with clear guidance to upload a text PDF or DOCX.
+- **Evidence-verified profile.** The model extracts skills, projects, education and experience, and code checks that each item is supported by text in the resume. Unsupported skills are dropped.
+- **Contact masking.** Personal contact details are removed before resume text reaches any model.
+- **Review screen.** Edit, confirm or remove each skill, set target roles, preferred cities, work mode, minimum stipend and graduation year, and see a version history of your profile.
 
-Common queries stay fast and free; the LLM is used only when needed.
+### 2. Opportunity discovery you can trust
+- **Sources:** public Greenhouse and Lever career boards of dozens of companies, Jobs by Adzuna (India), a manual CSV source, and listings you capture yourself (see [Data sources](#data-sources-and-compliance)).
+- **India-aware eligibility.** Postings are filtered for India or APAC eligibility, plain "Remote" roles with no region are not assumed eligible, city aliases are normalised (Bangalore = Bengaluru), and stipends are normalised to INR.
+- **Deadlines you can rely on.** A deadline is accepted only when the date is literally in the posting. Ambiguous dates are never used to expire a job, and times use IST.
+- **Clean data.** Duplicates are merged across sources, dead links are detected, stale jobs are retired safely, and each source has a circuit breaker so one failing site cannot break the rest.
 
-### Grounded Tailored Applications (`HW-R2`)
-Generate a tailored resume and cover letter for a specific role using Groq.
-- **Grounded:** content is built only from your confirmed facts and the job description, guided by a confirmed-facts extractor and an ATS keyword scorer.
-- **Verified:** every generated line is checked deterministically against your confirmed facts, so GetSwydd never invents experience.
-- **Exportable:** review the structured resume view and export to `DOCX` or `PDF`.
+### 3. Matching with reasons
+- **Hybrid score:** 65% skill overlap and 35% semantic similarity from a local embedding model (`BAAI/bge-small-en-v1.5`, 384 dimensions, `pgvector`).
+- **Hard filters** for opportunity type, role family, location, graduation batch and required experience, so students are not shown roles they cannot take.
+- **Explanations.** The top matches are re-ranked with a short plain-English reason, and a deterministic reason is shown if the AI is unavailable.
+- **Dashboard bands:** Apply Soon, Good Fit and Stretch, with filters, saved and applied states, and clear reasons when a job you added yourself did not match your preferences.
 
-### Multilingual & Accessible Web App (`HW-R5`)
-- **English, Telugu & Hindi (`en` | `te` | `hi`):** Cookie-based (`NEXT_LOCALE`) + account-persisted (`users.ui_language`) language switching via `next-intl` with zero URL prefix, `1379` parity-checked ICU keys across `en`/`te`/`hi`, `npm run i18n:review-export`, dev-only pseudo-locale (`ENABLE_PSEUDO_LOCALE=true`), and self-hosted OFL Noto Sans Telugu & Devanagari `.woff2` fonts (`font-src 'self'`).
-- **Accessible Alert Cues:** Distinct icons, WCAG-checked colour tokens, Web Audio API chimes, and `speechSynthesis` voice cues (`en-IN`, `te-IN`, `hi-IN`, capped at 160 chars) with a default-off persisted toggle, `"Test voice"` button, per-alert `"Listen"` buttons, and `aria-live` announcer.
-- **Replayable 5-Step Onboarding:** First-run accessible stepper (`users.onboarding_completed_at`) with focus trap, `Escape` close, `"Listen"` button per step, and replay from Settings or sidebar.
+### 4. Natural-language search and saved searches
+- Type a sentence, see it turned into **editable filter chips** (skill, location, minimum pay, type, workplace), and add or remove filters.
+- **Rules first, AI second.** A deterministic parser handles most queries. Only unresolved words go to an LLM, using the anonymised query text alone (no profile, no user ID), validated against a strict schema and cached.
+- Results are ranked by your resume match with a reason on each card.
+- **Saved searches** (up to 10) are checked against newly found jobs every day and send de-duplicated alerts.
+
+### 5. Grounded tailored resume and cover letter
+The model is never trusted. It proposes, and code verifies.
+
+1. Your confirmed profile is split into **facts with IDs**, each linked to its resume evidence.
+2. Code **selects the facts** relevant to the job's keywords. No fact means no claim.
+3. The LLM **rewrites** selected facts and must **cite the fact IDs** it used. Skills, education and contact details are copied verbatim and never go through the model.
+4. A **verifier checks every line.** Each skill, tool, number, date and name must appear in the cited facts, and strong claim words such as "led" are blocked unless the fact uses them. A failing line is replaced by the original fact text and listed as blocked.
+5. **Before and after keyword scores** are computed on real document text: a literal match (what a basic ATS filter sees) and an alias-aware match. It is a transparent proxy, not a commercial ATS.
+6. Every line has an **evidence chip**, missing keywords are shown as "add only if you really have them", and you can export to **DOCX, PDF, Markdown or text**. Exports are single-column and table-free so ATS parsers can read them.
+
+*Example:* a fact says "Built a bus-pass API with FastAPI". The model writes "...using FastAPI and Docker". Docker is not in the cited fact, so the line is blocked and the original sentence is used. If the AI quota is exhausted, GetSwydd builds a draft from confirmed facts alone and says so on screen.
+
+### 6. Apply Kit and browser extension
+- **Apply Kit** per job: the official link, a checklist of likely form fields with copy buttons, and reusable answers (notice period, CGPA, links, availability). Phone and mailing address are **encrypted at rest**.
+- **Chrome extension (Manifest V3, `activeTab` only, no host permissions).**
+  - *Save to GetSwydd* reads the page you are viewing, one click at a time, and previews the result before saving. It is the way to bring in opportunities from platforms such as Unstop, and the saved listing stays private to you.
+  - *Autofill* fills application forms (Greenhouse, Lever and Unstop apply pages) in **your own logged-in browser**. You review every field and press Submit yourself. Cross-origin embedded forms are filled only when the browser allows it, and otherwise you are guided manually.
+  - Pairing uses a short one-time code, tokens expire, and a password reset disconnects the extension.
+- **Approval log.** Marking an application records a tamper-evident entry (with undo as a new entry, never an edit).
+- **Email drafts.** Prepare an editable application email and open it in Gmail. GetSwydd never reads your mail and never sends it for you.
+
+### 7. Application tracker
+- **Kanban board:** Saved, Applied, Interview, Offer, Rejected. Drag a card to change its stage.
+- **Follow-up reminder 7 days after applying,** only if the card is still in Applied.
+- **Interview prep per role,** generated from the job's requirements and your confirmed projects, with a built-in question bank as an offline fallback.
+- **Analytics:** response rate per source. A response is any card that reaches Interview, Offer or Rejected.
+- Updates are manual by design. Reading a student's inbox would need restricted permissions and would expose private mail.
+
+### 8. Alerts that reach you
+- **In-app and email** alerts for strong new matches, deadlines, saved-search results and a daily digest.
+- **Quiet hours, daily caps and one-click unsubscribe,** with no backlog flood on first run.
+- **Alerts you do not need to read:** icon, colour and a sound, plus an optional spoken cue in Telugu or Hindi.
+- Runs on a daily pipeline at 06:00 IST and an hourly notification pass.
+
+### 9. Multilingual and accessible
+- **English, Telugu and Hindi (`en` | `te` | `hi`):** Cookie-based (`NEXT_LOCALE`) + account-persisted (`users.ui_language`) language switch via `next-intl` with zero URL prefix, `1379` parity-checked ICU keys, `npm run i18n:review-export`, dev-only pseudo-locale (`ENABLE_PSEUDO_LOCALE=true`), and self-hosted OFL Noto Sans Telugu & Devanagari `.woff2` fonts (`font-src 'self'`).
+- **Accessible alert cues:** Distinct icons, WCAG-checked colour tokens, Web Audio API chimes, and `speechSynthesis` voice cues (`en-IN`, `te-IN`, `hi-IN`, capped at 160 chars) with a default-off persisted toggle, `"Test voice"` button, per-alert `"Listen"` buttons, and `aria-live` announcer.
+- **Mobile first & WCAG 2.2 AA:** Works at `360 px` wide without horizontal scrolling, light and dark themes, keyboard navigation, screen-reader labels, `0` serious/critical axe-core violations, Lighthouse Accessibility `99–100`, and a replayable 5-step onboarding (`users.onboarding_completed_at`).
+
+### 10. Security, roles and your data
+- **Roles:** `candidate` and `admin`, checked on every protected route (403 for the wrong role). An admin-only **audit log** records critical actions with user, time and action, and admins cannot read resume contents.
+- **Account safety:** email verification, password reset, hashed passwords, login lockout, CSRF protection, strict security headers, validated inputs and rate limits (429).
+- **Your data, your control:** export everything as JSON, hard-delete your account with a cascade to every related record, and configurable retention cleanup for old unconfirmed resumes and stale matches.
 
 ---
-## Quickstart (5 Minutes)
 
-### Prerequisites
-- **Docker** & **Docker Compose** (`postgres` with `pgvector` + `mailpit`)
-- **Python 3.12+** & **`uv`** (`winget install --id=astral-sh.uv -e` on Windows, or `curl -LsSf https://astral.sh/uv/install.sh | sh` on macOS/Linux; alternatively use standard `python -m venv`)
-- **Node.js 24+** (`npm 11+`, required by `frontend/package-lock.json`; see `.nvmrc`) & **npm**
-- **GNU Make** *(optional on Windows — e.g. Git Bash/WSL or `winget install ezwinports.make`; every `make` target has a direct cross-platform CLI equivalent below)*
+## Trust by design
 
-### 1. Configure Environment & Start Backing Services
-```bash
-# macOS / Linux / Git Bash:
-cp .env.example .env
-# Windows PowerShell:
-# Copy-Item .env.example .env
+- **No invented claims.** Skills are verified against the resume, deadlines against the posting, and generated lines against confirmed facts. An independent audit scans exported documents for any skill missing from the profile.
+- **Local embeddings.** Resumes and jobs are embedded on our own server, so no resume text goes to an embedding vendor.
+- **Zero data retention** is enabled with the LLM provider, and the free-tier Gemini fallback is blocked for real user data in code.
+- **Sensitive fields are walled off.** Phone and address are encrypted with a per-user binding and are never placed in a prompt or a vector.
+- **The student approves.** The extension never submits a form, and nothing is sent or marked without a click.
+- **Source terms are respected.** Each source has an entry in a policy file, and the pipeline refuses any method that is not listed.
 
-docker compose up -d
+See [docs/privacy.md](docs/privacy.md) and [docs/decisions.md](docs/decisions.md).
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Client
+    UI["Next.js web app<br/>EN / Telugu / Hindi"]
+    EXT["Chrome MV3 extension<br/>Save + Autofill"]
+  end
+  subgraph Server
+    API["FastAPI backend<br/>roles, validation, rate limits, audit"]
+    W["Scheduler worker<br/>daily 06:00 IST pipeline"]
+  end
+  DB[("PostgreSQL + pgvector")]
+  EMB["Local embeddings<br/>bge-small-en-v1.5 (ONNX, CPU)"]
+  LLM["Groq LLM<br/>zero data retention"]
+  SRC["Job sources<br/>Adzuna, Greenhouse, Lever, CSV"]
+  MAIL["SMTP email<br/>Mailpit in development"]
+
+  UI -->|"cookie + CSRF"| API
+  EXT -->|"scoped, expiring token"| API
+  API --> DB
+  API --> EMB
+  API -->|"masked or fact-only prompts"| LLM
+  W --> SRC
+  W --> DB
+  W --> EMB
+  W --> LLM
+  W --> MAIL
 ```
-Set your API keys in `.env` (keep `GEMINI_TIER=free` — local `BAAI/bge-small-en-v1.5` `384`-d ONNX handles embeddings with `$0` egress, and Groq Zero Data Retention must stay enabled in GroqCloud Console -> Data Controls; free-tier Groq `200K` TPD capacity supports roughly `7–8` active users/day):
-- `GROQ_API_KEY` — Primary LLM provider (GroqCloud with ZDR enabled)
-- `GEMINI_API_KEY` — Unused/blocked for real user data while `GEMINI_TIER=free` (`ADR-049`)
-- `APPLICATION_DATA_ENCRYPTION_KEY` — 256-bit key (`base64`/`hex`) for Apply Kit `AES-256-GCM` encryption (mandatory when `APP_ENV=production`)
 
-### 2. Migrate & Run Native Dev Processes
+**The daily pipeline:** ingest jobs from sources, clean and de-duplicate, extract deadlines and eligibility, embed locally, match every active student, re-rank and explain the top results, run saved searches, create alerts, and deliver notifications.
+
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js (React, TypeScript), Tailwind, message files for English, Telugu and Hindi |
+| Backend | Python, FastAPI, SQLAlchemy, Alembic, slowapi rate limiting |
+| Database | PostgreSQL 16 with `pgvector` (384-dimension vectors, HNSW index) |
+| AI | Groq `gpt-oss-20b` with zero data retention; local `BAAI/bge-small-en-v1.5` through `fastembed` |
+| Extension | WXT, Chrome Manifest V3 |
+| Documents | `python-docx`, `reportlab` |
+| Quality | pytest, Vitest, Playwright, axe-core, Lighthouse, offline evaluation suites |
+
+---
+
+## Data sources and compliance
+
+| Source | How it is used |
+|---|---|
+| Greenhouse, Lever | Official public job-board APIs |
+| Adzuna India | Official API, attributed "Jobs by Adzuna" |
+| Unstop | Only listings a student captures themselves, kept private to that student |
+| Manual CSV | Curated listings, for example campus placements |
+| Internshala, Naukri | Not used, because their terms prohibit extraction |
+
+Details and reasoning are in [docs/sources.md](docs/sources.md).
+
+---
+
+## Measured quality
+
+Numbers come from the evaluation suites and checkpoints in [docs/checkpoints](docs/checkpoints/). Evaluations use synthetic data, so treat them as engineering evidence, not user-outcome claims.
+
+| Area | Result |
+|---|---|
+| Natural-language search latency | p50 685 ms, p95 1.19 s with 20 concurrent users on 795 active jobs |
+| Search parser | 34/34 labelled queries correct on skills, location, type, stipend and remote; 0 personal-data leaks |
+| Deadline extraction | 48/48 on the deadline evaluation set, 0 false deadlines |
+| Matching | 144/144 ordered pairs correct on the synthetic matching set |
+| Form autofill | F1 1.000 (local model) and 0.989 (fake model) on 34 form fixtures; the deterministic path alone scores 0.816 |
+| Grounded tailoring | 0 unsupported skills in 16 evaluation pairs; mean literal keyword gain +96.2 on 10 synthetic fit pairs, +0 on covered and poor-fit pairs (reported as is) |
+| Accessibility | 0 axe-core violations on audited screens; Lighthouse mobile accessibility 98 to 100 on app screens |
+| Secret scan | 0 findings across the full git history |
+| Backend tests | `[FILL: N passed]`, coverage `[FILL: N%]` |
+| Frontend and extension tests | `[FILL: N passed]` |
+
+---
+
+## Quick start
+
+Prerequisite: **Docker** with Docker Compose.
+
 ```bash
-# Terminal 1 — Backend API (from backend/)
-uv sync --all-groups          # or: python -m venv .venv && .\.venv\Scripts\python.exe -m pip install -e . --group dev
-uv run alembic upgrade head   # or: .\.venv\Scripts\alembic.exe upgrade head
-uv run python -m app.cli serve
-
-# Terminal 2 — Worker (from backend/, optional in M0–M7)
-uv run python -m app.scheduler.worker
-
-# Terminal 3 — Frontend UI (from frontend/)
-npm ci
-npm run dev
-
-# Optional — Chrome MV3 Extension ("Save to GetSwydd" & Apply Kit Autofill)
-cd extension
-npm ci
-npm test
-npm run build   # Outputs unpacked bundle to extension/.output/chrome-mv3 (load in chrome://extensions)
+git clone <repo-url> && cd GetSwydd
+cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
+docker compose up --build
 ```
 
-Local URLs:
-- **Frontend UI:** http://localhost:3000 (Design Styleguide: http://localhost:3000/styleguide)
-- **Backend API & Docs:** http://localhost:8000/api/v1/health | http://localhost:8000/api/v1/ready | http://localhost:8000/api/docs
-- **Mailpit Web Inbox:** http://localhost:8025
-- **PostgreSQL + pgvector:** `localhost:5432` (`getswydd` / `getswydd`, plus isolated `getswydd_test` DB for tests)
+| Service | URL |
+|---|---|
+| Web app | http://localhost:3000 |
+| API docs | http://localhost:8000/api/docs |
+| Email inbox (development) | http://localhost:8025 |
+
+The first start builds the images, applies migrations, downloads the embedding model into the image cache, and loads synthetic demo data.
+
+**Demo accounts** (synthetic data only):
+
+No default credentials are hardcoded or auto-seeded in the repository yet. To try the app locally with synthetic data:
+
+| Role | Email | Password | How to create / populate |
+|---|---|---|---|
+| Candidate | Any synthetic address (e.g. `student.demo@example.edu`) | Chosen at signup | Register at `http://localhost:3000/signup`, verify via Mailpit (`http://localhost:8025`), and upload `frontend/tests/.fixtures/sample-resume.pdf`. Seed sample roles & alerts with `cd backend && uv run python -m app.cli ingest --source manual_csv`, `uv run python -m app.cli match`, and `uv run python -m app.cli seed-dev-notifications --email student.demo@example.edu`. |
+| Admin | — | — | Role-based admin accounts and audit-log UI (`R4`) are not in `main` yet. |
+
+### Running without Docker for the app
+
+```bash
+docker compose up -d postgres mailpit
+cd backend && uv sync --all-groups && uv run alembic upgrade head && uv run python -m app.cli serve
+cd backend && uv run python -m app.scheduler.worker        # worker (second terminal)
+cd frontend && npm ci && npm run dev                        # web app (third terminal)
+cd extension && npm ci && npm run build                     # load extension/.output/chrome-mv3 in chrome://extensions
+```
 
 ---
 
-## Testing, UI QA & Maintenance
+## Configuration
 
-- Integration tests run against `TEST_DATABASE_URL` (default `getswydd_test`), **never** the dev database `getswydd`.
-- `docker-compose.yml` creates `getswydd_test` on fresh initialization via `infra/postgres/init-test-db.sql`, and `backend/tests/conftest.py` auto-creates missing `*_test` databases while refusing to run `drop_all()` unless the target database name ends with `_test`.
-- Verification commands (from repository root via `make`, or run directly inside `backend/` & `frontend/` if `make` is not installed):
-  - `make lint` — Python `ruff check`, `ruff format --check`, `mypy`, plus frontend `eslint` and `tsc`
-  - `make test` — Full backend unit + Postgres integration suite (`pytest -v`) and frontend Vitest suite
-  - `make ui-check` — Generates PDF/DOCX test fixtures and runs Playwright visual/Axe QA + Lighthouse mobile audit (requires built/running servers; for production CSP & Lighthouse, start `uvicorn` + `next start` or point `PLAYWRIGHT_BASE_URL`)
-  - `make eval` — Runs synthetic offline evaluation suite (`run_eval`, `deadline_eval`, `match_eval --mode local`, and `autofill_eval --mode local`)
-  - Demo walkthrough & Q&A notes: [Demo Script](docs/demo-script.md)
-  - `cd backend && uv run python -m app.cli cleanup-retention --dry-run` — Previews 30-day unconfirmed resume and 90-day stale match cleanup before enabling `ENABLE_DAILY_RETENTION_CLEANUP=true`
+Copy `.env.example` to `.env`. The essential variables:
+
+| Variable | Purpose |
+|---|---|
+| `APP_ENV` | `development` or `production` |
+| `DATABASE_URL` | PostgreSQL connection string |
+| `JWT_SECRET` | Signing secret for sessions |
+| `GROQ_API_KEY` | LLM provider key (turn on zero data retention in the Groq console) |
+| `GEMINI_TIER` | Keep `free`: Gemini is blocked for real user data |
+| `APPLICATION_DATA_ENCRYPTION_KEY` | 256-bit key for encrypted phone and address (required in production) |
+| `APPLICATION_APPROVAL_HMAC_KEY` | Key for approval-log digests |
+| `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | Job API credentials |
+| `SMTP_HOST`, `SMTP_PORT`, `EMAIL_FROM` | Email delivery (Mailpit locally) |
+| `ALLOWED_ORIGINS`, `EXTENSION_ALLOWED_ORIGINS` | CORS and the exact extension origin |
+| `TAILOR_USE_FAKE_IN_DEV` | Use the offline fake LLM so local testing never spends quota |
+| `ENABLE_GMAIL_SEND` | Keep `false`: the app only opens a prefilled Gmail draft |
+
+All other settings have safe defaults and comments in `.env.example`. Secrets are read only from `.env`, which is git-ignored.
 
 ---
 
-## Production Proxy & Rate-Limiting Note
+## Testing
 
-- Next.js `rewrites()` does not overwrite `X-Forwarded-For`, so `frontend/src/proxy.ts` strips client-supplied `x-forwarded-for` headers on `/api/v1/*` whenever `TRUST_UPSTREAM_PROXY` is unset/`false`, and FastAPI `TRUSTED_PROXY_IPS` defaults to empty (`""`).
-- In production, terminate TLS behind a reverse proxy (Nginx/Caddy/load balancer) that **overwrites** `X-Forwarded-For` with the true peer IP (`proxy_set_header X-Forwarded-For $remote_addr;` in Nginx), set `TRUST_UPSTREAM_PROXY=true` on the Next.js server, and set `TRUSTED_PROXY_IPS` on FastAPI to include the IP address that FastAPI sees as its direct TCP peer (usually `127.0.0.1,::1` where Next.js runs on the same host, or the reverse proxy's internal IP if routing `/api/v1/*` directly to FastAPI), so the forwarded client IP is honored instead of falling back to the proxy's peer address.
+| Command | What it runs |
+|---|---|
+| `make test` | Backend unit and Postgres integration tests, frontend Vitest, extension tests |
+| `make lint` | `ruff`, `mypy`, `eslint`, `tsc` |
+| `make eval` | Offline evaluations: extraction, deadlines, matching, search, tailoring, autofill |
+| `make ui-check` | Playwright visual and accessibility tests, plus a Lighthouse mobile audit |
+| `cd backend && uv run pytest --cov=app --cov-report=term-missing` | Coverage report |
+| `cd backend && uv run python scripts/perf_search.py --concurrency 20 --rounds 3` | Search load test |
+
+Integration tests run only against a separate `*_test` database and refuse to touch the development database.
 
 ---
 
-## Documentation
-- [Phase 1 Kickoff Brief](docs/PROJECT_BRIEF.md)
-- [Standing Rules](AGENTS.md)
-- [Architecture Decisions](docs/decisions.md)
-- [Data Model](docs/data-model.md)
-- [Prompt Registry](docs/prompts.md)
-- [Verified Stack Research](docs/research.md)
-- [Job Sources & Compliance](docs/sources.md)
-- [Design System](docs/design-system.md)
-- [Privacy & Third-Party LLM Disclosures](docs/privacy.md)
-- [Phase 2 Extension Points](docs/phase2-extension-points.md)
+## Project structure
+
+```text
+backend/            FastAPI app, scheduler worker, migrations, evaluations
+  app/resume/         upload, text extraction, profile understanding
+  app/jobs/           source adapters, normalisation, enrichment, source policy
+  app/matching/       filters, scoring, re-ranking, explanations
+  app/search/         natural-language parser, saved searches, alerts
+  app/tailoring/      facts, selector, verifier, ATS score, DOCX/PDF export
+  app/apply_kit/      answers, encryption, approval log
+  app/notifications/  in-app and email delivery rules
+  app/scheduler/      daily pipeline and worker
+  evals/              offline evaluation suites
+frontend/           Next.js app (marketing, auth, app screens, i18n)
+extension/          Chrome MV3 extension (Save and Autofill)
+docs/               decisions, data model, privacy, sources, checkpoints
+infra/              database initialisation
+```
+
+---
+
+## User feedback
+
+We tested GetSwydd with `[FILL: N]` students from `[FILL: group]` using test accounts and sample data.
+
+| What testers did | What we saw | What we changed |
+|---|---|---|
+| `[FILL]` | `[FILL]` | `[FILL]` |
+| `[FILL]` | `[FILL]` | `[FILL]` |
+| `[FILL]` | `[FILL]` | `[FILL]` |
+
+> "`[FILL: one real quote, with permission]`" , student tester
+
+Testers agreed to take part, and no real personal data is stored in this repository or its demo data.
+
+---
+
+## Limitations and roadmap
+
+We prefer to be clear about where the product stands.
+
+- **Demo-ready, not yet launch-ready.** Free-tier AI quotas support roughly 7 to 8 active students a day. Public launch needs a custom domain, production email (SPF, DKIM, DMARC), hosting, paid AI capacity and per-request CSP nonces.
+- **The keyword score is a proxy** and only rises when a student really has the skills.
+- **Voice cues depend on the device** having Telugu or Hindi voices.
+- **Scanned PDFs** are not read yet, and students are asked for a text PDF or DOCX.
+- **Not supported:** Internshala and Naukri (terms prohibit extraction). Unstop works through student capture only.
+- **Next:** AI drafts for custom application questions, sending email directly through Gmail OAuth (after Google verification), local OCR for scanned resumes, and more regional sources through partnerships.
+
+---
+
+## Team and credits
+
+| Member | Role | Main contribution |
+|---|---|---|
+| Nithilan Posani | Team Leader & Backend Dev | Backend |
+| Neo Seelam | Frontend Dev | Frontend |
+| Pepakayala Bakht Singh | Security & DevOps | DevOps |
+| Koppala Devi Sri Charan | QA & Testing Engineer | QA |
+| Yasmeen Mohammad | AI-ML Developer | AI-ML |
+| Arava Deevena | Documentation | Documentation |
+
+**How it was built.** Every architectural choice is recorded as a decision in [docs/decisions.md](docs/decisions.md), each milestone ended with a checkpoint document and a human review, and each major feature has an offline evaluation with pass criteria. We used an AI coding assistant (Antigravity) under human direction and review.
+
+**Credits.** Job data from public Greenhouse and Lever boards and **Jobs by Adzuna**. Embeddings by `BAAI/bge-small-en-v1.5` (MIT license).
+
+**Documentation:** [Decisions](docs/decisions.md) · [Data model](docs/data-model.md) · [Privacy](docs/privacy.md) · [Sources](docs/sources.md) · [Prompt registry](docs/prompts.md) · [Design system](docs/design-system.md) · [Demo script](docs/demo-script.md) · [Standing rules](AGENTS.md)
+
+---
+
+## Appendix: HackWithAditya 2026 submission
+
+GetSwydd was extended during HackWithAditya 2026 (Team Shadow Garden, HWA26-VLAU). The repository is tagged `phase2-final`. Where each hackathon requirement lives:
+
+| Requirement | Where |
+|---|---|
+| R1 Natural-language job search | [Feature 4](#4-natural-language-search-and-saved-searches) · [checkpoint](docs/checkpoints/HW-R1-nl-search.md) |
+| R2 Grounded tailored applications | [Feature 5](#5-grounded-tailored-resume-and-cover-letter) · [checkpoint](docs/checkpoints/HW-R2-grounded-tailoring.md) |
+| R3 Application tracker | [Feature 7](#7-application-tracker) |
+| R4 Role-based access and protection of resumes | [Feature 10](#10-security-roles-and-your-data) |
+| R5 Telugu, Hindi and accessibility | [Feature 9](#9-multilingual-and-accessible) · [checkpoint](docs/checkpoints/HW-R5-i18n-accessibility.md) |
+| NFR Performance, tests, one-command setup | [Quick start](#quick-start) · [Testing](#testing) · [Measured quality](#measured-quality) |
