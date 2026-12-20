@@ -231,8 +231,9 @@ async def test_verify_resend_reset_and_me_endpoints(pg_client: AsyncClient) -> N
         to_email: str,
         full_name: str,
         raw_token: str,
+        ui_language: str = "en",
     ) -> None:
-        del self, user_id, to_email, full_name
+        del self, user_id, to_email, full_name, ui_language
         captured_tokens.append(raw_token)
 
     async def _fake_send_reset(
@@ -242,8 +243,9 @@ async def test_verify_resend_reset_and_me_endpoints(pg_client: AsyncClient) -> N
         to_email: str,
         full_name: str,
         raw_token: str,
+        ui_language: str = "en",
     ) -> None:
-        del self, user_id, to_email, full_name
+        del self, user_id, to_email, full_name, ui_language
         captured_tokens.append(raw_token)
 
     with patch(
