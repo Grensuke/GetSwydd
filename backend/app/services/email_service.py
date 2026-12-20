@@ -7,6 +7,7 @@ from uuid import UUID
 import aiosmtplib
 
 from app.core.config import Settings
+from app.core.i18n import AUTH_EMAIL_STRINGS, UiLang, normalize_ui_lang
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -14,6 +15,7 @@ logger = get_logger(__name__)
 
 def _render_html_card(
     *,
+    lang: UiLang = "en",
     title: str,
     greeting: str,
     intro: str,
@@ -22,21 +24,25 @@ def _render_html_card(
     footer: str,
 ) -> str:
     """Render a minimal, mobile-friendly HTML transactional email card."""
-    font_stack = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    font_stack = (
+        "'Noto Sans Telugu', 'Noto Sans Devanagari', -apple-system, "
+        "BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    )
     card_style = (
         "max-width:520px; margin:0 auto; background:#FFFFFF; "
         "border:1px solid #E6E8EF; border-radius:12px; padding:24px;"
     )
     btn_style = (
-        "display:inline-block; background:#4F46E5; color:#FFFFFF; text-decoration:none; "
+        "display:inline-block; background:#183F60; color:#FFFFFF; text-decoration:none; "
         "padding:10px 18px; border-radius:8px; font-size:14px; font-weight:500;"
     )
     return (
-        "<!doctype html><html>"
-        f'<body style="font-family:{font_stack}; background:#FAFAFB; color:#0F1222; padding:24px;">'
+        f'<!doctype html><html lang="{lang}">'
+        f'<body style="font-family:{font_stack}; background:#FAFAFB; color:#0F1222; '
+        'padding:24px; line-height:1.55;">'
         f'<div style="{card_style}">'
         f'<p style="font-size:16px; font-weight:600; margin:0 0 12px;">{escape(title)}</p>'
-        '<p style="font-size:14px; color:#5B6178; line-height:1.5; margin:0 0 20px;">'
+        '<p style="font-size:14px; color:#5B6178; line-height:1.6; margin:0 0 20px;">'
         f"{escape(greeting)}, {escape(intro)}</p>"
         f'<a href="{escape(cta_url)}" style="{btn_style}">{escape(cta_label)}</a>'
         f'<p style="font-size:12px; color:#5B6178; margin:20px 0 0;">{escape(footer)}</p>'
@@ -57,33 +63,32 @@ class EmailService:
         to_email: str,
         full_name: str,
         raw_token: str,
+        ui_language: str = "en",
     ) -> None:
         """Send an email verification link asynchronously without raising to callers."""
+        lang = normalize_ui_lang(ui_language)
+        copy = AUTH_EMAIL_STRINGS[lang]
         base_url = self.settings.next_public_app_url.rstrip("/")
         verify_url = f"{base_url}/verify?token={raw_token}"
-        subject = "Verify your GetSwydd email"
+        subject = copy["verify_subject"]
         first_name = full_name.split()[0] if full_name.strip() else "there"
         hours = self.settings.verify_token_hours
+        greeting = copy["greeting"].format(name=first_name)
+        footer_text = copy["verify_footer"].format(hours=hours)
         text_body = (
-            f"Hi {full_name},\n\n"
-            "Verify your email address to enable deadline reminders and daily digests:\n"
+            f"{copy['greeting'].format(name=full_name)},\n\n"
+            f"{copy['verify_text_lead']}\n"
             f"{verify_url}\n\n"
-            f"This link expires in {hours} hours.\n"
-            "If you didn't sign up for GetSwydd, you can safely ignore this email.\n"
+            f"{footer_text}\n"
         )
         html_body = _render_html_card(
+            lang=lang,
             title=subject,
-            greeting=f"Hi {first_name}",
-            intro=(
-                "confirm your email address to receive deadline reminders "
-                "and daily opportunity digests."
-            ),
-            cta_label="Verify email address",
+            greeting=greeting,
+            intro=copy["verify_intro"],
+            cta_label=copy["verify_cta"],
             cta_url=verify_url,
-            footer=(
-                f"This link expires in {hours} hours. "
-                "If you did not create a GetSwydd account, ignore this email."
-            ),
+            footer=footer_text,
         )
         await self._send_safe(
             user_id=user_id,
@@ -101,27 +106,33 @@ class EmailService:
         to_email: str,
         full_name: str,
         raw_token: str,
+        ui_language: str = "en",
     ) -> None:
         """Send a one-time password reset link asynchronously without raising to callers."""
+        lang = normalize_ui_lang(ui_language)
+        copy = AUTH_EMAIL_STRINGS[lang]
         base_url = self.settings.next_public_app_url.rstrip("/")
         reset_url = f"{base_url}/reset-password?token={raw_token}"
-        subject = "Reset your GetSwydd password"
+        subject = copy["reset_subject"]
         first_name = full_name.split()[0] if full_name.strip() else "there"
         minutes = self.settings.reset_token_minutes
+        greeting = copy["greeting"].format(name=first_name)
+        footer_text = copy["reset_footer"].format(minutes=minutes)
         text_body = (
-            f"Hi {full_name},\n\n"
-            "Use this one-time link to reset your GetSwydd password:\n"
+            f"{copy['greeting'].format(name=full_name)},\n\n"
+            f"{copy['reset_text_lead']}\n"
             f"{reset_url}\n\n"
-            f"This link expires in {minutes} minutes.\n"
-            "If you didn't request a password reset, you can safely ignore this email.\n"
+            f"{footer_text}\n"
+            f"{copy['reset_text_ignore']}\n"
         )
         html_body = _render_html_card(
+            lang=lang,
             title=subject,
-            greeting=f"Hi {first_name}",
-            intro="click below to choose a new password for your GetSwydd account.",
-            cta_label="Reset password",
+            greeting=greeting,
+            intro=copy["reset_intro"],
+            cta_label=copy["reset_cta"],
             cta_url=reset_url,
-            footer=f"This link expires in {minutes} minutes.",
+            footer=footer_text,
         )
         await self._send_safe(
             user_id=user_id,

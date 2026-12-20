@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 _VALID_TIMEZONES = available_timezones()
 
+UiLanguage = Literal["en", "te", "hi"]
+
 
 def _validate_timezone_str(tz: str) -> str:
     cleaned = tz.strip()
@@ -25,6 +27,8 @@ class UserPublic(BaseModel):
     full_name: str
     timezone: str
     role: Literal["candidate", "admin"] = "candidate"
+    ui_language: UiLanguage = "en"
+    onboarding_completed_at: datetime | None = None
     email_verified: bool
     consent_version: str
     consent_at: datetime
@@ -40,6 +44,7 @@ class SignupRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(min_length=2, max_length=160)
     timezone: str = Field(default="Asia/Kolkata", max_length=64)
+    ui_language: UiLanguage = "en"
     consent_accepted: bool
 
     @field_validator("timezone")
@@ -97,6 +102,8 @@ class UpdateMeRequest(BaseModel):
 
     full_name: str | None = Field(default=None, min_length=2, max_length=160)
     timezone: str | None = Field(default=None, max_length=64)
+    ui_language: UiLanguage | None = None
+    onboarding_completed: bool | None = None
 
     @field_validator("timezone")
     @classmethod

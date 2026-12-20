@@ -10,6 +10,7 @@ from app.core.locations import normalize_city_list
 
 OpportunityType = Literal["internship", "job"]
 NotificationChannel = Literal["inapp", "email"]
+UiLanguage = Literal["en", "te", "hi"]
 ALLOWED_REMINDER_DAYS = frozenset({1, 2, 3, 5, 7})
 
 DEFAULT_OPPORTUNITY_TYPES: list[OpportunityType] = ["internship", "job"]
@@ -83,6 +84,7 @@ class PreferencesPublic(BaseModel):
     deadline_reminder_days: list[int]
     quiet_hours_start: str | None
     quiet_hours_end: str | None
+    ui_language: UiLanguage = "en"
     updated_at: datetime | None
 
 
@@ -103,6 +105,7 @@ class PreferencesUpdate(BaseModel):
     deadline_reminder_days: list[int] = Field(default_factory=lambda: [3, 1], max_length=5)
     quiet_hours_start: str | None = None
     quiet_hours_end: str | None = None
+    ui_language: UiLanguage | None = None
 
     @field_validator("opportunity_types")
     @classmethod

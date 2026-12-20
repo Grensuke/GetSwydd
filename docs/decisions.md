@@ -675,3 +675,24 @@
   3. **Shared-Only Moderation & Zero-PII Audit Log:** Candidates may open at most one open `job_flags` report per shared job (`visibility = 'shared'`), rate-limited (`429`), while private captures are rejected. Admin endpoints expose only aggregate stats, shared job flags, and read-only zero-PII `audit_events` (`login`, `logout`, `resume_upload`, `account_export`, `account_deleted`, `apply_kit_mark_applied`, `tracker_stage_changed`, `flag_created`, `admin_flag_resolved`, `admin_job_flagged`, `admin_job_deactivated`, `admin_role_seeded`) — never resumes, profiles, answers, or emails.
 - **Why:** Protects student resume/Apply-Kit privacy even from privileged operators while giving moderators clean tooling to deactivate expired/broken/spam shared postings.
 - **Alternatives rejected:** Hardcoding default admin credentials in migrations/code; allowing admins to browse student resumes; allowing flags on private student-captured jobs.
+
+---
+
+## ADR-058: Multilingual UI (`en` | `te` | `hi`), Cookie-Based `next-intl`, Local Noto Fonts, Audio/Voice Alert Cues & Replayable Onboarding (`2026-12-20`)
+
+- **Status:** Accepted (`2026-12-20`, Hackathon Task R5)
+- **Date:** 2026-12-20
+- **Extends:** `ADR-005` (Auth), `ADR-011` (Design System), `ADR-036` (Notifications), `ADR-049` (No runtime paid/free LLM translation)
+- **Decision:**
+  1. **Cookie-Based `next-intl` Without URL Prefixes:** Use `next-intl@4.17.4` with `NEXT_LOCALE` (`en` | `te` | `hi`, plus dev/test pseudo-locale `qps` enabled only in non-production builds or explicit `ENABLE_PSEUDO_LOCALE=true`) so existing routes (`/dashboard`, `/matches`, `/search`, `/tracker`, etc.), OAuth/email links, and E2E tests keep their exact URLs. Persist authenticated choice on `users.ui_language` (`CHECK (ui_language IN ('en', 'te', 'hi'))`, default `'en'`) via migration `0026_hw_r5_i18n_onboarding`, sync via `/api/v1/me` and `/api/v1/preferences`, include in `GET /api/v1/me/export`, and remove cleanly on `DELETE /api/v1/me`.
+  2. **Bundled Message Catalogs & Zero Runtime Translation:** Store compile-time JSON catalogs in `frontend/src/messages/{en,te,hi}.json` (namespaced per screen/feature, loading only the active locale in `getRequestConfig`), migrating isolated string dictionaries (`search-strings`, `tailoring-strings`, `tracker-strings`, etc.). No external or LLM translation runs at runtime. Dates, numbers, INR compensation, IST timestamps, and relative times format via `Intl` with `en-IN` / `te-IN` / `hi-IN` using Latin digits (`-u-nu-latn`).
+  3. **Self-Hosted Subsetted Noto Fonts (OFL, `font-src 'self'`):** Bundle subsetted `@fontsource/noto-sans-telugu` (`5.3.1`) and `@fontsource/noto-sans-devanagari` (`5.3.2`) `.woff2` weights under `frontend/src/fonts/` via `next/font/local` with tuned line-heights (`>= 1.55` for body in `te`/`hi`) so CSP remains `font-src 'self'` with zero external requests.
+  4. **Documented English-Only Exceptions (Labeled `"Generated in English"`):**
+     - Raw scraped/ingested/captured job postings, employer/company names, and user-entered custom text stay in their source language with `lang="en"` spans inside Telugu/Hindi prose.
+     - LLM-written match explanations, tailored resume bullets, tailored cover letter text, and `.docx`/`.pdf`/`.md`/`.txt` tailoring exports stay English and carry a localized `"Generated in English"` badge. Deterministic matching reasons (`reasons` / red-flag keys) and notification/auth emails localize into `user.ui_language`.
+     - `/privacy` and `/terms` render a localized plain-language summary banner at the top while keeping binding English clauses intact.
+     - `/admin` moderation chrome translates key headings/actions or falls back to English internal operator logs (`audit_events` event codes stay canonical).
+  5. **Central Alert Cue System & Replayable 5-Step Onboarding:** Implement Web Audio oscillator tones (user-gesture initialized, volume-limited) + `speechSynthesis` (`en-IN` / `te-IN` / `hi-IN`, voice availability check, 160-char cap, navigation cancel, explicit opt-in default off persisted locally + reachable from Settings and AppShell header, `aria-live` announcements, per-minute anti-spam cap). Persist first-run onboarding completion in `users.onboarding_completed_at` and allow unlimited replay from Settings and the user menu.
+- **Why:** Delivers genuine English, Telugu, and Hindi accessibility on low-end 360 px mobile viewports and desktop without breaking existing URLs, leaking PII to external translation APIs, or weakening CSP.
+- **Alternatives rejected:** Path-prefixed `[locale]/...` routing (breaks existing bookmarks, tests, and email links); Google Fonts CDN (blocked by `font-src 'self'` CSP); runtime LLM translation of static UI chrome (slow, costly, non-deterministic).
+

@@ -35,6 +35,12 @@ class User(UUIDMixin, TimestampMixin, Base):
     role: Mapped[str] = mapped_column(
         String(16), nullable=False, default="candidate", server_default=text("'candidate'")
     )
+    ui_language: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="en", server_default=text("'en'")
+    )
+    onboarding_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     consent_version: Mapped[str] = mapped_column(String(32), nullable=False)
     consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -57,6 +63,7 @@ class User(UUIDMixin, TimestampMixin, Base):
 
     __table_args__ = (
         CheckConstraint("role IN ('candidate', 'admin')", name="ck_users_role"),
+        CheckConstraint("ui_language IN ('en', 'te', 'hi')", name="ck_users_ui_language"),
         Index("uq_users_email_lower", text("LOWER(email)"), unique=True),
         Index("ix_users_active", "is_active"),
         Index("ix_users_role", "role"),

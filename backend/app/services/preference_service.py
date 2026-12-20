@@ -13,12 +13,21 @@ from app.schemas.preference import (
     OpportunityType,
     PreferencesPublic,
     PreferencesUpdate,
+    UiLanguage,
     format_time_hhmm,
     parse_hhmm_to_time,
 )
 
 
-def _row_to_public(row: Preference) -> PreferencesPublic:
+def _normalize_ui_lang(lang: str) -> UiLanguage:
+    if lang == "te":
+        return "te"
+    if lang == "hi":
+        return "hi"
+    return "en"
+
+
+def _row_to_public(row: Preference, *, ui_language: str = "en") -> PreferencesPublic:
     opp_types = [t for t in row.opportunity_types if t in ("internship", "job")]
     channels = [c for c in row.notification_channels if c in ("inapp", "email")]
     return PreferencesPublic(
@@ -36,6 +45,7 @@ def _row_to_public(row: Preference) -> PreferencesPublic:
         deadline_reminder_days=list(row.deadline_reminder_days),
         quiet_hours_start=format_time_hhmm(row.quiet_hours_start),
         quiet_hours_end=format_time_hhmm(row.quiet_hours_end),
+        ui_language=_normalize_ui_lang(ui_language),
         updated_at=row.updated_at,
     )
 
@@ -49,8 +59,9 @@ class PreferenceService:
     async def get_preferences(self, user_id: UUID) -> PreferencesPublic:
         """Pure read: return saved preferences or hydrated defaults without writing to DB."""
         row = await self.repo.get_for_user(user_id)
+        ui_language = await self.repo.get_user_ui_language(user_id)
         if row is not None:
-            return _row_to_public(row)
+            return _row_to_public(row, ui_language=ui_language)
 
         opp_types: list[OpportunityType] = list(DEFAULT_OPPORTUNITY_TYPES)
         channels: list[NotificationChannel] = list(DEFAULT_NOTIFICATION_CHANNELS)
@@ -69,6 +80,7 @@ class PreferenceService:
             deadline_reminder_days=list(DEFAULT_REMINDER_DAYS),
             quiet_hours_start=None,
             quiet_hours_end=None,
+            ui_language=_normalize_ui_lang(ui_language),
             updated_at=None,
         )
 
@@ -97,6 +109,11 @@ class PreferenceService:
             quiet_hours_start=parse_hhmm_to_time(payload.quiet_hours_start),
             quiet_hours_end=parse_hhmm_to_time(payload.quiet_hours_end),
         )
+        if payload.ui_language is not None:
+            await self.repo.update_user_ui_language(user_id, payload.ui_language)
+            effective_lang: UiLanguage = payload.ui_language
+        else:
+            effective_lang = _normalize_ui_lang(await self.repo.get_user_ui_language(user_id))
         await self.repo.add_audit_event(
             user_id=user_id,
             event="preferences_update",
@@ -105,7 +122,8 @@ class PreferenceService:
                 "location_count": len(payload.locations),
                 "role_count": len(payload.desired_roles),
                 "remote_ok": payload.remote_ok,
+                "ui_language": effective_lang,
             },
         )
         await self.repo.session.commit()
-        return _row_to_public(row)
+        return _row_to_public(row, ui_language=effective_lang)

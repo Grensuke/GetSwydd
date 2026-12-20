@@ -102,6 +102,14 @@ class SignupResult:
     raw_verify_token: str
 
 
+def _normalize_ui_language(raw: str | None) -> Literal["en", "te", "hi"]:
+    if raw == "te":
+        return "te"
+    if raw == "hi":
+        return "hi"
+    return "en"
+
+
 def _to_public(user: User) -> UserPublic:
     role_val: Literal["candidate", "admin"] = "admin" if user.role == "admin" else "candidate"
     return UserPublic(
@@ -110,6 +118,8 @@ def _to_public(user: User) -> UserPublic:
         full_name=user.full_name,
         timezone=user.timezone,
         role=role_val,
+        ui_language=_normalize_ui_language(user.ui_language),
+        onboarding_completed_at=user.onboarding_completed_at,
         email_verified=user.email_verified,
         consent_version=user.consent_version,
         consent_at=user.consent_at,
@@ -148,6 +158,7 @@ class AuthService:
             full_name=payload.full_name,
             timezone=payload.timezone,
             role="candidate",
+            ui_language=_normalize_ui_language(payload.ui_language),
             email_verified=False,
             consent_version=self.settings.consent_version,
             consent_at=now,
@@ -404,12 +415,25 @@ class AuthService:
         await self.repo.session.commit()
 
     async def update_me(self, user: User, payload: UpdateMeRequest) -> UserPublic:
-        """Update authenticated user's full_name or timezone."""
+        """Update authenticated user's full_name, timezone, ui_language, or onboarding status."""
         if payload.full_name is not None:
             user.full_name = payload.full_name
         if payload.timezone is not None:
             user.timezone = payload.timezone
-        await self.repo.add_audit_event(user_id=user.id, event="profile_update")
+        if payload.ui_language is not None:
+            user.ui_language = _normalize_ui_language(payload.ui_language)
+        if payload.onboarding_completed is True and user.onboarding_completed_at is None:
+            user.onboarding_completed_at = datetime.now(UTC)
+        elif payload.onboarding_completed is False:
+            user.onboarding_completed_at = None
+        await self.repo.add_audit_event(
+            user_id=user.id,
+            event="profile_update",
+            meta_json={
+                "ui_language": user.ui_language,
+                "onboarding_completed": user.onboarding_completed_at is not None,
+            },
+        )
         await self.repo.session.commit()
         return _to_public(user)
 

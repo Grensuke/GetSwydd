@@ -353,3 +353,25 @@ Total organization-wide ceiling on Groq free plan: **200,000 TPD** (`8,000 TPM` 
 - **React Bits `Grainient` (`https://reactbits.dev/r/Grainient-TS-TW.json`, fetched & verified `2026-12-19`):**
   - Pure React 19 + WebGL2 dual-pass shader (`FIELD` OKLab color interpolation + `COMPOSITE` film-grain overlay) with **zero new npm packages**.
   - Verified props used on `/dashboard`: `colors: string[]`, `angle: number`, `flow: number`, `silk: number`, `grainAmount: number`, `speed: number`, `contrast: number`, `stir: number`, `clickSwirl: boolean`. Respects `prefers-reduced-motion: reduce` natively inside its animation loop and degrades cleanly to a solid `#183f60` fallback when WebGL2 is unavailable (e.g., `jsdom`).
+
+---
+
+## 16. Hackathon Task R5 (`hw/r5-i18n-a11y`) i18n, Fonts & Accessibility Stack Verification (`2026-12-20`)
+
+- **`next-intl` (`4.17.4`, MIT, `https://next-intl.dev/docs/getting-started/app-router/without-i18n-routing`):**
+  - Installed cleanly alongside `next@16.x` (`npm install next-intl`).
+  - Verified plugin export in `next-intl/plugin` (`createNextIntlPlugin` wrapping `next.config.ts`, pointed at `./src/i18n/request.ts`).
+  - Verified server exports in `next-intl/server`: `getRequestConfig`, `getLocale`, `getMessages`, `getTranslations`, `getFormatter` for App Router cookie-based (`NEXT_LOCALE`) localization without URL path prefixes.
+  - Client usage: `NextIntlClientProvider`, `useTranslations`, `useLocale`, `useFormatter` with ICU placeholders and `{count, plural, ...}`.
+- **Self-Hosted Noto Fonts (`@fontsource/noto-sans-telugu@5.3.1`, `@fontsource/noto-sans-devanagari@5.3.2`, SIL Open Font License 1.1):**
+  - Subsetted `.woff2` weights (`400`, `500`, `600`, `700` for `telugu` and `devanagari` subsets, `35–53 KB` per weight) copied from `node_modules/@fontsource/.../files/` into `frontend/src/fonts/` (with `OFL-LICENSE.txt`) and loaded via `next/font/local` in `frontend/src/app/layout.tsx` (`--font-noto-telugu`, `--font-noto-devanagari`).
+  - Fully complies with `Content-Security-Policy: font-src 'self'` (zero external font CDNs at runtime).
+- **`eslint-plugin-i18next` (`6.1.5`, MIT, `https://github.com/edvardchen/eslint-plugin-i18next`):**
+  - Installed via `npm install -D eslint-plugin-i18next`.
+  - Inspected `node_modules/eslint-plugin-i18next/lib/options/defaults.js`: ESLint 9 flat config uses `i18next/no-literal-string` with `{ mode: "jsx-text-only", "jsx-attributes": { exclude: [...] }, words: { exclude: [...] }, callees: { exclude: [...] } }`.
+- **Browser Alert Cues (`Web Audio API` + `window.speechSynthesis`):**
+  - Zero external audio assets; Web Audio `AudioContext` is constructed lazily only on/after an explicit user gesture (`Test voice`, toggle click, button click) with bounded gain (`<= 0.12`).
+  - `window.speechSynthesis` uses BCP 47 tags `en-IN`, `te-IN`, and `hi-IN`, listens to `voiceschanged` for asynchronous voice enumeration, picks matching voices cleanly, cancels pending speech on route change or toggle-off, caps spoken strings at ~160 chars, and surfaces a non-blocking localized note when no voice exists for the active locale on the host OS.
+- **Mobile Lighthouse Verification (`frontend/scripts/lighthouse-audit.mjs`):**
+  - Uses Playwright Chromium + `lighthouse` (`13.7.0`/`13.9.1` verified on npm `2026-12-20`) with mobile emulation (`--only-categories=performance,accessibility,best-practices`).
+

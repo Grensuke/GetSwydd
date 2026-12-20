@@ -4,12 +4,12 @@ from datetime import UTC, datetime, time
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.preference import Preference
-from app.db.models.user import AuditEvent
+from app.db.models.user import AuditEvent, User
 
 
 class PreferenceRepository:
@@ -22,6 +22,17 @@ class PreferenceRepository:
         """Pure read returning saved preferences for user_id, or None."""
         stmt = select(Preference).where(Preference.user_id == user_id)
         return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def get_user_ui_language(self, user_id: UUID) -> str:
+        """Return persisted UI language ('en'|'te'|'hi') for user_id."""
+        stmt = select(User.ui_language).where(User.id == user_id)
+        lang = (await self.session.execute(stmt)).scalar_one_or_none()
+        return lang if lang in ("en", "te", "hi") else "en"
+
+    async def update_user_ui_language(self, user_id: UUID, ui_language: str) -> None:
+        """Persist validated UI language on users.ui_language."""
+        stmt = update(User).where(User.id == user_id).values(ui_language=ui_language)
+        await self.session.execute(stmt)
 
     async def upsert_for_user(
         self,

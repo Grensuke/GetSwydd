@@ -393,6 +393,10 @@ class AccountService:
                 "full_name": u.full_name,
                 "timezone": u.timezone,
                 "role": u.role,
+                "ui_language": u.ui_language,
+                "onboarding_completed_at": (
+                    u.onboarding_completed_at.isoformat() if u.onboarding_completed_at else None
+                ),
                 "email_verified": u.email_verified,
                 "consent_version": u.consent_version,
                 "consent_at": u.consent_at.isoformat(),

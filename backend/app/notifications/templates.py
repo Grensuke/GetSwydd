@@ -1,10 +1,16 @@
-"""Escaped, mobile-friendly HTML and plaintext email templates for M8 notifications."""
+"""Escaped, localized, mobile-friendly HTML and plaintext email templates for notifications."""
 
 from html import escape
-from typing import Any
 from urllib.parse import urlparse
 
 from app.core.config import Settings
+from app.core.i18n import (
+    NOTIFICATION_EMAIL_STRINGS,
+    UiLang,
+    format_days_phrase,
+    format_location_i18n,
+    normalize_ui_lang,
+)
 from app.db.models.notification import Notification
 from app.db.models.user import User
 
@@ -31,6 +37,7 @@ def _first_name(full_name: str) -> str:
 
 def _render_email_shell(
     *,
+    lang: UiLang,
     title: str,
     greeting: str,
     intro: str,
@@ -40,29 +47,34 @@ def _render_email_shell(
     settings_url: str,
     unsubscribe_url: str | None = None,
 ) -> str:
-    font_stack = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    copy = NOTIFICATION_EMAIL_STRINGS[lang]
+    font_stack = (
+        "'Noto Sans Telugu', 'Noto Sans Devanagari', -apple-system, "
+        "BlinkMacSystemFont, 'Segoe UI', sans-serif"
+    )
     card_style = (
         "max-width:560px; margin:0 auto; background:#FFFFFF; "
         "border:1px solid #E6E8EF; border-radius:12px; padding:24px;"
     )
     btn_style = (
-        "display:inline-block; background:#4F46E5; color:#FFFFFF; text-decoration:none; "
+        "display:inline-block; background:#183F60; color:#FFFFFF; text-decoration:none; "
         "padding:10px 18px; border-radius:8px; font-size:14px; font-weight:500;"
     )
     unsub_html = (
-        f' · <a href="{escape(unsubscribe_url, quote=True)}" style="color:#4F46E5;">Unsubscribe</a>'
+        f' · <a href="{escape(unsubscribe_url, quote=True)}" style="color:#183F60;">'
+        f"{escape(copy['unsubscribe'])}</a>"
         if unsubscribe_url
         else ""
     )
     return (
-        "<!doctype html><html>"
+        f'<!doctype html><html lang="{lang}">'
         f'<body style="font-family:{font_stack}; background:#FAFAFB; color:#0F1222; '
-        'margin:0; padding:24px;">'
+        'margin:0; padding:24px; line-height:1.55;">'
         f'<div style="{card_style}">'
-        '<p style="font-size:12px; font-weight:600; color:#4F46E5; '
+        '<p style="font-size:12px; font-weight:600; color:#183F60; '
         'letter-spacing:0.04em; text-transform:uppercase; margin:0 0 8px;">GetSwydd</p>'
         f'<h1 style="font-size:18px; font-weight:600; margin:0 0 10px;">{escape(title)}</h1>'
-        '<p style="font-size:14px; color:#5B6178; line-height:1.5; margin:0 0 16px;">'
+        '<p style="font-size:14px; color:#5B6178; line-height:1.6; margin:0 0 16px;">'
         f"{escape(greeting)}, {escape(intro)}</p>"
         f"{body_html}"
         '<div style="margin:20px 0 18px;">'
@@ -70,23 +82,11 @@ def _render_email_shell(
         f"{escape(cta_label)}</a></div>"
         '<p style="font-size:12px; color:#5B6178; border-top:1px solid #E6E8EF; '
         'padding-top:14px; margin:0;">'
-        "You are receiving this alert based on your GetSwydd preferences. "
-        f'<a href="{escape(settings_url, quote=True)}" style="color:#4F46E5;">'
-        f"Manage notification settings</a>{unsub_html}.</p>"
+        f"{escape(copy['footer_prefix'])} "
+        f'<a href="{escape(settings_url, quote=True)}" style="color:#183F60;">'
+        f"{escape(copy['manage_settings'])}</a>{unsub_html}.</p>"
         "</div></body></html>"
     )
-
-
-def _format_location(payload: dict[str, Any]) -> str:
-    loc = str(payload.get("location") or "").strip()
-    is_remote = bool(payload.get("is_remote"))
-    if loc and is_remote:
-        return f"{loc} (Remote ok)"
-    if loc:
-        return loc
-    if is_remote:
-        return "Remote (India eligible)"
-    return "India"
 
 
 def render_notification_email(
@@ -96,18 +96,23 @@ def render_notification_email(
     settings: Settings,
     unsubscribe_url: str | None = None,
 ) -> tuple[str, str, str]:
-    """Render (subject, text_body, html_body) safely with escaped payload strings."""
+    """Render (subject, text_body, html_body) in user.ui_language with escaped payloads."""
+    lang = normalize_ui_lang(getattr(user, "ui_language", "en"))
+    copy = NOTIFICATION_EMAIL_STRINGS[lang]
     base_url = settings.next_public_app_url.rstrip("/")
     settings_url = f"{base_url}/settings"
     payload = dict(notification.payload_json or {})
     first = _first_name(user.full_name)
-    footer_unsub_txt = f"\nUnsubscribe: {unsubscribe_url}" if unsubscribe_url else ""
+    greeting = copy["greeting"].format(name=first)
+    footer_unsub_txt = f"\n{copy['unsubscribe']}: {unsubscribe_url}" if unsubscribe_url else ""
 
     if notification.kind == "new_strong_match":
-        title = str(payload.get("title") or "New role match")
+        title = str(payload.get("title") or "Role match")
         company = str(payload.get("company") or "Company")
         score = int(round(float(payload.get("final_score") or 0)))
-        loc_text = _format_location(payload)
+        loc_text = format_location_i18n(
+            lang, str(payload.get("location") or ""), bool(payload.get("is_remote"))
+        )
         reasons = [str(r) for r in (payload.get("reasons") or [])[:2] if str(r).strip()]
         deadline = str(payload.get("deadline") or "").strip() or None
         detail_url = (
@@ -119,47 +124,51 @@ def render_notification_email(
             str(payload.get("apply_url")) if payload.get("apply_url") else None
         )
 
-        subject = f"Strong match ({score}%): {title} at {company}"
-        reason_lines_txt = (
-            "\n".join(f"- {r}" for r in reasons) or "- Matches your confirmed skills."
+        subject = copy["strong_subject"].format(score=score, title=title, company=company)
+        reason_lines_txt = "\n".join(f"- {r}" for r in reasons) or f"- {copy['default_reason']}"
+        deadline_line_txt = (
+            f"\n{copy['stated_deadline'].format(deadline=deadline)}" if deadline else ""
         )
-        deadline_line_txt = f"\nDeadline: {deadline}" if deadline else ""
-        apply_line_txt = f"\nApply directly: {apply_url}" if apply_url else ""
+        apply_line_txt = f"\n{copy['apply_directly']}: {apply_url}" if apply_url else ""
         text_body = (
-            f"Hi {first},\n\n"
-            f"We found a strong match for your profile:\n"
+            f"{greeting},\n\n"
+            f"{copy['strong_intro']}\n"
             f"{title} — {company} ({loc_text})\n"
-            f"Match score: {score}%{deadline_line_txt}\n\n"
-            f"Why it fits:\n{reason_lines_txt}\n\n"
-            f"View details: {detail_url}{apply_line_txt}\n\n"
-            f"Manage notification settings: {settings_url}{footer_unsub_txt}\n"
+            f"{copy['strong_fit_label'].format(score=score)}{deadline_line_txt}\n\n"
+            f"{copy['why_fits']}\n{reason_lines_txt}\n\n"
+            f"{copy['view_details']}: {detail_url}{apply_line_txt}\n\n"
+            f"{copy['manage_settings']}: {settings_url}{footer_unsub_txt}\n"
         )
 
         reason_items_html = "".join(
             f'<li style="margin:0 0 6px;">{escape(r)}</li>'
-            for r in (reasons or ["Matches your profile."])
+            for r in (reasons or [copy["default_reason"]])
         )
         deadline_html = (
             f'<p style="font-size:13px; color:#B45309; margin:8px 0 0;">'
-            f"Stated deadline: {escape(deadline)}</p>"
+            f"{escape(copy['stated_deadline'].format(deadline=deadline))}</p>"
             if deadline
             else ""
         )
         body_html = (
             '<div style="background:#F5F7FA; border-radius:8px; padding:14px 16px;">'
-            f'<p style="font-size:15px; font-weight:600; margin:0 0 4px;">{escape(title)}</p>'
-            f'<p style="font-size:13px; color:#5B6178; margin:0;">'
-            f"{escape(company)} · {escape(loc_text)} · {score}% fit</p>"
+            f'<p style="font-size:15px; font-weight:600; margin:0 0 4px;" lang="en">'
+            f"{escape(title)}</p>"
+            '<p style="font-size:13px; color:#5B6178; margin:0;">'
+            f'<span lang="en">{escape(company)}</span> · {escape(loc_text)} · '
+            f"{escape(copy['strong_fit_label'].format(score=score))}</p>"
             f"{deadline_html}"
-            '<ul style="font-size:13px; color:#0F1222; padding-left:18px; margin:12px 0 0;">'
+            '<ul style="font-size:13px; color:#0F1222; padding-left:18px; '
+            'margin:12px 0 0;" lang="en">'
             f"{reason_items_html}</ul></div>"
         )
         html_body = _render_email_shell(
+            lang=lang,
             title=subject,
-            greeting=f"Hi {first}",
-            intro="here is a new strong opportunity matching your confirmed profile:",
+            greeting=greeting,
+            intro=copy["strong_intro"],
             body_html=body_html,
-            cta_label="View match details",
+            cta_label=copy["strong_cta"],
             cta_url=detail_url,
             settings_url=settings_url,
             unsubscribe_url=unsubscribe_url,
@@ -167,14 +176,18 @@ def render_notification_email(
         return subject, text_body, html_body
 
     if notification.kind == "saved_search_match":
-        title = str(payload.get("title") or "New matching job")
+        title = str(payload.get("title") or "Role match")
         company = str(payload.get("company") or "Company")
         search_name = str(payload.get("search_name") or "Saved search")
         raw_score = payload.get("final_score")
         score_text = (
-            f"{int(round(float(raw_score)))}% fit" if raw_score is not None else "New match"
+            copy["strong_fit_label"].format(score=int(round(float(raw_score))))
+            if raw_score is not None
+            else copy["new_match"]
         )
-        loc_text = _format_location(payload)
+        loc_text = format_location_i18n(
+            lang, str(payload.get("location") or ""), bool(payload.get("is_remote"))
+        )
         reasons = [str(r) for r in (payload.get("reasons") or [])[:2] if str(r).strip()]
         detail_url = (
             f"{base_url}/jobs/{notification.job_id}"
@@ -185,39 +198,44 @@ def render_notification_email(
             str(payload.get("apply_url")) if payload.get("apply_url") else None
         )
 
-        subject = f"Saved search alert ({search_name}): {title} at {company}"
-        reason_lines_txt = (
-            "\n".join(f"- {r}" for r in reasons) or "- Matches your saved search criteria."
+        subject = copy["search_subject"].format(
+            search_name=search_name, title=title, company=company
         )
-        apply_line_txt = f"\nApply directly: {apply_url}" if apply_url else ""
+        reason_lines_txt = "\n".join(f"- {r}" for r in reasons) or f"- {copy['saved_reason']}"
+        apply_line_txt = f"\n{copy['apply_directly']}: {apply_url}" if apply_url else ""
+        intro_text = copy["search_intro"].format(search_name=search_name)
         text_body = (
-            f"Hi {first},\n\n"
-            f'A new opportunity matched your saved search "{search_name}":\n'
+            f"{greeting},\n\n"
+            f"{intro_text}\n"
             f"{title} — {company} ({loc_text}, {score_text})\n\n"
-            f"Why it fits:\n{reason_lines_txt}\n\n"
-            f"View details: {detail_url}{apply_line_txt}\n\n"
-            f"Manage notification settings: {settings_url}{footer_unsub_txt}\n"
+            f"{copy['why_fits']}\n{reason_lines_txt}\n\n"
+            f"{copy['view_details']}: {detail_url}{apply_line_txt}\n\n"
+            f"{copy['manage_settings']}: {settings_url}{footer_unsub_txt}\n"
         )
         reason_items_html = "".join(
             f'<li style="margin:0 0 6px;">{escape(r)}</li>'
-            for r in (reasons or ["Matches your saved search filters."])
+            for r in (reasons or [copy["saved_reason"]])
         )
         body_html = (
             '<div style="background:#F5F7FA; border-radius:8px; padding:14px 16px;">'
-            f'<p style="font-size:12px; font-weight:600; color:#277ea3; margin:0 0 6px;">'
-            f"Saved search: {escape(search_name)}</p>"
-            f'<p style="font-size:15px; font-weight:600; margin:0 0 4px;">{escape(title)}</p>'
-            f'<p style="font-size:13px; color:#5B6178; margin:0;">'
-            f"{escape(company)} · {escape(loc_text)} · {escape(score_text)}</p>"
-            '<ul style="font-size:13px; color:#0F1222; padding-left:18px; margin:12px 0 0;">'
+            '<p style="font-size:12px; font-weight:600; color:#277ea3; margin:0 0 6px;">'
+            f"{escape(copy['search_label'].format(search_name=search_name))}</p>"
+            '<p style="font-size:15px; font-weight:600; margin:0 0 4px;" lang="en">'
+            f"{escape(title)}</p>"
+            '<p style="font-size:13px; color:#5B6178; margin:0;">'
+            f'<span lang="en">{escape(company)}</span> · {escape(loc_text)} · '
+            f"{escape(score_text)}</p>"
+            '<ul style="font-size:13px; color:#0F1222; padding-left:18px; '
+            'margin:12px 0 0;" lang="en">'
             f"{reason_items_html}</ul></div>"
         )
         html_body = _render_email_shell(
+            lang=lang,
             title=subject,
-            greeting=f"Hi {first}",
-            intro=f'a new opening matched your saved search "{search_name}":',
+            greeting=greeting,
+            intro=intro_text,
             body_html=body_html,
-            cta_label="View opportunity",
+            cta_label=copy["search_cta"],
             cta_url=detail_url,
             settings_url=settings_url,
             unsubscribe_url=unsubscribe_url,
@@ -229,8 +247,10 @@ def render_notification_email(
         company = str(payload.get("company") or "Company")
         deadline = str(payload.get("deadline") or "")
         days_left = int(payload.get("days_left") or 0)
-        day_label = f"{days_left} day" if days_left == 1 else f"{days_left} days"
-        loc_text = _format_location(payload)
+        day_label = format_days_phrase(lang, days_left)
+        loc_text = format_location_i18n(
+            lang, str(payload.get("location") or ""), bool(payload.get("is_remote"))
+        )
         detail_url = (
             f"{base_url}/jobs/{notification.job_id}" if notification.job_id else f"{base_url}/saved"
         )
@@ -238,30 +258,34 @@ def render_notification_email(
             str(payload.get("apply_url")) if payload.get("apply_url") else None
         )
 
-        subject = f"Deadline in {day_label}: {title} at {company}"
-        apply_line_txt = f"\nApply directly: {apply_url}" if apply_url else ""
+        subject = copy["deadline_subject"].format(day_label=day_label, title=title, company=company)
+        apply_line_txt = f"\n{copy['apply_directly']}: {apply_url}" if apply_url else ""
+        rem_text = copy["deadline_remaining"].format(deadline=deadline, day_label=day_label)
         text_body = (
-            f"Hi {first},\n\n"
-            f"Reminder: the application deadline for {title} at {company} ({loc_text}) "
-            f"is on {deadline} ({day_label} left).\n\n"
-            f"View details: {detail_url}{apply_line_txt}\n\n"
-            f"Manage notification settings: {settings_url}{footer_unsub_txt}\n"
+            f"{greeting},\n\n"
+            f"{copy['deadline_intro']}\n"
+            f"{title} — {company} ({loc_text})\n"
+            f"{rem_text}\n\n"
+            f"{copy['view_details']}: {detail_url}{apply_line_txt}\n\n"
+            f"{copy['manage_settings']}: {settings_url}{footer_unsub_txt}\n"
         )
         body_html = (
             '<div style="background:#FFFBEB; border:1px solid #FDE68A; '
             'border-radius:8px; padding:14px 16px;">'
-            f'<p style="font-size:15px; font-weight:600; margin:0 0 4px;">{escape(title)}</p>'
-            f'<p style="font-size:13px; color:#5B6178; margin:0 0 8px;">'
-            f"{escape(company)} · {escape(loc_text)}</p>"
+            '<p style="font-size:15px; font-weight:600; margin:0 0 4px;" lang="en">'
+            f"{escape(title)}</p>"
+            '<p style="font-size:13px; color:#5B6178; margin:0 0 8px;">'
+            f'<span lang="en">{escape(company)}</span> · {escape(loc_text)}</p>'
             f'<p style="font-size:13px; font-weight:600; color:#B45309; margin:0;">'
-            f"Deadline: {escape(deadline)} ({escape(day_label)} remaining)</p></div>"
+            f"{escape(rem_text)}</p></div>"
         )
         html_body = _render_email_shell(
+            lang=lang,
             title=subject,
-            greeting=f"Hi {first}",
-            intro="an upcoming application deadline needs your attention:",
+            greeting=greeting,
+            intro=copy["deadline_intro"],
             body_html=body_html,
-            cta_label="Review & apply",
+            cta_label=copy["deadline_cta"],
             cta_url=apply_url or detail_url,
             settings_url=settings_url,
             unsubscribe_url=unsubscribe_url,
@@ -276,33 +300,35 @@ def render_notification_email(
         detail_url = (
             f"{base_url}/jobs/{notification.job_id}" if notification.job_id else tracker_url
         )
-        loc_text = _format_location(payload)
+        loc_text = format_location_i18n(
+            lang, str(payload.get("location") or ""), bool(payload.get("is_remote"))
+        )
 
-        subject = f"Follow-up reminder ({days_since}d): {title} at {company}"
+        subject = copy["followup_subject"].format(days=days_since, title=title, company=company)
+        followup_body = copy["followup_body"].format(days=days_since)
         text_body = (
-            f"Hi {first},\n\n"
-            f"It has been {days_since} days since you moved {title} at {company} ({loc_text}) "
-            f"to Applied, and it is still waiting in Applied.\n\n"
-            f"Consider sending a polite follow-up or updating its stage on your tracker: "
-            f"{tracker_url}\n"
-            f"Opportunity details: {detail_url}\n\n"
-            f"Manage notification settings: {settings_url}{footer_unsub_txt}\n"
+            f"{greeting},\n\n"
+            f"{title} — {company} ({loc_text})\n"
+            f"{followup_body}\n\n"
+            f"{copy['followup_cta']}: {tracker_url}\n"
+            f"{copy['view_details']}: {detail_url}\n\n"
+            f"{copy['manage_settings']}: {settings_url}{footer_unsub_txt}\n"
         )
         body_html = (
             '<div style="background:#F5F7FA; border-radius:8px; padding:14px 16px;">'
-            f'<p style="font-size:15px; font-weight:600; margin:0 0 4px;">{escape(title)}</p>'
-            f'<p style="font-size:13px; color:#5B6178; margin:0 0 8px;">'
-            f"{escape(company)} · {escape(loc_text)}</p>"
-            f'<p style="font-size:13px; color:#0F1222; margin:0;">'
-            f"Moved to <strong>Applied</strong> {days_since} days ago with no stage update yet."
-            "</p></div>"
+            '<p style="font-size:15px; font-weight:600; margin:0 0 4px;" lang="en">'
+            f"{escape(title)}</p>"
+            '<p style="font-size:13px; color:#5B6178; margin:0 0 8px;">'
+            f'<span lang="en">{escape(company)}</span> · {escape(loc_text)}</p>'
+            f'<p style="font-size:13px; color:#0F1222; margin:0;">{escape(followup_body)}</p></div>'
         )
         html_body = _render_email_shell(
+            lang=lang,
             title=subject,
-            greeting=f"Hi {first}",
-            intro="time for an application follow-up check-in:",
+            greeting=greeting,
+            intro=copy["followup_intro"],
             body_html=body_html,
-            cta_label="Open Application Tracker",
+            cta_label=copy["followup_cta"],
             cta_url=tracker_url,
             settings_url=settings_url,
             unsubscribe_url=unsubscribe_url,
@@ -318,17 +344,25 @@ def render_notification_email(
 
     parts: list[str] = []
     if new_count:
-        parts.append(f"{new_count} match" + ("es" if new_count != 1 else ""))
+        parts.append(
+            f"{new_count}"
+            if lang != "en"
+            else (f"{new_count} match" + ("es" if new_count != 1 else ""))
+        )
     if deadline_count:
-        parts.append(f"{deadline_count} deadline" + ("s" if deadline_count != 1 else ""))
-    summary_phrase = ", ".join(parts) if parts else "updates"
-    subject = f"Your GetSwydd daily digest: {summary_phrase}"
+        parts.append(
+            format_days_phrase(lang, deadline_count)
+            if lang != "en"
+            else (f"{deadline_count} deadline" + ("s" if deadline_count != 1 else ""))
+        )
+    summary_phrase = ", ".join(parts) if parts else copy["digest_updates"]
+    subject = copy["digest_subject"].format(summary=summary_phrase)
 
-    txt_sections: list[str] = [f"Hi {first},\n", "Here is today's summary from GetSwydd:\n"]
+    txt_sections: list[str] = [f"{greeting},\n", f"{copy['digest_intro']}\n"]
     html_blocks: list[str] = []
 
     if new_matches:
-        txt_sections.append("Top new matches:")
+        txt_sections.append(f"{copy['digest_top_matches']}:")
         items_html: list[str] = []
         for item in new_matches:
             j_title = str(item.get("title") or "Role")
@@ -336,22 +370,24 @@ def render_notification_email(
             j_score = int(round(float(item.get("final_score") or 0)))
             j_id = item.get("job_id")
             j_url = f"{base_url}/jobs/{j_id}" if j_id else matches_url
-            txt_sections.append(f"- {j_title} at {j_comp} ({j_score}% fit) -> {j_url}")
+            fit_label = copy["strong_fit_label"].format(score=j_score)
+            txt_sections.append(f"- {j_title} ({j_comp}) [{fit_label}] -> {j_url}")
             items_html.append(
                 '<li style="margin:0 0 8px;">'
                 f'<a href="{escape(j_url, quote=True)}" style="color:#0F1222; '
-                f'font-weight:600; text-decoration:none;">{escape(j_title)}</a>'
-                f' <span style="color:#5B6178;">at {escape(j_comp)} ({j_score}% fit)</span>'
-                "</li>"
+                f'font-weight:600; text-decoration:none;" lang="en">{escape(j_title)}</a>'
+                f' <span style="color:#5B6178;" lang="en">{escape(j_comp)}</span> '
+                f'<span style="color:#5B6178;">({escape(fit_label)})</span></li>'
             )
         html_blocks.append(
-            '<p style="font-size:13px; font-weight:600; margin:0 0 8px;">New strong matches</p>'
+            f'<p style="font-size:13px; font-weight:600; margin:0 0 8px;">'
+            f"{escape(copy['digest_top_matches'])}</p>"
             f'<ul style="font-size:13px; padding-left:18px; margin:0 0 14px;">'
             f"{''.join(items_html)}</ul>"
         )
 
     if upcoming:
-        txt_sections.append("\nUpcoming deadlines:")
+        txt_sections.append(f"\n{copy['digest_deadlines']}:")
         d_html: list[str] = []
         for item in upcoming:
             j_title = str(item.get("title") or "Role")
@@ -360,21 +396,22 @@ def render_notification_email(
             j_days = int(item.get("days_left") or 0)
             j_id = item.get("job_id")
             j_url = f"{base_url}/jobs/{j_id}" if j_id else matches_url
-            txt_sections.append(f"- {j_title} at {j_comp} — due {j_dl} ({j_days}d)")
+            txt_sections.append(f"- {j_title} ({j_comp}) — {j_dl} ({j_days}d)")
             d_html.append(
                 '<li style="margin:0 0 8px;">'
                 f'<a href="{escape(j_url, quote=True)}" style="color:#0F1222; '
-                f'font-weight:600; text-decoration:none;">{escape(j_title)}</a>'
-                f' <span style="color:#B45309;">at {escape(j_comp)} · due {escape(j_dl)} '
-                f"({j_days}d)</span></li>"
+                f'font-weight:600; text-decoration:none;" lang="en">{escape(j_title)}</a>'
+                f' <span style="color:#B45309;"><span lang="en">{escape(j_comp)}</span> · '
+                f"{escape(j_dl)} ({escape(format_days_phrase(lang, j_days))})</span></li>"
             )
         html_blocks.append(
-            '<p style="font-size:13px; font-weight:600; margin:0 0 8px;">Upcoming deadlines</p>'
+            f'<p style="font-size:13px; font-weight:600; margin:0 0 8px;">'
+            f"{escape(copy['digest_deadlines'])}</p>"
             f'<ul style="font-size:13px; padding-left:18px; margin:0;">{"".join(d_html)}</ul>'
         )
 
-    txt_sections.append(f"\nOpen pool listings: {matches_url}")
-    txt_sections.append(f"Manage notification settings: {settings_url}{footer_unsub_txt}\n")
+    txt_sections.append(f"\n{copy['digest_cta']}: {matches_url}")
+    txt_sections.append(f"{copy['manage_settings']}: {settings_url}{footer_unsub_txt}\n")
     text_body = "\n".join(txt_sections)
 
     body_html = (
@@ -382,11 +419,12 @@ def render_notification_email(
         f"{''.join(html_blocks)}</div>"
     )
     html_body = _render_email_shell(
+        lang=lang,
         title=subject,
-        greeting=f"Hi {first}",
-        intro="here are today's un-notified matches and upcoming deadlines:",
+        greeting=greeting,
+        intro=copy["digest_intro"],
         body_html=body_html,
-        cta_label="Browse pool listings",
+        cta_label=copy["digest_cta"],
         cta_url=matches_url,
         settings_url=settings_url,
         unsubscribe_url=unsubscribe_url,

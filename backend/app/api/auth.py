@@ -67,6 +67,7 @@ async def signup(
         to_email=str(result.user.email),
         full_name=result.user.full_name,
         raw_token=result.raw_verify_token,
+        ui_language=result.user.ui_language,
     )
     return AuthSessionResponse(
         user=result.user,
@@ -200,6 +201,7 @@ async def resend_verification(
             to_email=user.email,
             full_name=user.full_name,
             raw_token=raw_token,
+            ui_language=user.ui_language,
         )
     return MessageResponse(
         message="If that account exists and is unverified, a verification email is on its way."
@@ -233,6 +235,7 @@ async def forgot_password(
             to_email=user.email,
             full_name=user.full_name,
             raw_token=raw_token,
+            ui_language=user.ui_language,
         )
     return MessageResponse(
         message="If an account matches that email, a password reset link has been sent."
