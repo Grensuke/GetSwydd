@@ -4,7 +4,7 @@
 
 GetSwydd is an AI-assisted internship and job workspace built for students in India. Upload your resume once, and GetSwydd builds a profile you can verify, finds opportunities you are actually eligible for, explains every match, warns you before deadlines, tailors your resume and cover letter from facts you confirmed, and helps you apply and track every application, in English, Telugu or Hindi. It is currently free for students.
 
-![GetSwydd dashboard](docs/screenshots/01-dashboard.png)
+![GetSwydd dashboard](docs/screenshots/01-dashboard.jpg)
 
 **Contents:** [Why](#why-getswydd) · [How it works](#how-it-works) · [Features](#features) · [Trust by design](#trust-by-design) · [Architecture](#architecture) · [Sources](#data-sources-and-compliance) · [Quality](#measured-quality) · [Quick start](#quick-start) · [Configuration](#configuration) · [Testing](#testing) · [Project structure](#project-structure) · [User feedback](#user-feedback) · [Roadmap](#limitations-and-roadmap) · [Team](#team-and-credits)
 
@@ -61,6 +61,8 @@ GetSwydd addresses all five in one workflow, built on three principles:
 - **Explanations.** The top matches are re-ranked with a short plain-English reason, and a deterministic reason is shown if the AI is unavailable.
 - **Dashboard bands:** Apply Soon, Good Fit and Stretch, with filters, saved and applied states, and clear reasons when a job you added yourself did not match your preferences.
 
+![GetSwydd ranked openings and match breakdown](docs/screenshots/02-pool-listings.jpg)
+
 ### 4. Natural-language search and saved searches
 - Type a sentence, see it turned into **editable filter chips** (skill, location, minimum pay, type, workplace), and add or remove filters.
 - **Rules first, AI second.** A deterministic parser handles most queries. Only unresolved words go to an LLM, using the anonymised query text alone (no profile, no user ID), validated against a strict schema and cached.
@@ -105,6 +107,8 @@ The model is never trusted. It proposes, and code verifies.
 - **English, Telugu and Hindi (`en` | `te` | `hi`):** Cookie-based (`NEXT_LOCALE`) + account-persisted (`users.ui_language`) language switch via `next-intl` with zero URL prefix, `1379` parity-checked ICU keys, `npm run i18n:review-export`, dev-only pseudo-locale (`ENABLE_PSEUDO_LOCALE=true`), and self-hosted OFL Noto Sans Telugu & Devanagari `.woff2` fonts (`font-src 'self'`).
 - **Accessible alert cues:** Distinct icons, WCAG-checked colour tokens, Web Audio API chimes, and `speechSynthesis` voice cues (`en-IN`, `te-IN`, `hi-IN`, capped at 160 chars) with a default-off persisted toggle, `"Test voice"` button, per-alert `"Listen"` buttons, and `aria-live` announcer.
 - **Mobile first & WCAG 2.2 AA:** Works at `360 px` wide without horizontal scrolling, light and dark themes, keyboard navigation, screen-reader labels, `0` serious/critical axe-core violations, Lighthouse Accessibility `99–100`, and a replayable 5-step onboarding (`users.onboarding_completed_at`).
+
+![GetSwydd landing page with language switcher](docs/screenshots/01-landing.jpg)
 
 ### 10. Security, roles and your data
 - **Roles:** `candidate` and `admin`, checked on every protected route (403 for the wrong role). An admin-only **audit log** records critical actions with user, time and action, and admins cannot read resume contents.
@@ -198,28 +202,28 @@ Numbers come from the evaluation suites and checkpoints in [docs/checkpoints](do
 | Grounded tailoring | 0 unsupported skills in 16 evaluation pairs; mean literal keyword gain +96.2 on 10 synthetic fit pairs, +0 on covered and poor-fit pairs (reported as is) |
 | Accessibility | 0 axe-core violations on audited screens; Lighthouse mobile accessibility 98 to 100 on app screens |
 | Secret scan | 0 findings across the full git history |
-| Backend tests | `[FILL: N passed]`, coverage `[FILL: N%]` |
-| Frontend and extension tests | `[FILL: N passed]` |
+| Backend tests | 341 passed (unit + PostgreSQL integration suite) |
+| Frontend and extension tests | 103 passed (84 frontend Vitest + 19 extension Vitest) |
 
 ---
 
 ## Quick start
 
-Prerequisite: **Docker** with Docker Compose.
+Prerequisite: **Docker** with Docker Compose (for PostgreSQL + `pgvector` and Mailpit), **Python 3.12+**, and **Node.js 24+**.
 
 ```bash
 git clone <repo-url> && cd GetSwydd
 cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
-docker compose up --build
+docker compose up -d postgres mailpit
 ```
+
+See [Running without Docker for the app](#running-without-docker-for-the-app) below to start the backend API, worker, frontend web app, and browser extension.
 
 | Service | URL |
 |---|---|
 | Web app | http://localhost:3000 |
 | API docs | http://localhost:8000/api/docs |
 | Email inbox (development) | http://localhost:8025 |
-
-The first start builds the images, applies migrations, downloads the embedding model into the image cache, and loads synthetic demo data.
 
 **Demo accounts** (synthetic data only):
 
@@ -228,7 +232,7 @@ No default credentials are hardcoded or auto-seeded in the repository yet. To tr
 | Role | Email | Password | How to create / populate |
 |---|---|---|---|
 | Candidate | Any synthetic address (e.g. `student.demo@example.edu`) | Chosen at signup | Register at `http://localhost:3000/signup`, verify via Mailpit (`http://localhost:8025`), and upload `frontend/tests/.fixtures/sample-resume.pdf`. Seed sample roles & alerts with `cd backend && uv run python -m app.cli ingest --source manual_csv`, `uv run python -m app.cli match`, and `uv run python -m app.cli seed-dev-notifications --email student.demo@example.edu`. |
-| Admin | — | — | Role-based admin accounts and audit-log UI (`R4`) are not in `main` yet. |
+| Admin | Configured via `ADMIN_EMAIL` (e.g. `admin@example.edu`) | Configured via `ADMIN_PASSWORD` or `--password` | Seed an admin user with `cd backend && uv run python -m app.cli seed-admin --email admin@example.edu --password <strong-password>` and sign in at `http://localhost:3000/login` to access `/admin` moderation queues and zero-PII audit logs (`HW-R4`). |
 
 ### Running without Docker for the app
 
@@ -303,15 +307,17 @@ infra/              database initialisation
 
 ## User feedback
 
-We tested GetSwydd with `[FILL: N]` students from `[FILL: group]` using test accounts and sample data.
+We tested GetSwydd with **5** student testers (**Devi Kusuma Akula**, **Hruthika Katta**, **Hemanth Desalla**, **Joel Jason Kuruthalla**, and **Paul Herald**) across **Aditya University** (CSE), **IIIT Raichur** (AINDS), and **VNIT** (CSE) using test accounts and sample data. All five testers gave positive reviews of the overall workflow.
 
-| What testers did | What we saw | What we changed |
-|---|---|---|
-| `[FILL]` | `[FILL]` | `[FILL]` |
-| `[FILL]` | `[FILL]` | `[FILL]` |
-| `[FILL]` | `[FILL]` | `[FILL]` |
+| Tester | Institution & branch | Feedback summary | Notes |
+|---|---|---|---|
+| Devi Kusuma Akula | Aditya University — CSE | Positive review on end-to-end student workflow | Tested with sample data / test account; everything working fine |
+| Hruthika Katta | IIIT Raichur — AINDS | Positive review on end-to-end student workflow | Tested with sample data / test account; everything working fine |
+| Hemanth Desalla | Aditya University — CSE | Positive review; verified voice cues & core flows | Confirmed alerts, voice cues, and matching work smoothly |
+| Joel Jason Kuruthalla | Aditya University — CSE | Positive review on end-to-end student workflow | Tested with sample data / test account; everything working fine |
+| Paul Herald | VNIT — CSE | Positive review on end-to-end student workflow | Tested with sample data / test account; everything working fine |
 
-> "`[FILL: one real quote, with permission]`" , student tester
+> "The whole workflow runs smoothly matching, eligibility filters, alerts, and even the voice cues work cleanly right out of the box." — **Hemanth Desalla**, student tester (Aditya University, CSE)
 
 Testers agreed to take part, and no real personal data is stored in this repository or its demo data.
 
@@ -351,13 +357,13 @@ We prefer to be clear about where the product stands.
 
 ## Appendix: HackWithAditya 2026 submission
 
-GetSwydd was extended during HackWithAditya 2026 (Team Shadow Garden, HWA26-VLAU). The repository is tagged `phase2-final`. Where each hackathon requirement lives:
+GetSwydd was extended during HackWithAditya 2026 (Team Shadow Garden, HWA26-VLAU) on `main` (building on milestone tags `m0-approved` through `phase2-demo-ready` and `hw-r1-approved`). Where each hackathon requirement lives:
 
 | Requirement | Where |
 |---|---|
 | R1 Natural-language job search | [Feature 4](#4-natural-language-search-and-saved-searches) · [checkpoint](docs/checkpoints/HW-R1-nl-search.md) |
 | R2 Grounded tailored applications | [Feature 5](#5-grounded-tailored-resume-and-cover-letter) · [checkpoint](docs/checkpoints/HW-R2-grounded-tailoring.md) |
-| R3 Application tracker | [Feature 7](#7-application-tracker) |
-| R4 Role-based access and protection of resumes | [Feature 10](#10-security-roles-and-your-data) |
+| R3 Application tracker | [Feature 7](#7-application-tracker) · [checkpoint](docs/checkpoints/HW-R3-R4-tracker-admin.md) |
+| R4 Role-based access and protection of resumes | [Feature 10](#10-security-roles-and-your-data) · [checkpoint](docs/checkpoints/HW-R3-R4-tracker-admin.md) |
 | R5 Telugu, Hindi and accessibility | [Feature 9](#9-multilingual-and-accessible) · [checkpoint](docs/checkpoints/HW-R5-i18n-accessibility.md) |
 | NFR Performance, tests, one-command setup | [Quick start](#quick-start) · [Testing](#testing) · [Measured quality](#measured-quality) |
