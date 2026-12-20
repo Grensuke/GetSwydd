@@ -350,7 +350,9 @@ export function SavedJobsWorkspace({
                             <p className="line-clamp-2 text-[14px] text-text-muted">
                               {(() => {
                                 const c = classifyMatchReason(item.reasons[0]!);
-                                return c.kind === "deterministic" ? tMatches(c.key, c.params) : c.text;
+                                return c.kind === "deterministic"
+                                  ? tMatches(`deterministicReasons.${c.key}`, c.params)
+                                  : c.text;
                               })()}
                             </p>
                           ) : null}

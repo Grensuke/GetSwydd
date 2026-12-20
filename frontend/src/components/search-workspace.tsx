@@ -968,7 +968,7 @@ export function SearchWorkspace({
                             return (
                               <li key={reason} className="leading-[1.45]">
                                 {c.kind === "deterministic"
-                                  ? tMatches(c.key, c.params)
+                                  ? tMatches(`deterministicReasons.${c.key}`, c.params)
                                   : c.text}
                               </li>
                             );

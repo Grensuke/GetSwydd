@@ -1,4 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
+0import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "child_process";
 import { mkdirSync } from "fs";
@@ -549,46 +549,106 @@ test.describe("HW-R5 i18n, Accessibility & Mobile Visual Matrix", () => {
             status: 200,
             contentType: "application/json",
             body: JSON.stringify({
+              id: "doc-r5-qa",
               job_id: fixture.jobId,
+              profile_id: "prof-r5-qa",
+              profile_hash: "phash",
+              job_hash: "jhash",
+              prompt_version: "tailoring_v3",
+              model: "synthetic-r5-qa",
+              provider: "groq",
+              cached: false,
+              used_fallback: false,
+              fallback_reason: null,
               ats_before: 75,
               ats_after: 92,
+              ats_gain: 17,
               ats_alias_before: 80,
               ats_alias_after: 95,
+              ats_alias_gain: 15,
               matched_count_before: 3,
               matched_count_after: 4,
               total_keywords_count: 4,
+              alias_matched_count_before: 3,
+              alias_matched_count_after: 4,
+              ats_disclaimer: "Keyword proxy only.",
+              no_improvement_possible: false,
+              status_message: null,
+              first_pass_failure_rate: 0,
               matched_keywords_before: ["Python", "FastAPI", "PostgreSQL"],
               missing_keywords_before: ["React"],
               matched_keywords_after: ["Python", "FastAPI", "PostgreSQL", "React"],
               missing_keywords_after: [],
               newly_matched_keywords: ["React"],
-              alias_matched_keywords_after: [],
+              alias_matched_keywords_before: ["Python", "FastAPI", "PostgreSQL"],
+              alias_matched_keywords_after: ["Python", "FastAPI", "PostgreSQL", "React"],
+              alias_missing_keywords_after: [],
+              missing_required_after: [],
+              missing_preferred_after: [],
+              pool_remaining_tokens: 18500,
+              pool_daily_limit: 20000,
+              pool_reset_at: "2026-12-21T00:00:00+00:00",
+              pool_exhausted: false,
+              structured_resume: {
+                full_name: "Ananya R5",
+                contact_line: "ananya.r5@example.edu | Hyderabad, India",
+                contact_fact_ids: ["contact:0"],
+                relevant_skills: {
+                  category_label: "Relevant skills",
+                  skills: ["Python", "FastAPI", "PostgreSQL", "React"],
+                  fact_ids: ["f1"],
+                },
+                summary_lines: [
+                  {
+                    section: "Summary",
+                    text: "Built FastAPI service with PostgreSQL and React dashboard.",
+                    fact_ids: ["f1"],
+                    line_origin: "rewritten",
+                    fallback_verbatim: false,
+                  },
+                ],
+                skill_groups: [],
+                experience_entries: [],
+                project_entries: [],
+                education_entries: [],
+                certification_lines: [],
+                achievement_lines: [],
+              },
               resume_lines: [
                 {
-                  id: "r1",
+                  section: "Summary",
                   text: "Built FastAPI service with PostgreSQL and React dashboard.",
                   fact_ids: ["f1"],
+                  line_origin: "rewritten",
+                  fallback_verbatim: false,
                 },
               ],
-              cover_letter_lines: [
+              cover_letter_body_lines: [
                 {
-                  id: "c1",
+                  section: "Cover Letter",
+                  paragraph: 1,
                   text: "Excited to contribute Python and FastAPI backend experience.",
                   fact_ids: ["f1"],
+                  line_origin: "rewritten",
+                  fallback_verbatim: false,
                 },
               ],
+              cover_letter_greeting: "Dear Hiring Team,",
+              cover_letter_closing: "Sincerely, Ananya R5",
               blocked_lines: [],
-              facts: [{ id: "f1", category: "Project", title: "CampusQueue", snippet: "Built FastAPI service with PostgreSQL." }],
+              facts: [
+                {
+                  fact_id: "f1",
+                  category: "project",
+                  title: "CampusQueue",
+                  text: "Built FastAPI service with PostgreSQL.",
+                  evidence: "Built FastAPI service with PostgreSQL.",
+                },
+              ],
               resume_markdown: "- Built FastAPI service with PostgreSQL and React dashboard.",
               resume_text: "Built FastAPI service with PostgreSQL and React dashboard.",
               cover_letter_full_text: "Excited to contribute Python and FastAPI backend experience.",
-              cached: false,
-              generated_at: new Date().toISOString(),
-              model: "synthetic-r5-qa",
-              daily_used: 1,
-              daily_limit: 5,
-              pool_daily_limit: 20,
-              pool_exhausted: false,
+              created_at: new Date().toISOString(),
             }),
           });
         } else {
@@ -597,7 +657,11 @@ test.describe("HW-R5 i18n, Accessibility & Mobile Visual Matrix", () => {
       });
 
       await page.goto(`/jobs/${fixture.jobId}`);
-      await expect(page.getByText("Python Backend Intern (R5 QA)")).toBeVisible();
+      await expect(
+        page
+          .getByTestId("opportunity-detail-panel")
+          .getByRole("heading", { name: "Python Backend Intern (R5 QA)" }),
+      ).toBeVisible();
       const tailorBtn = page.getByTestId("tailor-generate-button");
       await expect(tailorBtn).toBeVisible();
       await tailorBtn.click();
@@ -607,14 +671,14 @@ test.describe("HW-R5 i18n, Accessibility & Mobile Visual Matrix", () => {
 
       // 5. Move tracker card stage
       await page.goto("/tracker");
-      const stageSelect = page.locator(`#stage-${fixture.jobId}`);
+      const stageSelect = page.locator(`#move-stage-${fixture.jobId}`);
       await expect(stageSelect).toBeVisible();
       await stageSelect.selectOption("applied");
       await expect(stageSelect).toHaveValue("applied");
 
       // 6. Enable cues in Settings, receive/listen to alert in Notifications with te-IN voice
       await page.goto("/settings");
-      const cueSwitch = page.locator('button[role="switch"]');
+      const cueSwitch = page.locator('button[role="switch"]').first();
       if ((await cueSwitch.getAttribute("aria-checked")) !== "true") {
         await cueSwitch.click();
       }
@@ -631,7 +695,7 @@ test.describe("HW-R5 i18n, Accessibility & Mobile Visual Matrix", () => {
 
       // 7. Replay onboarding in Telugu
       await page.goto("/settings");
-      await page.getByRole("button", { name: /గైడ్‌ను మళ్లీ చూడండి/i }).click();
+      await page.getByRole("button", { name: /గైడ్‌ను మళ్లీ చూడండి/i }).last().click();
       await expect(page.getByTestId("first-run-onboarding-dialog")).toBeVisible();
       await expect(page.getByTestId("onboarding-step-progress")).toContainText("1");
 

@@ -7,7 +7,7 @@ Generate the latest review CSV anytime via:
 cd frontend
 npm run i18n:review-export
 ```
-Output: [i18n-review-export.csv](file:///c:/Users/Neo/GetSwydd/docs/i18n-review-export.csv) (`key, en, te, hi, notes`).
+Output: [i18n-review-export.csv](file:///c:/Users/Neo/GetSwydd/docs/i18n-review-export.csv) (`1379` keys: `key, en, te, hi, notes`). All `en`, `te`, and `hi` keys match 1:1 with `0` invalid ICU messages verified via `intl-messageformat` and Vitest parity checks.
 
 ## Namespace Review Status
 

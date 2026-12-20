@@ -71,3 +71,16 @@ Keep these inspected screenshots open in a fallback tab/folder inside the [Brain
 
 ### Q5: Why does Gmail integration stop at `"Open in Gmail"` and `"Approved (not sent yet)"` instead of sending automatically?
 - **Answer:** `P2-M6a` proves the full safety pipeline—opt-in attachment (`attach_resume=False` default) bound by live file-byte SHA-256 into the HMAC, CRLF header rejection, cross-job 14-day same-recipient cooldown guard, and unverified recipient warnings—without requiring production Google OAuth verification (`gmail.send` restricted scope review, custom domain, live `/privacy` page). `P2-M6b` (OAuth connect + `messages/send`) is designed (`ADR-051`, ambiguous `sending` lock with zero auto-retry, row-locked token refresh) and intentionally parked for hosted launch.
+
+---
+
+## 4. R5 Multilingual & Accessibility Demo (`Telugu`, `Voice Cues`, `360 px` Mobile)
+
+1. **Switch to Telugu on `/`:** Click **తెలుగు** in the language switcher (`NEXT_LOCALE=te`, `<html lang="te">`). Note self-hosted Noto Sans Telugu fonts with zero CDN requests.
+2. **Run Core Flow in Telugu:** Sign in (account `users.ui_language` updates via `PATCH /api/v1/me`), search `"python"` on `/search`, open the role detail on `/jobs/[id]`, trigger the Tailoring Panel (verify the localized `"ఆంగ్లంలో రూపొందించబడింది"` / `"Generated in English"` badge marks English LLM output), and move the application card stage on `/tracker`.
+3. **Trigger Voice Alert Cue:** In `/settings`, turn on **Sound and voice alerts** (default off) and click **Test voice**. On `/notifications`, click **వినండి** (*Listen*) on a deadline alert to play the Web Audio chime and `te-IN` voice cue (if no Telugu voice is installed on the device, it falls back cleanly to the chime and displays a localized device-voice note).
+4. **Mobile `360 px` Check & Onboarding Replay:** Resize viewport to `360 px` — verify zero horizontal scrolling and `>= 44 px` touch targets across `/dashboard`, `/matches`, `/notifications`, and `/settings`. Click **గైడ్‌ను మళ్లీ చూడండి** (*Replay guide*) to launch the 5-step accessible onboarding modal.
+
+### Voice Verification Environment & Android Voice Data Setup
+- **Verified Desktop/Automated Browser:** Windows 11 + Playwright Chromium (v1255) — `speechSynthesis` & `AudioContext` tested deterministically with unit and E2E mocks asserting `utterance.lang` is `te-IN`, `hi-IN`, or `en-IN` and respecting toggle-off. Physical Android device TTS voice check is manual (depends on installed device packs).
+- **Installing missing `te-IN` / `hi-IN` voices on Android:** Open **Settings → Accessibility → Text-to-speech output → Google Speech Services (gear icon) → Install voice data**, then download **Telugu (India)** and/or **Hindi (India)** and restart the browser.

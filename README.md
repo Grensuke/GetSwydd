@@ -27,6 +27,11 @@ Generate a tailored resume and cover letter for a specific role using Groq.
 - **Verified:** every generated line is checked deterministically against your confirmed facts, so GetSwydd never invents experience.
 - **Exportable:** review the structured resume view and export to `DOCX` or `PDF`.
 
+### Multilingual & Accessible Web App (`HW-R5`)
+- **English, Telugu & Hindi (`en` | `te` | `hi`):** Cookie-based (`NEXT_LOCALE`) + account-persisted (`users.ui_language`) language switching via `next-intl` with zero URL prefix, `1379` parity-checked ICU keys across `en`/`te`/`hi`, `npm run i18n:review-export`, dev-only pseudo-locale (`ENABLE_PSEUDO_LOCALE=true`), and self-hosted OFL Noto Sans Telugu & Devanagari `.woff2` fonts (`font-src 'self'`).
+- **Accessible Alert Cues:** Distinct icons, WCAG-checked colour tokens, Web Audio API chimes, and `speechSynthesis` voice cues (`en-IN`, `te-IN`, `hi-IN`, capped at 160 chars) with a default-off persisted toggle, `"Test voice"` button, per-alert `"Listen"` buttons, and `aria-live` announcer.
+- **Replayable 5-Step Onboarding:** First-run accessible stepper (`users.onboarding_completed_at`) with focus trap, `Escape` close, `"Listen"` button per step, and replay from Settings or sidebar.
+
 ---
 ## Quickstart (5 Minutes)
 

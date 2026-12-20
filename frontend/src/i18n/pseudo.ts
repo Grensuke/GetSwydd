@@ -59,11 +59,26 @@ const ACCENT_MAP: Record<string, string> = {
  */
 export function pseudoizeIcuString(input: string): string {
   let depth = 0;
+  let inTag = false;
   let inPluralBody = false;
   let out = "";
 
   for (let i = 0; i < input.length; i += 1) {
     const ch = input[i]!;
+    if (ch === "<") {
+      inTag = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ">") {
+      inTag = false;
+      out += ch;
+      continue;
+    }
+    if (inTag) {
+      out += ch;
+      continue;
+    }
     if (ch === "{") {
       depth += 1;
       out += ch;

@@ -1,0 +1,170 @@
+[
+  {
+    "route": "/",
+    "loc": "en",
+    "perf": 94,
+    "a11y": 100,
+    "cls": "0.005",
+    "lcp": 1063
+  },
+  {
+    "route": "/login",
+    "loc": "en",
+    "perf": 98,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 915
+  },
+  {
+    "route": "/dashboard",
+    "loc": "en",
+    "perf": 79,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 870
+  },
+  {
+    "route": "/matches",
+    "loc": "en",
+    "perf": 82,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 855
+  },
+  {
+    "route": "/search",
+    "loc": "en",
+    "perf": 85,
+    "a11y": 99,
+    "cls": "0.000",
+    "lcp": 844
+  },
+  {
+    "route": "/notifications",
+    "loc": "en",
+    "perf": 83,
+    "a11y": 99,
+    "cls": "0.000",
+    "lcp": 757
+  },
+  {
+    "route": "/settings",
+    "loc": "en",
+    "perf": 78,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 870
+  },
+  {
+    "route": "/",
+    "loc": "te",
+    "perf": 87,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 1210
+  },
+  {
+    "route": "/login",
+    "loc": "te",
+    "perf": 97,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 910
+  },
+  {
+    "route": "/dashboard",
+    "loc": "te",
+    "perf": 80,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 1075
+  },
+  {
+    "route": "/matches",
+    "loc": "te",
+    "perf": 82,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 1070
+  },
+  {
+    "route": "/search",
+    "loc": "te",
+    "perf": 83,
+    "a11y": 99,
+    "cls": "0.000",
+    "lcp": 1069
+  },
+  {
+    "route": "/notifications",
+    "loc": "te",
+    "perf": 80,
+    "a11y": 99,
+    "cls": "0.000",
+    "lcp": 940
+  },
+  {
+    "route": "/settings",
+    "loc": "te",
+    "perf": 77,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 1120
+  },
+  {
+    "route": "/",
+    "loc": "hi",
+    "perf": 88,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 1211
+  },
+  {
+    "route": "/login",
+    "loc": "hi",
+    "perf": 97,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 912
+  },
+  {
+    "route": "/dashboard",
+    "loc": "hi",
+    "perf": 80,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 1036
+  },
+  {
+    "route": "/matches",
+    "loc": "hi",
+    "perf": 80,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 1040
+  },
+  {
+    "route": "/search",
+    "loc": "hi",
+    "perf": 83,
+    "a11y": 99,
+    "cls": "0.000",
+    "lcp": 1021
+  },
+  {
+    "route": "/notifications",
+    "loc": "hi",
+    "perf": 80,
+    "a11y": 99,
+    "cls": "0.000",
+    "lcp": 987
+  },
+  {
+    "route": "/settings",
+    "loc": "hi",
+    "perf": 79,
+    "a11y": 100,
+    "cls": "0.000",
+    "lcp": 1065
+  }
+]

@@ -634,7 +634,9 @@ export function OpportunityDetailPanel({
                         aria-hidden="true"
                       />
                       {classified.kind === "deterministic" ? (
-                        <span>{t(classified.key, classified.params)}</span>
+                        <span>
+                          {t(`deterministicReasons.${classified.key}`, classified.params)}
+                        </span>
                       ) : (
                         <span className="flex flex-col gap-1">
                           <span lang="en">{classified.text}</span>
@@ -672,7 +674,7 @@ export function OpportunityDetailPanel({
                       />
                       <span>
                         {classified.kind === "deterministic"
-                          ? t(classified.key, classified.params)
+                          ? t(`deterministicReasons.${classified.key}`, classified.params)
                           : classified.text}
                       </span>
                     </div>

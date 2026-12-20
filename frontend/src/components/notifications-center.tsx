@@ -568,7 +568,10 @@ export function NotificationsCenter({
                                       <li key={idx}>
                                         •{" "}
                                         {classified.kind === "deterministic"
-                                          ? tMatches(classified.key, classified.params)
+                                          ? tMatches(
+                                              `deterministicReasons.${classified.key}`,
+                                              classified.params,
+                                            )
                                           : classified.text}
                                       </li>
                                     );

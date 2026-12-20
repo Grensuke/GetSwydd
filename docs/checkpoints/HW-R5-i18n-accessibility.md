@@ -1,29 +1,68 @@
-# Checkpoint — Hackathon Task R5: Telugu, Hindi & Accessible Web App (`hw/r5-i18n-a11y`)
+# Checkpoint: HW-R5 — Telugu, Hindi & Accessible Web App
 
-**Branch:** `hw/r5-i18n-a11y` (branched from `main` at `2b4284b`, which already includes R3/R4 PR #20)  
-**Date Started:** `2026-12-20`  
-**Status:** In Progress
+- **Branch:** `hw/r5-i18n-a11y`
+- **Date:** `2026-12-20`
+- **Status:** Complete & verified (ready for review / native-speaker translation review)
 
----
+## Short Plan
+1. Implement backend `users.ui_language` (`en|te|hi`) and `users.onboarding_completed_at` via reversible Alembic migration `0026_hw_r5_i18n_onboarding`, localized emails, preferences, and export.
+2. Add `next-intl` cookie-based (`NEXT_LOCALE`) i18n with zero URL prefix, self-hosted OFL Noto Sans Telugu & Devanagari `.woff2` fonts (`font-src 'self'`), `1379` parity-checked ICU keys across `en`/`te`/`hi`, `qps` pseudo-locale, and `eslint-plugin-i18next` CI rule.
+3. Build accessible alert cues (icon + color token + Web Audio API chime + `speechSynthesis` `en-IN`/`te-IN`/`hi-IN` voice cues + `aria-live` announcer) and replayable 5-step first-run onboarding.
+4. Fix all hydration, lint, contrast, ARIA, and sidebar clipping issues surfaced by Playwright `@axe-core/playwright`, Telugu E2E, and Mobile Lighthouse audits.
+5. Update privacy, review, README, and demo-script docs and commit cleanly.
 
-## Implementation Plan (Short)
+## Verification Results (Latest Runs)
 
-1. **Dependencies, Docs & ADR (`ADR-058`):** Install and verify `next-intl`, `@fontsource/noto-sans-telugu`, `@fontsource/noto-sans-devanagari` (OFL local `.woff2`), and `eslint-plugin-i18next`; record versions/signatures in `docs/research.md`, lock cookie-based App Router i18n architecture + documented English exceptions in `docs/decisions.md`, and draft terminology rules in `docs/i18n-glossary.md`.
-2. **Backend Schema, API, Localization & Retention Export (Migration `0026_hw_r5_i18n_onboarding`):**
-   - Add `users.ui_language` (`en|te|hi`, `CHECK`, default `'en'`) and `users.onboarding_completed_at` (`TIMESTAMPTZ NULL`) in a reversible Alembic migration (`down_revision = "0025_r3_r4_tracker_admin"`).
-   - Expose `ui_language` and `onboarding_completed_at` in `/api/v1/me` (`PATCH` + `GET`), `/api/v1/preferences` (`GET` + `PUT`), `/api/v1/onboarding/complete` or `PATCH /api/v1/me` onboarding state update, and `/api/v1/me/export` (plus deletion cleanup verification in `docs/privacy.md`).
-   - Add structured deterministic match reason keys/params alongside localized server-side email rendering (`EmailService`, `render_notification_email` using `user.ui_language`, plus `/unsubscribe` support) and verify in Mailpit/unit tests.
-3. **Frontend i18n Infrastructure (`next-intl`), Local Noto Fonts & Pseudo-Locale (`qps`):**
-   - Configure `next-intl` with `NEXT_LOCALE` cookie (no URL prefixes), server `getRequestConfig`, and message catalogs `frontend/src/messages/{en,te,hi,qps}.json` (plus `npm run i18n:review-export` CSV generator and `docs/i18n-review.md`).
-   - Self-host subsetted Noto Sans Telugu + Noto Sans Devanagari `.woff2` files via `next/font/local` (CSP `font-src 'self'` compliant), set `<html lang>` dynamically + `lang` on language options and English entities inside `te`/`hi`, and tune line-height / `overflow-wrap` / `360px` responsiveness.
-   - Add `Intl` India formatters (`en-IN`, `te-IN`, `hi-IN`) for numbers, INR stipend/salary, IST timestamps, and relative dates using Latin numerals (`nu-latn`).
-4. **Screen-by-Screen Translation + Exception Labeling:**
-   - Migrate existing isolated string dictionaries (`search-strings`, `tailoring-strings`, `tracker-strings`, etc.) into namespaced catalogs and translate landing, login, signup, verify/reset, onboarding, dashboard, pool listings, search, job detail (apply kit, tailoring UI, email draft, interview prep, report flag), saved, tracker, alerts, profile review, preferences & settings, legal notice banners, nav/footer, loading/empty/error states, toasts, and 404/error boundaries (`admin` chrome/labels included or listed in exceptions if needed). Label English-only generated job/tailoring/LLM artifacts `"Generated in English"`.
-   - Enforce `eslint-plugin-i18next` `no-literal-string` on converted main screens in ESLint flat config.
-5. **Central Alert Cue System (Icons + Color Tokens + Web Audio + `speechSynthesis`) & Replayable 5-Step Onboarding:**
-   - Build `lib/alert-cues.ts` (Web Audio oscillator patterns created only after user gesture + `speechSynthesis` in `te-IN`/`hi-IN`/`en-IN` with `voiceschanged`, voice matching, navigation cancel, 160-char cap, fallback note, and `"Test voice"` / `"Listen"` triggers), persisted `"Sound and voice alerts"` toggle (default off) in Settings + header control, live `aria-live` announcer, and rate-limited cue firing on new unread deadline/strong-match polls.
-   - Implement the accessible, keyboard-navigable, focus-trapped 5-step replayable onboarding dialog persisted via `users.onboarding_completed_at` with `"Replay onboarding"` in Settings and the user menu.
-6. **Accessibility, 360px Mobile & Verification Suite:**
-   - Skip link, single `<h1>`, heading hierarchy, focus-to-heading on route navigation, `>= 44px` touch targets, light/dark contrast `>= 4.5:1`, mobile landing hero simplification (`prefers-reduced-motion` + narrow viewport).
-   - Add Vitest unit coverage (catalog/placeholder parity, `<= 1.6x` length check, switcher, alert cues/voice/audio, onboarding + replay), Playwright + `@axe-core/playwright` matrix (`{en,te,hi,qps}` × `{light,dark}` × `{360,768,1280}` + full Telugu E2E flow), and Lighthouse mobile audits (`Accessibility >= 90`).
-   - Run `ruff`, `mypy`, `pytest`, `eslint`, `tsc`, `vitest`, `next build`, Playwright, and Lighthouse; update `docs/demo-script.md` and finalize results below.
+### Backend
+- `.\.venv\Scripts\ruff.exe check app tests` → **All checks passed!**
+- `.\.venv\Scripts\ruff.exe format --check app tests` → **245 files already formatted**
+- `.\.venv\Scripts\mypy.exe app tests` → **Success: no issues found in 245 source files**
+- `.\.venv\Scripts\alembic.exe current` → `0026_hw_r5_i18n_onboarding (head)`
+- `.\.venv\Scripts\pytest.exe tests/integration/test_hw_r5_i18n.py -v` → **3 passed in 7.81s** (`test_migration_0026_reversible_roundtrip`, `test_r5_ui_language_preferences_export_and_onboarding`, `test_r5_localized_emails_and_unsubscribe`)
+
+### Frontend
+- `npm run i18n:review-export` → **Exported 1379 keys** to `docs/i18n-review-export.csv`
+- `intl-messageformat` validation across `en`, `te`, `hi` → **`TOTAL_BAD_ICU: 0`**
+- `npm run lint` (includes `eslint-plugin-i18next` `no-literal-string` CI rule) → **0 errors**, 3 pre-existing `react-hooks/exhaustive-deps` warnings in `pool-listings-workspace.tsx`
+- `npm run typecheck` → **0 errors**
+- `npm test` (Vitest) → **19 passed (19) | 84 passed (84)** in `8.88s`
+- `npm run build` → **Compiled successfully** (Next.js 16.4.6 Turbopack, standalone output)
+
+### Playwright (`tests/visual/hw-r5-i18n-a11y.spec.ts`)
+- Test 1 — Public & Auth (`/`, `/login`, `/signup`, `/privacy`, `/terms`) × `{en, te, hi}` × `{light, dark}` × `{360, 768, 1280}` → **PASS** (`0` serious/critical Axe, `0` horizontal overflow)
+- Test 2 — Core workspace Part A (`/dashboard`, `/matches`, `/search`) × `{en, te, hi}` × `{light, dark}` × `{360, 768, 1280}` → **PASS** (after fixing `OpportunityCard` selected `Apply` dark-mode contrast)
+- Test 3 — Workspace Part B (`/saved`, `/tracker`, `/notifications`, `/profile`) × `{en, te, hi}` × `{light, dark}` × `{360, 768, 1280}` → **PASS**
+- Test 4 — Workspace Part C (`/settings`, `/capture`, `/onboarding`, `/jobs/[id]`) + 200% zoom × `{en, te, hi}` × `{light, dark}` × `{360, 768, 1280}` → **PASS**
+- Test 5 — Pseudo-locale (`qps`) pass + full Telugu E2E flow (switch, login, search, job detail + tailoring badge `"ఆంగ్లంలో రూపొందించబడింది"`, tracker stage move, voice alert cue, replay onboarding) → **PASS**
+
+### Per-Screen × Language Matrix (Mobile Lighthouse & Axe)
+
+| Screen | `en` A11y | `en` Perf | `en` LCP | `en` CLS | `te` A11y | `te` Perf | `te` LCP | `te` CLS | `hi` A11y | `hi` Perf | `hi` LCP | `hi` CLS | Axe Serious/Critical | Overflow (`360px`) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `/` | 100 | 94 | 1063 ms | 0.005 | 100 | 87 | 1210 ms | 0.000 | 100 | 88 | 1211 ms | 0.000 | 0 | 0 |
+| `/login` | 100 | 98 | 915 ms | 0.000 | 100 | 97 | 910 ms | 0.000 | 100 | 97 | 912 ms | 0.000 | 0 | 0 |
+| `/dashboard` | 100 | 79 | 870 ms | 0.000 | 100 | 80 | 1075 ms | 0.000 | 100 | 80 | 1036 ms | 0.000 | 0 | 0 |
+| `/matches` | 100 | 82 | 855 ms | 0.000 | 100 | 82 | 1070 ms | 0.000 | 100 | 80 | 1040 ms | 0.000 | 0 | 0 |
+| `/search` | 99 | 85 | 844 ms | 0.000 | 99 | 83 | 1069 ms | 0.000 | 99 | 83 | 1021 ms | 0.000 | 0 | 0 |
+| `/notifications` | 99 | 83 | 757 ms | 0.000 | 99 | 80 | 940 ms | 0.000 | 99 | 80 | 987 ms | 0.000 | 0 | 0 |
+| `/settings` | 100 | 78 | 870 ms | 0.000 | 100 | 77 | 1120 ms | 0.000 | 100 | 79 | 1065 ms | 0.000 | 0 | 0 |
+
+*Total Lighthouse runs: `21/21`, `BELOW_90 = 0`.* Raw JSON saved to [r5-lighthouse-results.json](file:///c:/Users/Neo/GetSwydd/docs/r5-lighthouse-results.json).
+
+## Fixes Applied During Final Verification
+1. **React hydration mismatch on `<h1>`:** Removed imperative `heading.setAttribute("tabindex", "-1")` in [app-shell.tsx](file:///c:/Users/Neo/GetSwydd/frontend/src/components/app-shell.tsx#L135-L143) and added `tabIndex={-1}` directly in JSX across `(app)` headings so SSR and client trees match.
+2. **ARIA prohibited attributes:** Added `role="status"` on loading containers and `role="group"` on filter/tier containers (`(app)/loading.tsx`, `(app)/notifications/loading.tsx`, `tailoring-panel.tsx`, `application-answers-card.tsx`, `apply-kit-panel.tsx`, `extension-connection-card.tsx`, `pool-listings-workspace.tsx`).
+3. **Desktop sidebar `LanguageSwitcher` clipping:** Added `vertical` mode in [language-switcher.tsx](file:///c:/Users/Neo/GetSwydd/frontend/src/components/language-switcher.tsx) and enabled it on the narrow desktop rail in [app-shell.tsx](file:///c:/Users/Neo/GetSwydd/frontend/src/components/app-shell.tsx#L339-L341) so `EN` / `తెలుగు` / `हिन्दी` fit without clipping.
+4. **Glass `<h1>` styling & Indic font stack:** Added `var(--font-noto-telugu), var(--font-noto-devanagari)` fallback and explicit white focus-visible ring inside `.app-glass-canvas` in [globals.css](file:///c:/Users/Neo/GetSwydd/frontend/src/app/globals.css#L280-L300).
+5. **Dark-mode button contrast:** Replaced `dark:bg-[#65bed0] dark:text-[#0b1c2c]` flip with high-contrast `bg-[#183F60] text-[#eaf4e6] hover:bg-[#102e47]` on selected `OpportunityCard` Apply buttons in [opportunity-card.tsx](file:///c:/Users/Neo/GetSwydd/frontend/src/components/opportunity-card.tsx#L232-L234).
+6. **Pseudo-locale (`qps`) ICU rich-text tags:** Updated [pseudo.ts](file:///c:/Users/Neo/GetSwydd/frontend/src/i18n/pseudo.ts#L60-L108) to preserve `<tag>` / `</tag>` names (`landing.statementRich`, `auth.signupPrivacyRich`, `auth.signupTermsRich`), eliminating `INVALID_MESSAGE` errors.
+7. **ESLint `react-hooks/immutability`:** Removed direct `document.documentElement.lang` assignment inside `login/page.tsx` handler (cookie + `router.refresh()` updates `<html lang>` cleanly).
+
+## Documented Exceptions (Stay English)
+- Job postings, company names, and user-generated text.
+- LLM-written match explanations, tailored resume & cover letter documents/exports (labeled with localized `"Generated in English"` badge when locale != `en`).
+- Legal clause bodies on `/privacy` and `/terms` (under localized summary banners).
+- Dev-only `/styleguide` page and internal admin audit codes.
+
+## Native-Speaker Translation Review Status
+- All `1379` keys in `te.json` and `hi.json` are currently **`Pending native review`** — tracked in [i18n-review.md](file:///c:/Users/Neo/GetSwydd/docs/i18n-review.md) and exported to [i18n-review-export.csv](file:///c:/Users/Neo/GetSwydd/docs/i18n-review-export.csv).

@@ -78,7 +78,7 @@ export function OpportunityCard({
   const formatReason = (raw: string): string => {
     const classified = classifyMatchReason(raw);
     return classified.kind === "deterministic"
-      ? t(classified.key, classified.params)
+      ? t(`deterministicReasons.${classified.key}`, classified.params)
       : classified.text;
   };
 
@@ -230,7 +230,7 @@ export function OpportunityCard({
               className={cn(
                 "inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                 selected
-                  ? "bg-[#183F60] text-[#eaf4e6] hover:bg-[#277ea3] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
+                  ? "bg-[#183F60] text-[#eaf4e6] hover:bg-[#102e47]"
                   : "border border-border/80 bg-surface text-text hover:bg-surface-muted",
               )}
             >
