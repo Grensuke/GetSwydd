@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
-from app.core.errors import AppError
+from app.core.errors import AppError, PrivacyGateError
 from app.core.logging import get_logger
 from app.db.locks import acquire_pipeline_advisory_lock
 from app.db.models.job import Job
@@ -664,7 +664,11 @@ class MatchService:
                                         )
                                     )
                                     continue
-                                except (LLMBudgetExceededError, LLMRateLimitError):
+                                except (
+                                    LLMBudgetExceededError,
+                                    LLMRateLimitError,
+                                    PrivacyGateError,
+                                ):
                                     budget_stop = True
                                     if unavailable_reason is None:
                                         unavailable_reason = CAP_REACHED_REASON
