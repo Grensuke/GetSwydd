@@ -29,7 +29,7 @@ export default async function SettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
+        <h1 tabIndex={-1} className="text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px] focus:outline-none">
           {t("pageTitle")}
         </h1>
         <p className="mt-1 text-[16px] text-text-muted">{t("pageSubtitle")}</p>

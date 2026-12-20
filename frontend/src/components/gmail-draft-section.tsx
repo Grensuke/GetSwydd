@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   AlertTriangle,
@@ -72,11 +72,10 @@ export function GmailDraftSection({
   onDraftApproved?: () => void;
 }) {
   const t = useTranslations("applyKit");
-  const tRef = useRef(t);
-  tRef.current = t;
   const [draft, setDraft] = useState<GmailDraftStateResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -124,7 +123,7 @@ export function GmailDraftSection({
         syncFromState(res.data);
       })
       .catch(() => {
-        if (active) setError(tRef.current("gmailLoadErr"));
+        if (active) setLoadFailed(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -231,13 +230,13 @@ export function GmailDraftSection({
     );
   }
 
-  if (error) {
+  if (error || loadFailed) {
     return (
       <div
         role="alert"
         className="rounded-[10px] border border-danger/30 bg-danger-soft px-3 py-2.5 text-[14px] text-danger-text"
       >
-        {error}
+        {error ?? t("gmailLoadErr")}
       </div>
     );
   }
@@ -321,7 +320,7 @@ export function GmailDraftSection({
             <ul className="list-disc pl-4">
               {(draft.duplicate_recipient_matches ?? []).map((m) => (
                 <li key={m.job_id} lang="en">
-                  {m.job_title} at {m.company} ({m.status})
+                  {`${m.job_title} at ${m.company} (${m.status})`}
                 </li>
               ))}
             </ul>

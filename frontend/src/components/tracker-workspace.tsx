@@ -225,7 +225,7 @@ export function TrackerWorkspace({
     <div className="w-full space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 space-y-1.5">
-          <h1 className="flex items-center gap-2.5 text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
+          <h1 tabIndex={-1} className="flex items-center gap-2.5 text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px] focus:outline-none">
             <Kanban className="h-6 w-6 shrink-0 text-accent" strokeWidth={1.75} aria-hidden="true" />
             <span>{t("pageTitle")}</span>
           </h1>

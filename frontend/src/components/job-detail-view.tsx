@@ -103,7 +103,7 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
         </div>
       </div>
 
-      <h1 lang="en" className="sr-only">
+      <h1 tabIndex={-1} lang="en" className="sr-only focus:outline-none">
         {detail.job.title} — {detail.job.company}
       </h1>
 

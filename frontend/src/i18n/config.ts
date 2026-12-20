@@ -42,6 +42,7 @@ export const LOCALE_OPTIONS: readonly LocaleOptionMeta[] = [
 export function isPseudoLocaleEnabled(): boolean {
   return (
     process.env.NODE_ENV !== "production" ||
+    process.env.ENABLE_PSEUDO_LOCALE === "true" ||
     process.env.NEXT_PUBLIC_ENABLE_PSEUDO_LOCALE === "true"
   );
 }

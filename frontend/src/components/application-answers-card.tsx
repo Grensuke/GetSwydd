@@ -224,7 +224,7 @@ export function ApplicationAnswersCard() {
       </CardHeader>
       <CardContent>
         {loading ? (
-          <div className="space-y-3" aria-label={t("loadingAnswersAria")}>
+          <div role="status" className="space-y-3" aria-label={t("loadingAnswersAria")}>
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-20 w-full" />
             <Skeleton className="h-10 w-2/3" />

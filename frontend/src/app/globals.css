@@ -250,23 +250,25 @@ html:lang(hi) body {
 
   /* ---------- Shared Liquid Glass Canvas for all secondary (app) pages ---------- */
   .app-glass-canvas .app-glass-scroll {
-    --surface: rgb(10 38 62 / 0.44);
-    --surface-muted: rgb(255 255 255 / 0.12);
-    --border: rgb(255 255 255 / 0.24);
+    --bg: rgb(10 32 52 / 0.74);
+    --surface: rgb(10 36 58 / 0.68);
+    --surface-muted: rgb(10 32 52 / 0.64);
+    --surface-subtle: rgb(10 36 58 / 0.58);
+    --border: rgb(255 255 255 / 0.28);
     --text: #ffffff;
-    --text-muted: rgb(255 255 255 / 0.84);
+    --text-muted: rgb(255 255 255 / 0.9);
     --accent: #ffffff;
     --accent-fg: #0e2f4b;
-    --accent-soft: rgb(255 255 255 / 0.18);
+    --accent-soft: rgb(10 42 70 / 0.78);
     --success: #6ee7b7;
     --success-text: #a7f3d0;
-    --success-soft: rgb(16 185 129 / 0.22);
+    --success-soft: rgb(6 78 59 / 0.72);
     --warning: #fcd34d;
     --warning-text: #fde68a;
-    --warning-soft: rgb(245 158 11 / 0.22);
+    --warning-soft: rgb(120 53 15 / 0.74);
     --danger: #fda4af;
     --danger-text: #fecdd3;
-    --danger-soft: rgb(244 63 94 / 0.24);
+    --danger-soft: rgb(136 19 55 / 0.74);
     --shadow-float:
       inset 0 1.5px 0 rgb(255 255 255 / 0.48),
       inset 1.5px 0 0 rgb(255 255 255 / 0.16),
@@ -275,14 +277,27 @@ html:lang(hi) body {
     color: #ffffff;
   }
 
+  .app-glass-canvas h1,
   .app-glass-canvas .app-glass-scroll h1 {
-    font-family: var(--font-display), "Archivo", system-ui, sans-serif;
+    font-family: var(--font-display), "Archivo", var(--font-noto-telugu), var(--font-noto-devanagari), system-ui, sans-serif;
     font-weight: 700;
     font-variation-settings: "wdth" 125;
     font-stretch: 125%;
     letter-spacing: -0.02em;
     color: #ffffff;
     text-shadow: 0 4px 28px rgb(4 18 32 / 0.3);
+  }
+
+  .app-glass-canvas h1:focus,
+  .app-glass-canvas .app-glass-scroll h1:focus {
+    outline: none;
+  }
+
+  .app-glass-canvas h1:focus-visible,
+  .app-glass-canvas .app-glass-scroll h1:focus-visible {
+    outline: 2px solid rgb(255 255 255 / 0.85);
+    outline-offset: 4px;
+    border-radius: 8px;
   }
 
   /* Glass cards, Kanban columns, and dashed empty-state surfaces */

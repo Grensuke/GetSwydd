@@ -98,7 +98,22 @@ export default function LoginPage() {
       setServerError(tErr(mapApiErrorToKey(parsed.code, response.status)));
       return;
     }
-    if (data?.user?.ui_language === "en" || data?.user?.ui_language === "te" || data?.user?.ui_language === "hi") {
+    const cookieMatch =
+      typeof document !== "undefined"
+        ? /(?:^|;\s*)NEXT_LOCALE=([^;]+)/.exec(document.cookie)
+        : null;
+    const preLoginCookie = cookieMatch?.[1] ? decodeURIComponent(cookieMatch[1]) : null;
+    if (preLoginCookie === "te" || preLoginCookie === "hi") {
+      try {
+        await apiClient.PATCH("/api/v1/me", { body: { ui_language: preLoginCookie } });
+      } catch {
+        // Non-blocking sync; keep active browser cookie.
+      }
+    } else if (
+      data?.user?.ui_language === "en" ||
+      data?.user?.ui_language === "te" ||
+      data?.user?.ui_language === "hi"
+    ) {
       await setLocaleCookieAction(data.user.ui_language);
     }
     const target =

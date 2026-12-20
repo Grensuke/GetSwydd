@@ -371,7 +371,7 @@ export function ExtensionConnectionCard() {
           </div>
 
           {loading ? (
-            <div className="space-y-2" aria-label={t("extLoadingAria")}>
+            <div role="status" className="space-y-2" aria-label={t("extLoadingAria")}>
               <div className="h-14 animate-pulse rounded-[8px] bg-surface-muted" />
             </div>
           ) : loadError ? (

@@ -131,32 +131,32 @@ export function LegalTimelineShell({
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#ffffff] text-[#183F60]">
+    <div className="min-h-screen overflow-x-clip bg-[#ffffff] text-[#183F60]">
       <header className="border-b border-[#183F60]/12 bg-[#ffffff]">
-        <div className="mx-auto flex h-[68px] max-w-6xl items-center justify-between px-6 sm:px-10 lg:px-12">
+        <div className="mx-auto flex min-h-[68px] max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-10 lg:px-12">
           <Link
             href="/"
-            className="inline-flex items-center gap-2.5 text-[#183F60] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#277ea3]"
+            className="inline-flex min-h-[44px] items-center gap-2 text-[#183F60] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#277ea3]"
           >
             <Image
               src="/Interlocking getSwydd Monogram Logo.png"
               alt={tCommon("brandName")}
               width={1670}
               height={942}
-              className="h-auto w-8 shrink-0 brightness-0 select-none"
+              className="h-auto w-7 shrink-0 brightness-0 select-none sm:w-8"
             />
-            <span lang="en" className="font-sans text-[19px] font-bold tracking-[-0.04em] text-[#183F60]">
+            <span lang="en" className="font-sans text-[17px] font-bold tracking-[-0.04em] text-[#183F60] sm:text-[19px]">
               {tCommon("brandName")}
             </span>
           </Link>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <LanguageSwitcher compact />
             <Link
               href={backHref}
-              className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-medium text-[#183F60] transition-opacity hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#277ea3]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 text-[13px] font-medium text-[#183F60] transition-opacity hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#277ea3] sm:text-[14px]"
             >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{backLabel}</span>
             </Link>
           </div>
@@ -258,7 +258,7 @@ export function LegalTimelineShell({
                         <h2 className="mt-2.5 text-[clamp(1.6rem,3.1vw,2.45rem)] font-extrabold uppercase leading-[1.04] tracking-[-0.03em] text-[#183F60]">
                           {item.title}
                         </h2>
-                        <div className="mt-3.5 max-w-lg text-sm leading-relaxed text-[#183F60]/85 sm:text-base">
+                        <div className="mt-3.5 max-w-lg break-words text-sm leading-relaxed text-[#183F60]/85 sm:text-base [&_code]:break-all">
                           {item.body}
                         </div>
                       </div>

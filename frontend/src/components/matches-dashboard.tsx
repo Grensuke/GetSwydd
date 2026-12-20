@@ -545,8 +545,9 @@ export function MatchesDashboard({
         <div className="space-y-2">
           <div>
             <h1
+              tabIndex={-1}
               data-gsap-hero-text
-              className="font-display-ext text-[22px] leading-tight tracking-[-0.02em] text-white sm:text-[28px]"
+              className="font-display-ext text-[22px] leading-tight tracking-[-0.02em] text-[#ffffff] focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white sm:text-[28px]"
               style={{ fontWeight: 700 }}
             >
               {greeting}, <span lang="en">{firstName}</span>

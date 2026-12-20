@@ -243,7 +243,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
 
       <CardContent className="space-y-5">
         {loading ? (
-          <div className="space-y-3" aria-label={t("loadingAria")}>
+          <div role="status" className="space-y-3" aria-label={t("loadingAria")}>
             <Skeleton className="h-12 w-full" />
             <Skeleton className="h-28 w-full" />
             <Skeleton className="h-20 w-full" />

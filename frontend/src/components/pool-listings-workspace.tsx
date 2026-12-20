@@ -486,7 +486,10 @@ export function PoolListingsWorkspace({
           </div>
 
           <div className="pb-1">
-            <h1 className="font-display-ext text-[clamp(22px,2.8vw,32px)] font-bold leading-none tracking-[-0.02em] text-white">
+            <h1
+              tabIndex={-1}
+              className="font-display-ext text-[clamp(22px,2.8vw,32px)] font-bold leading-none tracking-[-0.02em] text-[#ffffff] focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+            >
               {t("pageTitle")}
             </h1>
             {lastRunStamp ? (
@@ -577,7 +580,7 @@ export function PoolListingsWorkspace({
             </div>
 
             {hasConfirmedProfile ? (
-              <div className="flex flex-wrap items-center gap-1.5" aria-label={t("filterGroupAria")}>
+              <div role="group" className="flex flex-wrap items-center gap-1.5" aria-label={t("filterGroupAria")}>
                 <span className="sr-only">
                   <Filter className="h-3.5 w-3.5" aria-hidden="true" />
                   <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -674,7 +677,7 @@ export function PoolListingsWorkspace({
             ) : null}
 
             {loadingFeed ? (
-              <div className="space-y-2.5" aria-label={t("loadingMatchesAria")}>
+              <div role="status" className="space-y-2.5" aria-label={t("loadingMatchesAria")}>
                 {[1, 2, 3].map((i) => (
                   <div key={i} className="flex items-center gap-3 rounded-[14px] border border-border p-3">
                     <Skeleton className="h-8 w-12 rounded-md" />
@@ -738,7 +741,7 @@ export function PoolListingsWorkspace({
             {!loadingFeed && items.length > 0 ? (
               <div className="space-y-3">
                 {tier1Items.length > 0 ? (
-                  <div className="space-y-2" aria-label={t("aiReviewedGroupAria")}>
+                  <div role="group" className="space-y-2" aria-label={t("aiReviewedGroupAria")}>
                     <div className="px-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-white/90">
                       {t("tier1Heading", { count: tier1Items.length })}
                     </div>
@@ -757,7 +760,7 @@ export function PoolListingsWorkspace({
                 ) : null}
 
                 {tier2Items.length > 0 ? (
-                  <div className="space-y-2 pt-1" aria-label={t("tier2GroupAria")}>
+                  <div role="group" className="space-y-2 pt-1" aria-label={t("tier2GroupAria")}>
                     <div className="border-t border-white/20 px-1 pt-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-white/80">
                       {t("tier2Heading", { count: tier2Items.length })}
                     </div>

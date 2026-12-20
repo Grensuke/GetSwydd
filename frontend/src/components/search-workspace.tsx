@@ -372,7 +372,7 @@ export function SearchWorkspace({
   return (
     <div className="w-full space-y-6 pb-4">
       <header className="space-y-1.5">
-        <h1 className="font-sans text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
+        <h1 tabIndex={-1} className="font-sans text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px] focus:outline-none">
           {t("pageTitle")}
         </h1>
         <p className="max-w-3xl text-[14px] leading-[1.55] text-text-muted">

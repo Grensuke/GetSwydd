@@ -1,6 +1,6 @@
 export default function NotificationsLoading() {
   return (
-    <div className="space-y-6" aria-busy="true" aria-label="Loading notifications">
+    <div role="status" className="space-y-6" aria-busy="true" aria-label="Loading notifications">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-2">
           <div className="h-8 w-44 animate-pulse rounded-[8px] bg-surface-muted" />

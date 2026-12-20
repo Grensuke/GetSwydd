@@ -431,7 +431,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
 
       <CardContent className="space-y-5">
         {loading ? (
-          <div className="space-y-2" aria-label={t("loadingLabel")}>
+          <div role="status" className="space-y-2" aria-label={t("loadingLabel")}>
             <Skeleton className="h-16 w-full" />
             <Skeleton className="h-24 w-full" />
           </div>

@@ -134,12 +134,10 @@ export function AppShell({
     mountedPathRef.current = pathname;
     const raf = requestAnimationFrame(() => {
       const container = document.getElementById("main-content");
-      const heading = container?.querySelector<HTMLElement>("h1") ?? container;
-      if (heading) {
-        if (!heading.hasAttribute("tabindex")) {
-          heading.setAttribute("tabindex", "-1");
-        }
-        heading.focus({ preventScroll: true });
+      const heading = container?.querySelector<HTMLElement>("h1[tabindex]");
+      const target = heading ?? container;
+      if (target) {
+        target.focus({ preventScroll: true });
       }
     });
     return () => cancelAnimationFrame(raf);
@@ -338,7 +336,7 @@ export function AppShell({
 
         {/* Bottom Utility Cluster: Language, Voice/Sound Cue Toggle, Replay Guide, Theme, Sign Out, Initial Pill */}
         <div className="flex flex-col items-center gap-2">
-          <LanguageSwitcher compact persistToAccount />
+          <LanguageSwitcher compact vertical persistToAccount />
           <CueToggleButton />
           <Button
             type="button"

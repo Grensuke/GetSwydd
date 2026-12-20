@@ -161,7 +161,7 @@ export function AdminWorkspace({
             <div className="flex items-start gap-3 text-danger-text">
               <ShieldAlert className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
               <div className="space-y-1">
-                <h1 className="text-[20px] font-semibold">{t("restrictedTitle")}</h1>
+                <h1 tabIndex={-1} className="text-[20px] font-semibold focus:outline-none">{t("restrictedTitle")}</h1>
                 <p className="text-[14px]">{t("restrictedBody")}</p>
               </div>
             </div>
@@ -177,7 +177,7 @@ export function AdminWorkspace({
   return (
     <div className="w-full space-y-6">
       <div className="space-y-2">
-        <h1 className="flex items-center gap-2.5 text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
+        <h1 tabIndex={-1} className="flex items-center gap-2.5 text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px] focus:outline-none">
           <ShieldCheck className="h-6 w-6 shrink-0 text-accent" strokeWidth={1.75} aria-hidden="true" />
           <span>{t("pageTitle")}</span>
         </h1>

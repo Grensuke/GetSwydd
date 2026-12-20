@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Plus, Sparkles, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 import { cn } from "@/lib/utils";
 
@@ -23,6 +24,7 @@ export function SkillChip({
   onFocusEvidence,
   className,
 }: SkillChipProps) {
+  const t = useTranslations("profile");
   const baseClass =
     "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors duration-150";
 
@@ -56,14 +58,14 @@ export function SkillChip({
       {variant === "inferred" ? (
         <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning-text">
           <Sparkles className="h-2.5 w-2.5 text-warning" strokeWidth={1.75} aria-hidden="true" />
-          Inferred
+          {t("inferredBadge")}
         </span>
       ) : null}
       {onRemove ? (
         <button
           type="button"
           onClick={onRemove}
-          aria-label={`Remove ${name}`}
+          aria-label={t("removeSkillAria", { name })}
           className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-text-muted hover:bg-surface-muted hover:text-text cursor-pointer"
         >
           <X className="h-3 w-3" strokeWidth={1.75} />

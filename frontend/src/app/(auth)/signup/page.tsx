@@ -413,7 +413,7 @@ export default function SignupPage() {
               <div className="flex flex-wrap items-center gap-2.5 text-[12px]">
                 <LanguageSwitcher compact />
                 <span className="font-mono text-[#111111]/70">
-                  0{step + 1} / 0{TOTAL_STEPS}
+                  {`0${step + 1} / 0${TOTAL_STEPS}`}
                 </span>
                 <Link
                   href="/login"
