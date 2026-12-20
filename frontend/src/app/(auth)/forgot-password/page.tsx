@@ -2,24 +2,29 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
+import { useTranslations } from "next-intl";
 import * as z from "zod";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { apiClient, extractApiError } from "@/lib/api-client";
+import { mapApiErrorToKey } from "@/lib/i18n/errors";
 
-const schema = z.object({
-  email: z.email("Please enter a valid email address."),
-});
-
-type Values = z.infer<typeof schema>;
+type Values = { email: string };
 
 export default function ForgotPasswordPage() {
+  const t = useTranslations("auth");
+  const tErr = useTranslations("errors");
   const [doneMessage, setDoneMessage] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
+
+  const schema = useMemo(
+    () => z.object({ email: z.email(t("loginErrEmail")) }),
+    [t],
+  );
 
   const form = useForm<Values>({
     resolver: zodResolver(schema),
@@ -28,25 +33,24 @@ export default function ForgotPasswordPage() {
 
   async function onSubmit(values: Values) {
     setServerError(null);
-    const { data, error, response } = await apiClient.POST("/api/v1/auth/forgot-password", {
+    const { error, response } = await apiClient.POST("/api/v1/auth/forgot-password", {
       body: values,
     });
     if (error) {
-      setServerError(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      setServerError(tErr(mapApiErrorToKey(parsed.code, response.status)));
       return;
     }
-    setDoneMessage(
-      data?.message || "If an account matches that email, a password reset link has been sent.",
-    );
+    setDoneMessage(t("forgotSuccess"));
   }
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-[24px]">Reset your password</CardTitle>
-        <CardDescription>
-          Enter your email and we&apos;ll send a one-time link to set a new password.
-        </CardDescription>
+        <h1 className="text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-text">
+          {t("forgotTitle")}
+        </h1>
+        <CardDescription>{t("forgotSub")}</CardDescription>
       </CardHeader>
       <CardContent>
         {doneMessage ? (
@@ -54,8 +58,8 @@ export default function ForgotPasswordPage() {
             <div className="rounded-[8px] border border-success/30 bg-success-soft px-3.5 py-3 text-[14px] text-success-text">
               {doneMessage}
             </div>
-            <Button asChild variant="outline">
-              <Link href="/login">Back to log in</Link>
+            <Button asChild variant="outline" className="min-h-[44px]">
+              <Link href="/login">{t("resetGoToLogin")}</Link>
             </Button>
           </div>
         ) : (
@@ -70,13 +74,13 @@ export default function ForgotPasswordPage() {
             ) : null}
             <div className="flex flex-col gap-1.5">
               <label htmlFor="forgot-email" className="text-[14px] font-medium">
-                Email
+                {t("forgotEmailLabel")}
               </label>
               <Input
                 id="forgot-email"
                 type="email"
                 autoComplete="email"
-                placeholder="aarav@college.edu.in"
+                placeholder={t("signupEmailPlaceholder")}
                 hasError={Boolean(form.formState.errors.email)}
                 {...form.register("email")}
               />
@@ -86,13 +90,13 @@ export default function ForgotPasswordPage() {
                 </p>
               ) : null}
             </div>
-            <Button type="submit" disabled={form.formState.isSubmitting}>
-              {form.formState.isSubmitting ? "Sending..." : "Send reset link"}
+            <Button type="submit" disabled={form.formState.isSubmitting} className="min-h-[44px]">
+              {form.formState.isSubmitting ? t("forgotSending") : t("forgotSubmit")}
             </Button>
             <p className="text-center text-[14px] text-text-muted">
-              Remembered it?{" "}
+              {t("forgotRemembered")}{" "}
               <Link href="/login" className="font-medium text-accent hover:underline">
-                Log in
+                {t("loginLink")}
               </Link>
             </p>
           </form>

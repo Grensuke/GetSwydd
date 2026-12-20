@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 
 import { EmptyState } from "@/components/empty-state";
 import { ResumeUploadDropzone } from "@/components/resume-upload-dropzone";
@@ -26,6 +27,7 @@ import {
   type ResumeDetail,
   type ResumePublic,
 } from "@/lib/api-client";
+import { resolveIntlLocale } from "@/lib/i18n/format";
 import {
   formatExtractionSource,
   formatResumeError,
@@ -48,24 +50,25 @@ function formatBytes(bytes: number): string {
 }
 
 function StatusBadge({ status, isActive }: { status: ResumePublic["status"]; isActive: boolean }) {
+  const t = useTranslations("onboardingPage");
   if (isActive && isReadyResumeStatus(status)) {
     return (
       <Badge variant="success">
-        {status === "confirmed" ? "Active · Confirmed" : "Active · Parsed"}
+        {status === "confirmed" ? t("badgeActiveConfirmed") : t("badgeActiveParsed")}
       </Badge>
     );
   }
   switch (status) {
     case "parsed":
     case "confirmed":
-      return <Badge variant="success">Parsed</Badge>;
+      return <Badge variant="success">{t("badgeParsed")}</Badge>;
     case "needs_review":
-      return <Badge variant="success">Ready for review</Badge>;
+      return <Badge variant="success">{t("statusReadyReview")}</Badge>;
     case "uploaded":
     case "parsing":
-      return <Badge variant="accent">Extracting</Badge>;
+      return <Badge variant="accent">{t("badgeExtracting")}</Badge>;
     case "failed":
-      return <Badge variant="danger">Failed</Badge>;
+      return <Badge variant="danger">{t("badgeFailed")}</Badge>;
   }
 }
 
@@ -79,6 +82,10 @@ export function OnboardingWorkspace({
   onSelectedChange?: (detail: ResumeDetail | null) => void;
 }) {
   const router = useRouter();
+  const t = useTranslations("onboardingPage");
+  const tCommon = useTranslations("common");
+  const locale = useLocale();
+  const intlLocale = resolveIntlLocale(locale);
   const [resumes, setResumes] = useState<ResumePublic[]>(initialResumes);
   const [selected, setSelected] = useState<ResumeDetail | null>(initialSelectedDetail);
 
@@ -296,7 +303,9 @@ export function OnboardingWorkspace({
           className="flex flex-col gap-3 rounded-[10px] border border-border bg-warning-soft px-4 py-3 text-warning-text sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="space-y-0.5 text-[14px]">
-            <p className="font-medium">Existing version found (v{inactiveDuplicate.versionNumber})</p>
+            <p className="font-medium">
+              {t("duplicateTitle", { version: inactiveDuplicate.versionNumber })}
+            </p>
             <p className="text-[12px]">{inactiveDuplicate.message}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -309,7 +318,7 @@ export function OnboardingWorkspace({
                 onClick={() => handleReactivate(inactiveDuplicate.resumeId)}
               >
                 <RotateCcw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                <span>Reactivate v{inactiveDuplicate.versionNumber}</span>
+                <span>{t("reactivateBtn", { version: inactiveDuplicate.versionNumber })}</span>
               </Button>
             ) : null}
             {inactiveDuplicate.canReparse ? (
@@ -325,7 +334,7 @@ export function OnboardingWorkspace({
                 }}
               >
                 <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                <span>Re-parse v{inactiveDuplicate.versionNumber}</span>
+                <span>{t("reparseBtn", { version: inactiveDuplicate.versionNumber })}</span>
               </Button>
             ) : null}
             <Button
@@ -335,7 +344,7 @@ export function OnboardingWorkspace({
               className="min-h-[44px]"
               onClick={() => setInactiveDuplicate(null)}
             >
-              Dismiss
+              {tCommon("dismiss")}
             </Button>
           </div>
         </div>
@@ -365,7 +374,7 @@ export function OnboardingWorkspace({
                   ? ` · ${formatExtractionSource(selected.extraction_method)}`
                   : ""}
                 {selected.extracted_char_count != null
-                  ? ` · ${selected.extracted_char_count.toLocaleString("en-IN")} characters`
+                  ? ` · ${t("charsUnit", { count: selected.extracted_char_count.toLocaleString(intlLocale) })}`
                   : ""}
               </CardDescription>
             </div>
@@ -380,7 +389,7 @@ export function OnboardingWorkspace({
                   onClick={() => handleReactivate(selected.id)}
                 >
                   <RotateCcw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Set active</span>
+                  <span>{t("setActiveBtn")}</span>
                 </Button>
               ) : null}
               <Button
@@ -396,7 +405,7 @@ export function OnboardingWorkspace({
                 onClick={() => handleReparse(selected.id)}
               >
                 <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                <span>Re-parse</span>
+                <span>{t("reparseShortBtn")}</span>
               </Button>
               <Button
                 type="button"
@@ -411,7 +420,7 @@ export function OnboardingWorkspace({
                 onClick={() => setConfirmDeleteTarget(selected)}
               >
                 <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                <span>Delete</span>
+                <span>{tCommon("delete")}</span>
               </Button>
             </div>
           </CardHeader>
@@ -424,10 +433,8 @@ export function OnboardingWorkspace({
                   className="flex flex-col gap-3 rounded-[10px] border border-border bg-warning-soft px-4 py-4 text-[14px] text-warning-text sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div>
-                    <p className="font-semibold">This is taking longer than expected</p>
-                    <p className="text-[12px]">
-                      Text extraction did not finish in time. You can retry reading this file now.
-                    </p>
+                    <p className="font-semibold">{t("takingLongerTitle")}</p>
+                    <p className="text-[12px]">{t("takingLongerDesc")}</p>
                   </div>
                   <Button
                     type="button"
@@ -437,7 +444,7 @@ export function OnboardingWorkspace({
                     disabled={busyId === selected.id}
                     onClick={() => handleReparse(selected.id)}
                   >
-                    Retry
+                    {tCommon("retry")}
                   </Button>
                 </div>
               ) : (
@@ -446,7 +453,7 @@ export function OnboardingWorkspace({
                   className="flex items-center gap-3 rounded-[10px] border border-border bg-surface-muted px-4 py-4 text-[14px] text-text-muted"
                 >
                   <Loader2 className="h-5 w-5 animate-spin text-accent" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Extracting text cleanly and masking sensitive national IDs...</span>
+                  <span>{t("extractingMasking")}</span>
                 </div>
               )
             ) : null}
@@ -464,7 +471,9 @@ export function OnboardingWorkspace({
                       <p className="font-semibold">{friendly.title}</p>
                       <p>{friendly.guidance}</p>
                       {selected.error_code ? (
-                        <p className="text-[12px] text-text-muted">Reference: {selected.error_code}</p>
+                        <p className="text-[12px] text-text-muted">
+                          {t("referenceCode", { code: selected.error_code })}
+                        </p>
                       ) : null}
                     </div>
                   </div>
@@ -478,7 +487,7 @@ export function OnboardingWorkspace({
                         disabled={busyId === selected.id}
                         onClick={() => handleReparse(selected.id)}
                       >
-                        Retry extraction
+                        {t("retryExtractionBtn")}
                       </Button>
                     </div>
                   ) : null}
@@ -496,15 +505,13 @@ export function OnboardingWorkspace({
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-text-muted">
                       <span className="inline-flex items-center gap-1.5 font-medium text-success-text">
                         <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                        Plain text extracted (Aadhaar, PAN, and Passport numbers masked)
+                        {t("extractedCleanBanner")}
                       </span>
-                      <span>
-                        Review your extracted text carefully before confirming your profile
-                      </span>
+                      <span>{t("reviewExtractedHint")}</span>
                     </div>
                     <pre
                       tabIndex={0}
-                      aria-label="Extracted resume text preview"
+                      aria-label={t("extractedPreviewAria")}
                       className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-[10px] border border-border bg-bg p-4 font-mono text-[12px] leading-[1.6] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       {selected.extracted_text}
@@ -515,11 +522,9 @@ export function OnboardingWorkspace({
                     <div className="space-y-2 rounded-[10px] border border-border bg-surface-muted p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-[14px] font-semibold text-text">
-                          Extracted hyperlinks ({safeLinks.length})
+                          {t("extractedLinksTitle", { count: safeLinks.length })}
                         </p>
-                        <p className="text-[12px] text-text-muted">
-                          Contact links are omitted from job-matching prompts
-                        </p>
+                        <p className="text-[12px] text-text-muted">{t("contactLinksOmitted")}</p>
                       </div>
                       <ul className="space-y-2">
                         {safeLinks.map((link) => (
@@ -530,10 +535,10 @@ export function OnboardingWorkspace({
                             <div className="min-w-0 space-y-0.5">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="text-[14px] font-medium text-text">
-                                  {link.label || "Link"}
+                                  {link.label || t("linkLabelFallback")}
                                 </span>
                                 <Badge variant="neutral">
-                                  {link.is_contact ? "Contact link" : "Project link"}
+                                  {link.is_contact ? t("contactLinkBadge") : t("projectLinkBadge")}
                                 </Badge>
                               </div>
                               <a
@@ -562,18 +567,18 @@ export function OnboardingWorkspace({
         </Card>
       ) : (
         <EmptyState
-          title="No resume uploaded yet"
-          description="Upload a text-selectable PDF or Word (.docx) resume above to preview the extracted text."
+          title={t("noResumeTitle")}
+          description={t("noResumeDesc")}
         />
       )}
 
       {resumes.length > 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle className="text-[18px]">Uploaded versions ({resumes.length}/10)</CardTitle>
-            <CardDescription>
-              Failed uploads never deactivate your currently active resume.
-            </CardDescription>
+            <CardTitle className="text-[18px]">
+              {t("uploadedVersionsTitle", { count: resumes.length })}
+            </CardTitle>
+            <CardDescription>{t("uploadedVersionsDesc")}</CardDescription>
           </CardHeader>
           <CardContent className="divide-y divide-border p-0">
             {resumes.map((item) => {
@@ -598,11 +603,13 @@ export function OnboardingWorkspace({
                         <StatusBadge status={item.status} isActive={item.is_active} />
                       </div>
                       <p className="text-[12px] text-text-muted">
-                        {formatBytes(item.size_bytes)} · Uploaded{" "}
-                        {new Date(item.uploaded_at).toLocaleDateString("en-IN", {
-                          year: "numeric",
-                          month: "short",
-                          day: "numeric",
+                        {t("uploadedDateMeta", {
+                          size: formatBytes(item.size_bytes),
+                          date: new Date(item.uploaded_at).toLocaleDateString(intlLocale, {
+                            year: "numeric",
+                            month: "short",
+                            day: "numeric",
+                          }),
                         })}
                         {item.error_code ? ` · ${formatResumeError(item.error_code, item.error_message).title}` : ""}
                       </p>
@@ -618,7 +625,7 @@ export function OnboardingWorkspace({
                       disabled={isCurrent || busyId === item.id}
                       onClick={() => handleViewVersion(item.id)}
                     >
-                      {isCurrent ? "Viewing" : "Inspect"}
+                      {isCurrent ? t("viewingBtn") : t("inspectBtn")}
                     </Button>
                     {!item.is_active && isReadyResumeStatus(item.status) ? (
                       <Button
@@ -629,7 +636,7 @@ export function OnboardingWorkspace({
                         disabled={busyId === item.id}
                         onClick={() => handleReactivate(item.id)}
                       >
-                        Make active
+                        {t("makeActiveBtn")}
                       </Button>
                     ) : null}
                   </div>
@@ -647,13 +654,16 @@ export function OnboardingWorkspace({
         }}
       >
         <DialogContent>
-          <DialogTitle>Delete resume version?</DialogTitle>
+          <DialogTitle>{t("deleteResumeTitle")}</DialogTitle>
           <DialogDescription>
             {confirmDeleteTarget
-              ? `Permanently remove ${confirmDeleteTarget.original_filename} (v${confirmDeleteTarget.version_number}) and its extracted text? ${
+              ? `${t("deleteResumeConfirmDesc", {
+                  filename: confirmDeleteTarget.original_filename,
+                  version: confirmDeleteTarget.version_number,
+                })} ${
                   confirmDeleteTarget.is_active
-                    ? "If you have an older parsed version, it will become active automatically."
-                    : "This action cannot be undone."
+                    ? t("deleteResumeActiveNote")
+                    : t("deleteResumeUndoNote")
                 }`
               : ""}
           </DialogDescription>
@@ -664,7 +674,7 @@ export function OnboardingWorkspace({
               className="min-h-[44px]"
               onClick={() => setConfirmDeleteTarget(null)}
             >
-              Cancel
+              {tCommon("cancel")}
             </Button>
             <Button
               type="button"
@@ -678,7 +688,7 @@ export function OnboardingWorkspace({
                 void handleDelete(targetId);
               }}
             >
-              Delete version
+              {t("deleteVersionBtn")}
             </Button>
           </div>
         </DialogContent>

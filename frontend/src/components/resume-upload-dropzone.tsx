@@ -2,22 +2,26 @@
 
 import { FileUp, Loader2 } from "lucide-react";
 import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const MAX_CLIENT_BYTES = 5 * 1024 * 1024;
 
-export function validateResumeSelection(file: File): string | null {
+export function validateResumeSelection(
+  file: File,
+  messages?: { errType: string; errEmpty: string; errSize: string },
+): string | null {
   const lower = file.name.toLowerCase();
   if (!lower.endsWith(".pdf") && !lower.endsWith(".docx")) {
-    return "Only .pdf and .docx resume files are supported.";
+    return messages?.errType ?? "Only .pdf and .docx resume files are supported.";
   }
   if (file.size === 0) {
-    return "The selected file is empty. Please choose a valid PDF or DOCX resume.";
+    return messages?.errEmpty ?? "The selected file is empty. Please choose a valid PDF or DOCX resume.";
   }
   if (file.size > MAX_CLIENT_BYTES) {
-    return "Resume files must be 5 MB or smaller.";
+    return messages?.errSize ?? "Resume files must be 5 MB or smaller.";
   }
   return null;
 }
@@ -29,13 +33,18 @@ export function ResumeUploadDropzone({
   uploading: boolean;
   onSelectFile: (file: File) => void | Promise<void>;
 }) {
+  const t = useTranslations("onboardingPage");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   function handleFile(file: File | undefined) {
     if (!file || uploading) return;
-    const err = validateResumeSelection(file);
+    const err = validateResumeSelection(file, {
+      errType: t("dropErrType"),
+      errEmpty: t("dropErrEmpty"),
+      errSize: t("dropErrSize"),
+    });
     if (err) {
       setValidationError(err);
       return;
@@ -81,12 +90,9 @@ export function ResumeUploadDropzone({
         </div>
 
         <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-text">
-          {uploading ? "Uploading your resume..." : "Drop your PDF or DOCX resume here"}
+          {uploading ? t("dropUploading") : t("dropTitle")}
         </h2>
-        <p className="mt-1 max-w-md text-[14px] text-text-muted">
-          Text-selectable PDF or Word (.docx), up to 5 MB and 10 pages. Stored privately and
-          processed under your consent terms; national ID numbers are masked in extracted text.
-        </p>
+        <p className="mt-1 max-w-md text-[14px] text-text-muted">{t("dropDesc")}</p>
 
         <input
           ref={inputRef}
@@ -96,7 +102,7 @@ export function ResumeUploadDropzone({
           onChange={handleChange}
           disabled={uploading}
           className="sr-only"
-          aria-label="Choose resume file"
+          aria-label={t("dropAria")}
         />
 
         <Button
@@ -105,7 +111,7 @@ export function ResumeUploadDropzone({
           disabled={uploading}
           onClick={() => inputRef.current?.click()}
         >
-          {uploading ? "Uploading..." : "Choose PDF or DOCX"}
+          {uploading ? t("dropUploading") : t("dropChooseBtn")}
         </Button>
       </div>
 

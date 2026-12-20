@@ -5,24 +5,23 @@ import { ArrowLeft } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState, type CSSProperties } from "react";
+import { Suspense, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useForm } from "react-hook-form";
 import { useReducedMotion } from "motion/react";
+import { useTranslations } from "next-intl";
 import * as z from "zod";
 
 import Heatwave from "@/app/(marketing)/Heatwave";
+import { setLocaleCookieAction } from "@/app/actions/locale";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { PasswordInput } from "@/components/password-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiClient, extractApiError } from "@/lib/api-client";
+import { mapApiErrorToKey } from "@/lib/i18n/errors";
 import { sanitizeNextPath } from "@/lib/redirect";
 
-const loginSchema = z.object({
-  email: z.email("Please enter a valid email address."),
-  password: z.string().min(1, "Please enter your password."),
-});
-
-type LoginValues = z.infer<typeof loginSchema>;
+type LoginValues = { email: string; password: string };
 
 type ViewportTier = "mobile" | "desktop";
 
@@ -53,6 +52,9 @@ function NextPathSync({
 }
 
 export default function LoginPage() {
+  const t = useTranslations("auth");
+  const tCommon = useTranslations("common");
+  const tErr = useTranslations("errors");
   const router = useRouter();
   const shouldReduceMotion = useReducedMotion();
   const [nextTarget, setNextTarget] = useState<{ path: string; explicit: boolean }>({
@@ -61,6 +63,15 @@ export default function LoginPage() {
   });
   const [serverError, setServerError] = useState<string | null>(null);
   const [tier, setTier] = useState<ViewportTier>("desktop");
+
+  const loginSchema = useMemo(
+    () =>
+      z.object({
+        email: z.email(t("loginErrEmail")),
+        password: z.string().min(1, t("loginErrPassword")),
+      }),
+    [t],
+  );
 
   useEffect(() => {
     const update = () => {
@@ -83,8 +94,12 @@ export default function LoginPage() {
       body: values,
     });
     if (error) {
-      setServerError(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      setServerError(tErr(mapApiErrorToKey(parsed.code, response.status)));
       return;
+    }
+    if (data?.user?.ui_language === "en" || data?.user?.ui_language === "te" || data?.user?.ui_language === "hi") {
+      await setLocaleCookieAction(data.user.ui_language);
     }
     const target =
       !nextTarget.explicit && data?.user?.role === "admin" ? "/admin" : nextTarget.path;
@@ -96,6 +111,8 @@ export default function LoginPage() {
 
   return (
     <main
+      id="main-content"
+      tabIndex={-1}
       style={FORM_LIGHT_TOKENS}
       className="relative isolate flex min-h-[100dvh] w-full items-center justify-center overflow-hidden bg-[#ffffff] px-4 py-6 text-[#111111] sm:px-8 sm:py-10"
     >
@@ -147,33 +164,32 @@ export default function LoginPage() {
           ) : null}
         </div>
 
-        {/* Right pane: ← Back, Login to / headline, muted inputs, black Logo + GetSwydd lockup */}
+        {/* Right pane: ← Back, Language switcher, Login to / headline, muted inputs */}
         <section
-          aria-label="Sign in to GetSwydd"
+          aria-label={t("loginSubmit")}
           className="flex flex-col justify-between px-4 py-5 sm:px-7 sm:py-6 md:px-9 md:py-7 lg:px-11 lg:py-8"
         >
           <Suspense fallback={null}>
             <NextPathSync onChange={setNextTarget} />
           </Suspense>
 
-          {/* Top ← Back */}
-          <div>
+          {/* Top ← Back + Language Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#111111]/80 transition-colors hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 text-[13px] font-medium text-[#111111]/80 transition-colors hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60]"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Back</span>
+              <span>{t("back")}</span>
             </Link>
+            <LanguageSwitcher compact />
           </div>
 
-          {/* Center Headline + Form (consistent Geist Sans typography matching landing page) */}
+          {/* Center Headline + Form */}
           <div className="my-auto py-6 md:py-8">
-            <p className="text-[14px] font-medium text-[#111111]/75">Login to</p>
-            <h1 className="mt-2 font-sans text-[clamp(1.85rem,3.2vw,2.5rem)] font-bold leading-[1.04] tracking-[-0.03em] text-[#000000]">
-              Where Your Skills
-              <br />
-              Meet Real Roles
+            <p className="text-[14px] font-medium text-[#111111]/75">{t("loginEyebrow")}</p>
+            <h1 className="mt-2 font-sans text-[clamp(1.85rem,3.2vw,2.5rem)] font-bold leading-[1.12] tracking-[-0.03em] text-[#000000]">
+              {t("loginTitle")}
             </h1>
 
             <form
@@ -192,13 +208,13 @@ export default function LoginPage() {
 
               <div>
                 <label htmlFor="login-email" className="sr-only">
-                  Email
+                  {t("emailPlaceholder")}
                 </label>
                 <Input
                   id="login-email"
                   type="email"
                   autoComplete="email"
-                  placeholder="Enter email"
+                  placeholder={t("emailPlaceholder")}
                   hasError={Boolean(errors.email)}
                   className="h-11 rounded-[10px] border-transparent bg-[#f1f3f5] px-4 text-[14px] text-[#111111] placeholder:text-[#111111]/45 focus-visible:border-[#183F60]/40 focus-visible:bg-[#ffffff]"
                   {...form.register("email")}
@@ -210,12 +226,12 @@ export default function LoginPage() {
 
               <div>
                 <label htmlFor="login-password" className="sr-only">
-                  Password
+                  {t("passwordPlaceholder")}
                 </label>
                 <PasswordInput
                   id="login-password"
                   autoComplete="current-password"
-                  placeholder="Enter password"
+                  placeholder={t("passwordPlaceholder")}
                   hasError={Boolean(errors.password)}
                   className="h-11 rounded-[10px] border-transparent bg-[#f1f3f5] px-4 text-[14px] text-[#111111] placeholder:text-[#111111]/45 focus-visible:border-[#183F60]/40 focus-visible:bg-[#ffffff]"
                   {...form.register("password")}
@@ -230,21 +246,21 @@ export default function LoginPage() {
                 disabled={isSubmitting}
                 className="mt-1 h-11 w-full rounded-[10px] bg-[#111111] text-[14px] font-medium text-[#ffffff] hover:bg-[#183F60]"
               >
-                {isSubmitting ? "Signing in..." : "Log in"}
+                {isSubmitting ? t("loggingIn") : t("loginSubmit")}
               </Button>
 
               <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#111111]/65">
                 <p>
-                  Don&apos;t have an account?{" "}
-                  <Link href="/signup" className="font-medium text-[#277ea3] hover:underline">
-                    Sign up
+                  {t("noAccountPrompt")}{" "}
+                  <Link href="/signup" className="font-medium text-[#183F60] underline hover:text-[#277ea3]">
+                    {t("signUpLink")}
                   </Link>
                 </p>
                 <Link
                   href="/forgot-password"
-                  className="font-medium text-[#111111]/70 hover:text-[#111111] hover:underline"
+                  className="font-medium text-[#111111]/75 hover:text-[#111111] hover:underline"
                 >
-                  Forgot password?
+                  {t("forgotPasswordLink")}
                 </Link>
               </div>
             </form>
@@ -254,21 +270,21 @@ export default function LoginPage() {
           <div className="flex items-center gap-3 pt-2">
             <Image
               src="/Interlocking getSwydd Monogram Logo.png"
-              alt="GetSwydd logo"
+              alt={tCommon("brandName")}
               width={1670}
               height={942}
               priority
               className="h-auto w-9 shrink-0 select-none brightness-0"
             />
-            <span className="text-[20px] font-bold tracking-[-0.04em] text-[#000000]">
-              GetSwydd
+            <span lang="en" className="text-[20px] font-bold tracking-[-0.04em] text-[#000000]">
+              {tCommon("brandName")}
             </span>
             <span
               className="hidden border-l border-[#000000]/15 pl-3 text-[11px] leading-[1.3] text-[#000000]/65 sm:inline-block"
             >
-              Verified Roles.
+              {t("brandSloganLine1")}
               <br />
-              Built for Your Future.
+              {t("brandSloganLine2")}
             </span>
           </div>
         </section>

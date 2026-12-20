@@ -6,6 +6,9 @@ import Link from "next/link";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowLeft } from "lucide-react";
+import { useTranslations } from "next-intl";
+
+import { LanguageSwitcher } from "@/components/language-switcher";
 
 export interface LegalTimelineItem {
   code: string;
@@ -19,6 +22,7 @@ interface LegalTimelineShellProps {
   subtitle: string;
   metaLabel: string;
   draftNotice: string;
+  summaryBody?: string;
   backHref: string;
   backLabel: string;
   items: LegalTimelineItem[];
@@ -34,10 +38,13 @@ export function LegalTimelineShell({
   subtitle,
   metaLabel,
   draftNotice,
+  summaryBody,
   backHref,
   backLabel,
   items,
 }: LegalTimelineShellProps) {
+  const tLegal = useTranslations("legal");
+  const tCommon = useTranslations("common");
   const sectionRef = useRef<HTMLElement>(null);
   const stepsListRef = useRef<HTMLDivElement>(null);
   const railFillRef = useRef<HTMLDivElement>(null);
@@ -133,27 +140,49 @@ export function LegalTimelineShell({
           >
             <Image
               src="/Interlocking getSwydd Monogram Logo.png"
-              alt="GetSwydd logo"
+              alt={tCommon("brandName")}
               width={1670}
               height={942}
               className="h-auto w-8 shrink-0 brightness-0 select-none"
             />
-            <span className="font-sans text-[19px] font-bold tracking-[-0.04em] text-[#183F60]">
-              GetSwydd
+            <span lang="en" className="font-sans text-[19px] font-bold tracking-[-0.04em] text-[#183F60]">
+              {tCommon("brandName")}
             </span>
           </Link>
 
-          <Link
-            href={backHref}
-            className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-medium text-[#183F60] transition-opacity hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#277ea3]"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>{backLabel}</span>
-          </Link>
+          <div className="flex items-center gap-3">
+            <LanguageSwitcher compact />
+            <Link
+              href={backHref}
+              className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-medium text-[#183F60] transition-opacity hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#277ea3]"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>{backLabel}</span>
+            </Link>
+          </div>
         </div>
       </header>
 
-      <main>
+      <main id="main-content" tabIndex={-1}>
+        {summaryBody ? (
+          <div className="mx-auto max-w-6xl px-6 pt-6 sm:px-10 lg:px-12">
+            <div
+              role="region"
+              aria-label={tLegal("summaryBannerTitle")}
+              className="rounded-[12px] border border-[#183F60]/20 bg-[#eaf4e6]/80 p-4 text-[#183F60]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[14px] font-semibold">{tLegal("summaryBannerTitle")}</p>
+                <span className="rounded-full bg-[#183F60] px-2.5 py-0.5 text-[11px] font-medium text-[#ffffff]">
+                  {tLegal("englishBindingBadge")}
+                </span>
+              </div>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-[#183F60]/90">
+                {summaryBody}
+              </p>
+            </div>
+          </div>
+        ) : null}
         <section
           ref={sectionRef}
           aria-labelledby="legal-timeline-heading"
@@ -190,15 +219,16 @@ export function LegalTimelineShell({
                   role="note"
                   className="mt-6 max-w-xs rounded-[10px] border border-[#183F60]/15 bg-[#eaf4e6]/70 px-4 py-3 text-[13px] leading-relaxed text-[#183F60]"
                 >
-                  <strong>Draft &mdash; not legal advice.</strong> {draftNotice}
+                  <strong>{tLegal("draftBadge")}</strong> {draftNotice}
                 </div>
               </div>
 
               {/* Right Column With Single Clean GSAP Vertical Progress Line */}
               <div
-                ref={stepsListRef}
-                className="relative pl-8 sm:pl-12 lg:col-span-7 lg:pl-16"
-              >
+                  ref={stepsListRef}
+                  lang="en"
+                  className="relative pl-8 sm:pl-12 lg:col-span-7 lg:pl-16"
+                >
                 <div
                   className="pointer-events-none absolute bottom-4 left-0 top-1 w-[1.5px] bg-[#183F60]/12"
                   aria-hidden="true"

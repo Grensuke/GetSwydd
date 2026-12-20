@@ -1,4 +1,5 @@
 import type { ApplyPriority, MatchJobSummaryPublic } from "@/lib/api-client";
+import { resolveIntlLocale } from "@/lib/i18n/format";
 
 export interface DeadlineInfo {
   daysRemaining: number | null;
@@ -27,6 +28,7 @@ export function formatDeadlineInfo(
   deadlineIso: string | null | undefined,
   deadlineSource: string | null | undefined,
   referenceTodayIso?: string,
+  locale: string = "en",
 ): DeadlineInfo {
   if (!deadlineIso || deadlineSource === "unknown" || deadlineSource === "none") {
     return { daysRemaining: null, confidence: "none" };
@@ -43,7 +45,7 @@ export function formatDeadlineInfo(
       : getTodayIstDayUtc();
 
   const daysRemaining = Math.round((deadlineMs - todayMs) / 86_400_000);
-  const formattedDate = new Intl.DateTimeFormat("en-IN", {
+  const formattedDate = new Intl.DateTimeFormat(resolveIntlLocale(locale), {
     day: "numeric",
     month: "short",
     timeZone: "UTC",
@@ -59,16 +61,33 @@ export function formatDeadlineInfo(
   };
 }
 
-function formatInrNumber(val: number): string {
-  return val.toLocaleString("en-IN");
+function formatInrNumber(val: number, locale: string = "en"): string {
+  return val.toLocaleString(resolveIntlLocale(locale));
 }
 
-function formatLpaValue(val: number): string {
+function formatLpaValue(val: number, locale: string = "en"): string {
   const lpa = val / 100_000;
-  return Number.isInteger(lpa) ? `${lpa}` : lpa.toFixed(1);
+  return Number.isInteger(lpa)
+    ? lpa.toLocaleString(resolveIntlLocale(locale))
+    : lpa.toLocaleString(resolveIntlLocale(locale), {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      });
 }
 
-export function formatCompensation(job: MatchJobSummaryPublic): string {
+export interface LocalizedCompensationLabels {
+  unstated?: string;
+  estSuffix?: string;
+  perMonth?: string;
+  perYear?: string;
+  lpaSuffix?: string;
+}
+
+export function formatCompensation(
+  job: MatchJobSummaryPublic,
+  locale: string = "en",
+  labels?: LocalizedCompensationLabels,
+): string {
   const currency = (job.currency || "INR").trim().toUpperCase();
   const isYearly =
     job.compensation_period === "yearly" ||
@@ -81,47 +100,52 @@ export function formatCompensation(job: MatchJobSummaryPublic): string {
   const lo = minVal ?? maxVal ?? null;
   const hi = maxVal ?? minVal ?? null;
   if (lo === null || lo <= 0) {
-    return "Compensation unstated";
+    return labels?.unstated ?? "Compensation unstated";
   }
 
-  const estSuffix = job.is_estimated ? " (Est.)" : "";
+  const estSuffix = job.is_estimated ? (labels?.estSuffix ?? " (Est.)") : "";
+  const intlLoc = resolveIntlLocale(locale);
   if (currency !== "INR") {
     if (hi !== null && hi > lo) {
-      return `${currency} ${lo.toLocaleString("en-US")} – ${hi.toLocaleString("en-US")}${estSuffix}`;
+      return `${currency} ${lo.toLocaleString(intlLoc)} – ${hi.toLocaleString(intlLoc)}${estSuffix}`;
     }
-    return `${currency} ${lo.toLocaleString("en-US")}${estSuffix}`;
+    return `${currency} ${lo.toLocaleString(intlLoc)}${estSuffix}`;
   }
 
   if (isYearly && lo >= 100_000) {
+    const lpaSuffix = labels?.lpaSuffix ?? " LPA";
     if (hi !== null && hi > lo) {
-      return `₹${formatLpaValue(lo)}–${formatLpaValue(hi)} LPA${estSuffix}`;
+      return `₹${formatLpaValue(lo, locale)}–${formatLpaValue(hi, locale)}${lpaSuffix}${estSuffix}`;
     }
-    return `₹${formatLpaValue(lo)} LPA${estSuffix}`;
+    return `₹${formatLpaValue(lo, locale)}${lpaSuffix}${estSuffix}`;
   }
 
   const periodSuffix =
     job.compensation_period === "monthly" || job.opportunity_type === "internship"
-      ? "/mo"
-      : "/yr";
+      ? (labels?.perMonth ?? "/mo")
+      : (labels?.perYear ?? "/yr");
 
   if (hi !== null && hi > lo) {
-    return `₹${formatInrNumber(lo)} – ₹${formatInrNumber(hi)}${periodSuffix}${estSuffix}`;
+    return `₹${formatInrNumber(lo, locale)} – ₹${formatInrNumber(hi, locale)}${periodSuffix}${estSuffix}`;
   }
-  return `₹${formatInrNumber(lo)}${periodSuffix}${estSuffix}`;
+  return `₹${formatInrNumber(lo, locale)}${periodSuffix}${estSuffix}`;
 }
 
-export function formatLocationLabel(job: MatchJobSummaryPublic): string {
+export function formatLocationLabel(
+  job: MatchJobSummaryPublic,
+  labels?: { remoteSuffix?: string; remoteIndia?: string; defaultCountry?: string },
+): string {
   const city = (job.location || job.location_raw || "").trim();
   if (city && job.is_remote && !city.toLowerCase().includes("remote")) {
-    return `${city} · Remote OK`;
+    return `${city}${labels?.remoteSuffix ?? " · Remote OK"}`;
   }
   if (city) {
     return city;
   }
   if (job.is_remote) {
-    return "Remote (India)";
+    return labels?.remoteIndia ?? "Remote (India)";
   }
-  return job.country || "India";
+  return job.country || (labels?.defaultCountry ?? "India");
 }
 
 export function formatPriorityMeta(
@@ -130,17 +154,18 @@ export function formatPriorityMeta(
   deadlineSource?: string | null,
 ): {
   label: string;
+  key: "priorityApplySoon" | "priorityGoodFit" | "priorityWorthALook";
   variant: "danger" | "accent" | "neutral";
 } {
   const hasKnownDeadline =
     Boolean(deadlineIso) && deadlineSource !== "unknown" && deadlineSource !== "none";
   if (priority === "apply_soon" && hasKnownDeadline) {
-    return { label: "Apply soon", variant: "danger" };
+    return { label: "Apply soon", key: "priorityApplySoon", variant: "danger" };
   }
   if (priority === "apply_soon" || priority === "good_fit") {
-    return { label: "Good fit", variant: "accent" };
+    return { label: "Good fit", key: "priorityGoodFit", variant: "accent" };
   }
-  return { label: "Worth a look", variant: "neutral" };
+  return { label: "Worth a look", key: "priorityWorthALook", variant: "neutral" };
 }
 
 export function getSafeExternalUrl(url: string | null | undefined): string | null {
@@ -152,11 +177,14 @@ export function getSafeExternalUrl(url: string | null | undefined): string | nul
   return null;
 }
 
-export function formatTimestampIst(iso: string | null | undefined): string | null {
+export function formatTimestampIst(
+  iso: string | null | undefined,
+  locale: string = "en",
+): string | null {
   if (!iso) return null;
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return null;
-  return new Intl.DateTimeFormat("en-IN", {
+  return new Intl.DateTimeFormat(resolveIntlLocale(locale), {
     day: "numeric",
     month: "short",
     hour: "2-digit",

@@ -2,6 +2,7 @@
 
 import { BookOpenCheck, ChevronDown, ChevronUp, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -13,8 +14,15 @@ import {
   type InterviewPrepResponse,
   type TailoringFactPublic,
 } from "@/lib/api-client";
-import { TRACKER_STRINGS } from "@/lib/i18n/tracker-strings";
+import { formatApiError } from "@/lib/i18n/errors";
 import { cn } from "@/lib/utils";
+
+const PREP_CATEGORY_KEY = {
+  technical: "prepCatTechnical",
+  project_deep_dive: "prepCatProject",
+  problem_solving: "prepCatProblem",
+  behavioral: "prepCatBehavioral",
+} as const;
 
 export function InterviewPrepPanel({
   jobId,
@@ -25,6 +33,10 @@ export function InterviewPrepPanel({
   autoLoad?: boolean;
   compact?: boolean;
 }) {
+  const t = useTranslations("tracker");
+  const tCommon = useTranslations("common");
+  const tErr = useTranslations("errors");
+  const locale = useLocale();
   const [prep, setPrep] = useState<InterviewPrepResponse | null>(null);
   const [loading, setLoading] = useState(autoLoad);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -43,18 +55,19 @@ export function InterviewPrepPanel({
       setLoading(false);
       if (error || !response.ok || !data) {
         const parsed = extractApiError(error, response.status);
-        setErrorMsg(parsed.message);
+        const msg = tErr(formatApiError(parsed.code, response.status));
+        setErrorMsg(msg);
         if (refresh) {
-          toast.error(parsed.message);
+          toast.error(msg);
         }
         return;
       }
       setPrep(data);
       if (refresh) {
-        toast.success("Interview prep refreshed.");
+        toast.success(t("prepRefreshedToast"));
       }
     },
-    [jobId],
+    [jobId, t, tErr],
   );
 
   useEffect(() => {
@@ -68,7 +81,8 @@ export function InterviewPrepPanel({
         if (cancelled) return;
         setLoading(false);
         if (error || !response.ok || !data) {
-          setErrorMsg(extractApiError(error, response.status).message);
+          const parsed = extractApiError(error, response.status);
+          setErrorMsg(tErr(formatApiError(parsed.code, response.status)));
           return;
         }
         setPrep(data);
@@ -76,7 +90,7 @@ export function InterviewPrepPanel({
     return () => {
       cancelled = true;
     };
-  }, [autoLoad, jobId]);
+  }, [autoLoad, jobId, tErr]);
 
   const factLookup = new Map<string, TailoringFactPublic>();
   if (prep) {
@@ -92,9 +106,9 @@ export function InterviewPrepPanel({
           <div className="space-y-1">
             <CardTitle as="h2" className="flex flex-wrap items-center gap-2 text-[18px]">
               <BookOpenCheck className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />
-              <span>{TRACKER_STRINGS.prepSectionTitle}</span>
+              <span>{t("prepSectionTitle")}</span>
             </CardTitle>
-            <CardDescription>{TRACKER_STRINGS.prepSectionSubtitle}</CardDescription>
+            <CardDescription>{t("prepSectionSubtitle")}</CardDescription>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -111,7 +125,7 @@ export function InterviewPrepPanel({
                 ) : (
                   <Sparkles className="h-4 w-4" aria-hidden="true" />
                 )}
-                <span>{TRACKER_STRINGS.prepLoadButton}</span>
+                <span>{t("prepLoadButton")}</span>
               </Button>
             ) : (
               <Button
@@ -123,7 +137,7 @@ export function InterviewPrepPanel({
                 className="min-h-[44px]"
               >
                 <RefreshCw className={cn("h-4 w-4", loading ? "animate-spin" : "")} aria-hidden="true" />
-                <span>{TRACKER_STRINGS.prepRefreshButton}</span>
+                <span>{t("prepRefreshButton")}</span>
               </Button>
             )}
           </div>
@@ -134,7 +148,7 @@ export function InterviewPrepPanel({
         {loading && !prep ? (
           <div className="flex items-center gap-2 rounded-[10px] border border-border bg-surface-muted px-4 py-6 text-[14px] text-text-muted">
             <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
-            <span>{TRACKER_STRINGS.prepLoadingMessage}</span>
+            <span>{t("prepLoadingMessage")}</span>
           </div>
         ) : null}
 
@@ -151,13 +165,16 @@ export function InterviewPrepPanel({
           <>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={prep.used_fallback ? "neutral" : "accent"}>
-                {prep.used_fallback ? TRACKER_STRINGS.prepOriginBank : TRACKER_STRINGS.prepOriginLlm}
+                {prep.used_fallback ? t("prepOriginBank") : t("prepOriginLlm")}
               </Badge>
+              {locale !== "en" ? (
+                <Badge variant="neutral">{tCommon("generatedInEnglish")}</Badge>
+              ) : null}
               {prep.cached ? (
-                <Badge variant="neutral">{TRACKER_STRINGS.prepCachedBadge}</Badge>
+                <Badge variant="neutral">{t("prepCachedBadge")}</Badge>
               ) : null}
               <Badge variant="neutral" className="font-mono tabular-nums">
-                {prep.questions.length} questions
+                {t("prepQuestionCount", { count: prep.questions.length })}
               </Badge>
               {(prep.required_skills ?? []).slice(0, 6).map((skill) => (
                 <Badge key={skill} variant="neutral">
@@ -168,12 +185,11 @@ export function InterviewPrepPanel({
 
             {prep.fallback_reason ? (
               <p className="rounded-[8px] border border-border bg-surface-muted px-3 py-2 text-[12px] text-text-muted">
-                Offline fallback active ({prep.fallback_reason}). Every question still grounds directly
-                in your confirmed profile facts.
+                {t("prepFallbackNote", { reason: prep.fallback_reason })}
               </p>
             ) : null}
 
-            <ol className="space-y-3">
+            <ol className="space-y-3" lang="en">
               {prep.questions.map((question, index) => {
                 const factIds = question.fact_ids ?? [];
                 return (
@@ -186,7 +202,7 @@ export function InterviewPrepPanel({
                         Q{index + 1}
                       </span>
                       <Badge variant="neutral">
-                        {TRACKER_STRINGS.prepCategories[question.category]}
+                        {t(PREP_CATEGORY_KEY[question.category])}
                       </Badge>
                     </div>
 
@@ -196,7 +212,7 @@ export function InterviewPrepPanel({
 
                     <p className="text-[14px] text-text-muted">
                       <span className="font-medium text-text">
-                        {TRACKER_STRINGS.prepWhyAskedLabel}:{" "}
+                        {t("prepWhyAskedLabel")}:{" "}
                       </span>
                       {question.why_asked}
                     </p>
@@ -204,7 +220,7 @@ export function InterviewPrepPanel({
                     {question.key_points && question.key_points.length > 0 ? (
                       <div className="space-y-1">
                         <p className="text-[12px] font-medium text-text-muted">
-                          {TRACKER_STRINGS.prepKeyPointsLabel}
+                          {t("prepKeyPointsLabel")}
                         </p>
                         <ul className="list-disc space-y-1 pl-5 text-[14px] text-text">
                           {question.key_points.map((pt, ptIdx) => (
@@ -218,7 +234,7 @@ export function InterviewPrepPanel({
                       <div className="space-y-2 pt-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-[12px] font-medium text-text-muted">
-                            {TRACKER_STRINGS.prepEvidenceHeading}:
+                            {t("prepEvidenceHeading")}:
                           </span>
                           {factIds.map((factId) => {
                             const toggleKey = `${index}:${factId}`;
@@ -268,7 +284,7 @@ export function InterviewPrepPanel({
                               <p className="mt-1 text-text">{fact.text}</p>
                               {fact.evidence ? (
                                 <p className="mt-1 border-l-2 border-accent pl-2 text-[12px] text-text-muted">
-                                  Resume evidence: {fact.evidence}
+                                  {t("prepResumeEvidencePrefix", { text: fact.evidence })}
                                 </p>
                               ) : null}
                             </div>

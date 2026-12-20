@@ -1,3 +1,7 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+
 import { getJobSourceAttribution } from "@/lib/job-format";
 
 export interface SourceAttributionProps {
@@ -18,22 +22,31 @@ export function SourceAttribution({
   prefix = "",
   className,
 }: SourceAttributionProps) {
+  const t = useTranslations("matches");
   const sourceMeta = getJobSourceAttribution(job);
   if (!sourceMeta) {
     return null;
   }
+
+  const label =
+    sourceMeta.label === "Added by you"
+      ? t("addedByYou")
+      : sourceMeta.label === "Jobs by Adzuna"
+        ? t("adzunaSource")
+        : sourceMeta.label;
 
   const content = sourceMeta.href ? (
     <a
       href={sourceMeta.href}
       target="_blank"
       rel="noopener noreferrer"
+      lang="en"
       className="underline decoration-border underline-offset-2 hover:text-text"
     >
-      {sourceMeta.label}
+      {label}
     </a>
   ) : (
-    sourceMeta.label
+    label
   );
 
   return (

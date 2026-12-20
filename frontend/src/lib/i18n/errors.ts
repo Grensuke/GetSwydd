@@ -36,3 +36,5 @@ export function mapApiErrorToKey(
   if (status && status >= 500) return "internalError";
   return "unknownError";
 }
+
+export const formatApiError = mapApiErrorToKey;

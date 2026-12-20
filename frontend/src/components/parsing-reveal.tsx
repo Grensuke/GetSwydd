@@ -7,6 +7,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { motion, MotionConfig } from "motion/react";
+import { useTranslations } from "next-intl";
 
 import type { ProfilePublic } from "@/lib/api-client";
 import { SKILL_CATEGORY_LABELS } from "@/lib/schemas/profile";
@@ -14,10 +15,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-const PARSING_STAGES = [
-  { id: "uploaded", label: "Reading resume text & links cleanly" },
-  { id: "parsing", label: "Structuring education, projects & experience" },
-  { id: "skills", label: "Verifying skill evidence snippets & normalizing" },
+const PARSING_STAGE_KEYS = [
+  { id: "uploaded", key: "stageUploaded" },
+  { id: "parsing", key: "stageParsing" },
+  { id: "skills", key: "stageSkills" },
 ] as const;
 
 export function ParsingReveal({
@@ -31,6 +32,7 @@ export function ParsingReveal({
   onContinueToReview: () => void;
   onContinueToPreferences: () => void;
 }) {
+  const t = useTranslations("onboardingPage");
   const isInProgress = resumeStatus === "uploaded" || resumeStatus === "parsing";
   const skills = profile?.skills ?? [];
 
@@ -51,30 +53,28 @@ export function ParsingReveal({
             <Wand2 className="h-5 w-5 text-accent" strokeWidth={1.75} />
             <CardTitle className="text-[18px]">
               {profile
-                ? `We found ${skills.length} skills across ${grouped.length} area${grouped.length === 1 ? "" : "s"}`
-                : "Parsing your resume"}
+                ? t("foundSkillsHeading", { count: skills.length, groups: grouped.length })
+                : t("parsingResumeHeading")}
             </CardTitle>
           </div>
           {profile ? (
             <Badge variant="success">
               <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Ready for review
+              {t("statusReadyReview")}
             </Badge>
           ) : (
             <Badge variant="accent">
               <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
-              Processing
+              {t("statusProcessing")}
             </Badge>
           )}
         </div>
-        <CardDescription>
-          Every extracted skill is anchored to an exact line from your resume.
-        </CardDescription>
+        <CardDescription>{t("revealSubtitle")}</CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-5" aria-live="polite">
         <ol className="space-y-2.5">
-          {PARSING_STAGES.map((stage, idx) => {
+          {PARSING_STAGE_KEYS.map((stage, idx) => {
             const done = Boolean(profile) || (resumeStatus === "parsing" && idx === 0);
             const active =
               !done &&
@@ -94,7 +94,7 @@ export function ParsingReveal({
                   <span className="h-4 w-4 shrink-0 rounded-full border border-border bg-surface" />
                 )}
                 <span className={done ? "font-medium text-text" : "text-text-muted"}>
-                  {stage.label}
+                  {t(stage.key)}
                 </span>
               </li>
             );
@@ -140,10 +140,10 @@ export function ParsingReveal({
         {profile ? (
           <div className="flex flex-wrap gap-3">
             <Button type="button" onClick={onContinueToReview}>
-              Review &amp; confirm profile
+              {t("reviewConfirmTitle")}
             </Button>
             <Button type="button" variant="outline" onClick={onContinueToPreferences}>
-              Set job preferences next
+              {t("setPrefsNextBtn")}
             </Button>
           </div>
         ) : null}

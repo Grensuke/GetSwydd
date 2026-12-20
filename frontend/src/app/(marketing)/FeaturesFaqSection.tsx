@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useTranslations } from "next-intl";
 import {
   BarChart2,
   Bell,
@@ -14,69 +15,21 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-interface FeatureFaqItem {
+interface FeatureFaqItemDef {
   id: string;
-  title: string;
-  summary: string;
-  detail: string;
+  titleKey: "faq1Title" | "faq2Title" | "faq3Title" | "faq4Title" | "faq5Title" | "faq6Title";
+  leadKey: "faq1Lead" | "faq2Lead" | "faq3Lead" | "faq4Lead" | "faq5Lead" | "faq6Lead";
+  detailKey: "faq1Detail" | "faq2Detail" | "faq3Detail" | "faq4Detail" | "faq5Detail" | "faq6Detail";
   Icon: LucideIcon;
 }
 
-const FEATURES_FAQ_ITEMS: FeatureFaqItem[] = [
-  {
-    id: "adaptable-profile",
-    title: "Adaptable Profile",
-    summary:
-      "Build a profile that evolves with your skills, experiences, and aspirations.",
-    detail:
-      "Upload updated PDF or DOCX resumes anytime — GetSwydd links every parsed skill and project back to its exact source line while keeping previous profile versions accessible.",
-    Icon: FileText,
-  },
-  {
-    id: "smart-matching",
-    title: "Smart Matching",
-    summary:
-      "GetSwydd's AI analyzes job requirements, matching opportunities to your unique profile.",
-    detail:
-      "Opportunities are scored deterministically across required skill overlap, pgvector semantic relevance, graduation batch eligibility, and minimum INR stipend preferences.",
-    Icon: BarChart2,
-  },
-  {
-    id: "personalized-recommendations",
-    title: "Personalized Recommendations",
-    summary:
-      "Receive a curated feed of roles matched to your interests, skills, and graduation batch.",
-    detail:
-      "Explore Apply Soon, Good Fit, and Ok bands ordered by fit score with honest matched and missing-skill notes for every opening.",
-    Icon: Search,
-  },
-  {
-    id: "efficient-application-process",
-    title: "Grounded Tailoring, Apply Kit & Drafts",
-    summary:
-      "Prepare evidence-grounded resumes and cover letters alongside encrypted Apply Kit details, review-gated autofill, and Gmail drafts.",
-    detail:
-      "Every tailored resume line and cover-letter sentence cites your confirmed profile facts and is checked deterministically to block ungrounded skills or claims — missing keywords appear only as manual prompts. You approve every extension fill or open a Gmail draft yourself, and GetSwydd never auto-submits forms.",
-    Icon: Zap,
-  },
-  {
-    id: "proactive-notifications",
-    title: "Proactive Notifications",
-    summary:
-      "Stay ahead with timely alerts for new job postings, application updates, and important deadlines.",
-    detail:
-      "Receive high-fit alerts and daily digests delivered across your verified email and in-app notification center, respecting your local timezone quiet hours.",
-    Icon: Bell,
-  },
-  {
-    id: "deadline-tracking",
-    title: "Official Feeds & Private Student Capture",
-    summary:
-      "Discover openings from official APIs and ATS boards, or save openings privately from your browser tab.",
-    detail:
-      "GetSwydd syncs public Greenhouse and Lever boards plus Jobs by Adzuna. For Unstop and other listings you browse, paste text or click Save to GetSwydd in the Chrome extension to capture a private copy strictly into your own account.",
-    Icon: Clock,
-  },
+const FEATURES_FAQ_ITEMS: FeatureFaqItemDef[] = [
+  { id: "adaptable-profile", titleKey: "faq1Title", leadKey: "faq1Lead", detailKey: "faq1Detail", Icon: FileText },
+  { id: "smart-matching", titleKey: "faq2Title", leadKey: "faq2Lead", detailKey: "faq2Detail", Icon: BarChart2 },
+  { id: "personalized-recommendations", titleKey: "faq3Title", leadKey: "faq3Lead", detailKey: "faq3Detail", Icon: Search },
+  { id: "efficient-application-process", titleKey: "faq4Title", leadKey: "faq4Lead", detailKey: "faq4Detail", Icon: Zap },
+  { id: "proactive-notifications", titleKey: "faq5Title", leadKey: "faq5Lead", detailKey: "faq5Detail", Icon: Bell },
+  { id: "deadline-tracking", titleKey: "faq6Title", leadKey: "faq6Lead", detailKey: "faq6Detail", Icon: Clock },
 ];
 
 /**
@@ -84,6 +37,7 @@ const FEATURES_FAQ_ITEMS: FeatureFaqItem[] = [
  * after `JobOrbitSection`, matching the three-column list and `+`/`×` toggle strip.
  */
 export function FeaturesFaqSection() {
+  const t = useTranslations("landing");
   const sectionRef = useRef<HTMLElement>(null);
   const [openId, setOpenId] = useState<string | null>(
     FEATURES_FAQ_ITEMS[0]?.id ?? "adaptable-profile",
@@ -132,7 +86,7 @@ export function FeaturesFaqSection() {
     <section
       id="features-faq"
       ref={sectionRef}
-      aria-label="Platform features and frequently asked details"
+      aria-label={t("faqAriaLabel")}
       className="relative bg-[#ffffff] py-14 text-[#183F60] sm:py-20"
     >
       <div className="w-full px-5 sm:px-8 lg:px-12">
@@ -159,14 +113,14 @@ export function FeaturesFaqSection() {
                       aria-hidden="true"
                     />
                     <span className="text-sm font-medium text-[#183F60] sm:text-base">
-                      {item.title}
+                      {t(item.titleKey)}
                     </span>
                   </span>
 
                   {/* Column 2: Summary + Expandable Detail */}
                   <span className="col-span-2 order-3 min-w-0 pl-7 md:col-span-1 md:order-2 md:pl-0">
                     <span className="block text-xs leading-relaxed text-[#183F60]/90 sm:text-sm">
-                      {item.summary}
+                      {t(item.leadKey)}
                     </span>
                     <span
                       id={panelId}
@@ -177,7 +131,7 @@ export function FeaturesFaqSection() {
                       }`}
                     >
                       <span className="block overflow-hidden text-xs leading-relaxed text-[#183F60]/85 sm:text-sm">
-                        {item.detail}
+                        {t(item.detailKey)}
                       </span>
                     </span>
                   </span>

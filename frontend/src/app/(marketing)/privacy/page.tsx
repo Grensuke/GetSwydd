@@ -1,3 +1,5 @@
+import { getTranslations } from "next-intl/server";
+
 import { LegalTimelineShell, type LegalTimelineItem } from "../LegalTimelineShell";
 
 const PRIVACY_ITEMS: LegalTimelineItem[] = [
@@ -75,16 +77,18 @@ const PRIVACY_ITEMS: LegalTimelineItem[] = [
   },
 ];
 
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
+  const t = await getTranslations("legal");
   return (
     <LegalTimelineShell
-      eyebrow="( PRIVACY NOTICE )"
-      headingLines={["PRIVACY", "& DATA."]}
-      subtitle="Plain-language disclosure of what GetSwydd extracts, who processes it, and how you control deletion."
-      metaLabel="Consent Version: 2026-12-15-v3"
-      draftNotice="This notice describes pre-release data handling for owner/development testing only; no claims of formal legal compliance are made."
+      eyebrow={t("privacyEyebrow")}
+      headingLines={[t("privacyHeading1"), t("privacyHeading2")]}
+      subtitle={t("privacySubtitle")}
+      metaLabel={t("privacyMeta")}
+      draftNotice={t("privacyDraftNotice")}
+      summaryBody={t("privacySummaryBody")}
       backHref="/signup"
-      backLabel="Back to sign up"
+      backLabel={t("backToSignup")}
       items={PRIVACY_ITEMS}
     />
   );

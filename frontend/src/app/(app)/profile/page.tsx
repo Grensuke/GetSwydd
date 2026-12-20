@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 
 import { ProfileWorkspace } from "@/components/profile-workspace";
 import { SessionUnavailable } from "@/components/session-unavailable";
@@ -16,18 +17,18 @@ export default async function ProfilePage() {
     redirect("/login");
   }
 
-  const workspace = await getServerProfileWorkspace();
+  const [workspace, t] = await Promise.all([
+    getServerProfileWorkspace(),
+    getTranslations("profile"),
+  ]);
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
-          Profile review &amp; edit
+          {t("pageTitle")}
         </h1>
-        <p className="mt-1 text-[16px] text-text-muted">
-          Inspect your extracted skills alongside resume evidence, refine details, and confirm what
-          GetSwydd uses for job matching.
-        </p>
+        <p className="mt-1 text-[16px] text-text-muted">{t("pageSubtitle")}</p>
       </div>
 
       <ProfileWorkspace

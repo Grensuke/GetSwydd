@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { OnboardingWorkspace } from "@/components/onboarding-workspace";
@@ -31,12 +32,20 @@ import { cn } from "@/lib/utils";
 
 type StepId = "upload" | "reveal" | "review" | "preferences" | "ready";
 
-const STEPS: { id: StepId; label: string; icon: typeof UploadCloud }[] = [
-  { id: "upload", label: "1. Upload", icon: UploadCloud },
-  { id: "reveal", label: "2. Parsing reveal", icon: Sparkles },
-  { id: "review", label: "3. Review & confirm", icon: FileCheck2 },
-  { id: "preferences", label: "4. Preferences", icon: SlidersHorizontal },
-  { id: "ready", label: "5. Ready", icon: CheckCircle2 },
+const STEP_KEYS: Record<StepId, "stepUpload" | "stepReveal" | "stepReview" | "stepPreferences" | "stepReady"> = {
+  upload: "stepUpload",
+  reveal: "stepReveal",
+  review: "stepReview",
+  preferences: "stepPreferences",
+  ready: "stepReady",
+};
+
+const STEPS: { id: StepId; icon: typeof UploadCloud }[] = [
+  { id: "upload", icon: UploadCloud },
+  { id: "reveal", icon: Sparkles },
+  { id: "review", icon: FileCheck2 },
+  { id: "preferences", icon: SlidersHorizontal },
+  { id: "ready", icon: CheckCircle2 },
 ];
 
 export function OnboardingStepper({
@@ -52,6 +61,7 @@ export function OnboardingStepper({
   initialPreferences: PreferencesPublic | null;
   timezone: string;
 }) {
+  const t = useTranslations("onboardingPage");
   const [step, setStep] = useState<StepId>("upload");
   const [selectedResume, setSelectedResume] = useState<ResumeDetail | null>(initialSelectedDetail);
   const [profileState, setProfileState] = useState<ProfileWorkspaceStatePublic>(initialProfileState);
@@ -92,7 +102,7 @@ export function OnboardingStepper({
       return;
     }
     setProfileState({ active: data.profile, draft: null });
-    toast.success(`Profile v${data.profile.version_number} confirmed for job matching.`);
+    toast.success(t("profileConfirmedToast", { version: data.profile.version_number }));
     setStep("preferences");
   }
 
@@ -130,7 +140,7 @@ export function OnboardingStepper({
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                  <span>{item.label}</span>
+                  <span>{t(STEP_KEYS[item.id])}</span>
                 </button>
               </li>
             );
@@ -145,15 +155,15 @@ export function OnboardingStepper({
               <CardContent className="flex flex-col gap-3 pt-5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-0.5">
                   <p className="text-[14px] font-semibold text-text">
-                    Structured profile v{activeOrDraft.version_number} extracted (
-                    {(activeOrDraft.skills ?? []).length} skills)
+                    {t("extractedBannerTitle", {
+                      version: activeOrDraft.version_number,
+                      count: (activeOrDraft.skills ?? []).length,
+                    })}
                   </p>
-                  <p className="text-[13px] text-text-muted">
-                    View the animated parsing reveal or review evidence links and preferences next.
-                  </p>
+                  <p className="text-[13px] text-text-muted">{t("extractedBannerDesc")}</p>
                 </div>
                 <Button type="button" size="sm" onClick={() => setStep("reveal")}>
-                  View parsing reveal
+                  {t("viewRevealBtn")}
                   <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
                 </Button>
               </CardContent>
@@ -181,38 +191,37 @@ export function OnboardingStepper({
         <Card>
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="text-[18px]">Review &amp; confirm profile</CardTitle>
+              <CardTitle className="text-[18px]">{t("reviewConfirmTitle")}</CardTitle>
               {profileState.active?.confirmed_by_user && !profileState.draft ? (
-                <Badge variant="success">Confirmed &amp; active</Badge>
+                <Badge variant="success">{t("confirmedActiveBadge")}</Badge>
               ) : (
-                <Badge variant="warning">Pending confirmation</Badge>
+                <Badge variant="warning">{t("pendingConfirmBadge")}</Badge>
               )}
             </div>
-            <CardDescription>
-              Open the two-pane evidence editor to verify dates, edit skills, or discard drafts
-              before confirming.
-            </CardDescription>
+            <CardDescription>{t("reviewConfirmDesc")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {activeOrDraft ? (
               <>
                 <div className="rounded-[10px] border border-border bg-surface-muted p-4 text-[14px]">
                   <p className="font-medium text-text">
-                    {activeOrDraft.profile.contact.full_name || "Extracted candidate"} ·{" "}
+                    {activeOrDraft.profile.contact.full_name || t("extractedCandidateFallback")} ·{" "}
                     <span className="font-mono text-[13px] text-text-muted">
                       v{activeOrDraft.version_number}
                     </span>
                   </p>
                   <p className="mt-1 text-[13px] text-text-muted">
-                    {(activeOrDraft.skills ?? []).length} extracted skills ·{" "}
-                    {(activeOrDraft.profile.projects ?? []).length} projects ·{" "}
-                    {(activeOrDraft.profile.experience ?? []).length} experiences
+                    {t("profileSummaryStats", {
+                      skills: (activeOrDraft.skills ?? []).length,
+                      projects: (activeOrDraft.profile.projects ?? []).length,
+                      experiences: (activeOrDraft.profile.experience ?? []).length,
+                    })}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap gap-3">
                   <Link href="/profile">
-                    <Button type="button">Open evidence-linked editor</Button>
+                    <Button type="button">{t("openEditorBtn")}</Button>
                   </Link>
                   <Button
                     type="button"
@@ -220,17 +229,15 @@ export function OnboardingStepper({
                     disabled={confirmingQuick}
                     onClick={handleQuickConfirm}
                   >
-                    {confirmingQuick ? "Confirming..." : "Confirm as-is & continue"}
+                    {confirmingQuick ? t("confirmingBtn") : t("confirmAsIsBtn")}
                   </Button>
                 </div>
               </>
             ) : (
               <div className="space-y-3">
-                <p className="text-[14px] text-text-muted">
-                  Upload and extract a resume first to review your structured profile.
-                </p>
+                <p className="text-[14px] text-text-muted">{t("uploadFirstDesc")}</p>
                 <Button type="button" variant="outline" onClick={() => setStep("upload")}>
-                  Back to upload
+                  {t("backToUploadBtn")}
                 </Button>
               </div>
             )}
@@ -243,7 +250,7 @@ export function OnboardingStepper({
           initialPreferences={preferences}
           timezone={timezone}
           suggestedGradYear={suggestedGradYear}
-          submitLabel="Save & finish setup"
+          submitLabel={t("prefsSubmitLabel")}
           onSaved={(saved) => {
             setPreferences(saved);
             setStep("ready");
@@ -256,24 +263,22 @@ export function OnboardingStepper({
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-[20px]">
               <CheckCircle2 className="h-5 w-5 text-success" strokeWidth={2} />
-              You&apos;re ready for matching
+              {t("readyTitle")}
             </CardTitle>
-            <CardDescription>
-              Your resume, structured profile, and opportunity preferences are saved.
-            </CardDescription>
+            <CardDescription>{t("readyDesc")}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">
             <Link href="/matches">
-              <Button>Browse matches</Button>
+              <Button>{t("browseMatchesBtn")}</Button>
             </Link>
             <Link href="/dashboard">
-              <Button variant="outline">Overview dashboard</Button>
+              <Button variant="outline">{t("overviewDashBtn")}</Button>
             </Link>
             <Link href="/profile">
-              <Button variant="outline">Review or edit profile</Button>
+              <Button variant="outline">{t("reviewProfileBtn")}</Button>
             </Link>
             <Link href="/settings">
-              <Button variant="ghost">Manage preferences</Button>
+              <Button variant="ghost">{t("managePrefsBtn")}</Button>
             </Link>
           </CardContent>
         </Card>

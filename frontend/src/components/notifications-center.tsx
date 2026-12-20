@@ -12,9 +12,11 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Volume2,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { dispatchUnreadCountUpdate } from "@/components/app-shell";
@@ -23,12 +25,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { triggerAlertCue } from "@/lib/alert-cues";
 import {
   apiClient,
   extractApiError,
   type NotificationListResponse,
   type NotificationPublic,
 } from "@/lib/api-client";
+import { formatApiError } from "@/lib/i18n/errors";
+import { classifyMatchReason } from "@/lib/i18n/match-reasons";
 import { getSafeExternalUrl } from "@/lib/job-format";
 import {
   formatNotificationClock,
@@ -38,32 +43,38 @@ import {
   readReasonsList,
   readStringField,
 } from "@/lib/notification-format";
-import { SEARCH_STRINGS } from "@/lib/i18n/search-strings";
 import { cn } from "@/lib/utils";
 
-function formatLocationLabel(payload: Record<string, unknown>): string {
+function formatLocationLabel(
+  payload: Record<string, unknown>,
+  labels: { remoteSuffix: string; remoteIndia: string; indiaDefault: string },
+): string {
   const loc = readStringField(payload, "location").trim();
   const isRemote = payload.is_remote === true;
-  if (loc && isRemote) return `${loc} · Remote ok`;
+  if (loc && isRemote) return `${loc}${labels.remoteSuffix}`;
   if (loc) return loc;
-  if (isRemote) return "Remote (India eligible)";
-  return "India";
+  if (isRemote) return labels.remoteIndia;
+  return labels.indiaDefault;
 }
 
 function NotificationTypeBadge({ item }: { item: NotificationPublic }) {
+  const t = useTranslations("notifications");
+  const tMatches = useTranslations("matches");
   const payload = item.payload_json ?? {};
   if (item.kind === "new_strong_match") {
     const score = readNumberField(payload, "final_score");
     const priority = readStringField(payload, "priority");
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="accent">Strong match</Badge>
+        <Badge variant="accent">{t("kindStrongMatch")}</Badge>
         {score !== null ? (
           <Badge variant="neutral" className="font-mono tabular-nums">
-            {Math.round(score)}% fit
+            {t("fitPercent", { score: Math.round(score) })}
           </Badge>
         ) : null}
-        {priority === "apply_soon" ? <Badge variant="warning">Apply soon</Badge> : null}
+        {priority === "apply_soon" ? (
+          <Badge variant="warning">{tMatches("priorityApplySoon")}</Badge>
+        ) : null}
       </div>
     );
   }
@@ -72,11 +83,11 @@ function NotificationTypeBadge({ item }: { item: NotificationPublic }) {
     const score = readNumberField(payload, "final_score");
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="accent">{SEARCH_STRINGS.savedSearchNotificationBadge}</Badge>
+        <Badge variant="accent">{t("kindSavedSearchMatch")}</Badge>
         {searchName ? <Badge variant="neutral">{searchName}</Badge> : null}
         {score !== null ? (
           <Badge variant="neutral" className="font-mono tabular-nums">
-            {Math.round(score)}% fit
+            {t("fitPercent", { score: Math.round(score) })}
           </Badge>
         ) : null}
       </div>
@@ -86,10 +97,10 @@ function NotificationTypeBadge({ item }: { item: NotificationPublic }) {
     const daysLeft = readNumberField(payload, "days_left");
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="warning">Deadline reminder</Badge>
+        <Badge variant="warning">{t("kindDeadlineReminder")}</Badge>
         {daysLeft !== null ? (
           <Badge variant="neutral" className="font-mono tabular-nums">
-            Due in {daysLeft} {daysLeft === 1 ? "day" : "days"}
+            {t("dueInDays", { days: daysLeft })}
           </Badge>
         ) : null}
       </div>
@@ -100,10 +111,9 @@ function NotificationTypeBadge({ item }: { item: NotificationPublic }) {
     const dlCnt = readNumberField(payload, "upcoming_deadlines_count") ?? 0;
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="neutral">Daily digest</Badge>
+        <Badge variant="neutral">{t("kindDailyDigest")}</Badge>
         <span className="font-mono text-[12px] text-text-muted tabular-nums">
-          {matchesCnt} {matchesCnt === 1 ? "match" : "matches"} · {dlCnt}{" "}
-          {dlCnt === 1 ? "deadline" : "deadlines"}
+          {t("digestCounts", { matches: matchesCnt, deadlines: dlCnt })}
         </span>
       </div>
     );
@@ -112,10 +122,10 @@ function NotificationTypeBadge({ item }: { item: NotificationPublic }) {
     const daysSinceApplied = readNumberField(payload, "days_since_applied");
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="warning">Follow-up reminder</Badge>
+        <Badge variant="warning">{t("kindFollowupReminder")}</Badge>
         {daysSinceApplied !== null ? (
           <Badge variant="neutral" className="font-mono tabular-nums">
-            {daysSinceApplied} {daysSinceApplied === 1 ? "day" : "days"} in Applied
+            {t("daysInApplied", { days: daysSinceApplied })}
           </Badge>
         ) : null}
       </div>
@@ -123,7 +133,7 @@ function NotificationTypeBadge({ item }: { item: NotificationPublic }) {
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Badge variant="neutral">Saved reminder</Badge>
+      <Badge variant="neutral">{t("kindSavedReminder")}</Badge>
     </div>
   );
 }
@@ -175,16 +185,23 @@ export function NotificationsCenter({
   timezone?: string;
   emailVerified?: boolean;
 }) {
+  const t = useTranslations("notifications");
+  const tMatches = useTranslations("matches");
+  const tCommon = useTranslations("common");
+  const tCues = useTranslations("cues");
+  const tErr = useTranslations("errors");
+  const locale = useLocale();
   const [items, setItems] = useState<NotificationPublic[]>(initialData?.items ?? []);
   const [unreadCount, setUnreadCount] = useState<number>(initialData?.unread_count ?? 0);
   const [hasMore, setHasMore] = useState<boolean>(initialData?.has_more ?? false);
   const [errorMsg, setErrorMsg] = useState<string | null>(
-    initialErrorStatus ? "Unable to load notifications right now. Please try again." : null,
+    initialErrorStatus ? t("loadError") : null,
   );
   const [activeTab, setActiveTab] = useState<"all" | "unread">("all");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [voiceFallbackNote, setVoiceFallbackNote] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof initialData?.unread_count === "number") {
@@ -208,7 +225,8 @@ export function NotificationsCenter({
       params: { query: { limit: 30, offset: 0 } },
     });
     if (error || !response.ok || !data) {
-      setErrorMsg(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      setErrorMsg(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
     setItems(data.items);
@@ -224,7 +242,8 @@ export function NotificationsCenter({
     });
     setLoadingMore(false);
     if (error || !response.ok || !data) {
-      toast.error(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      toast.error(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
     setItems((prev) => {
@@ -261,7 +280,8 @@ export function NotificationsCenter({
       setItems(prevItems);
       setUnreadCount(prevUnread);
       dispatchUnreadCountUpdate(prevUnread);
-      toast.error(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      toast.error(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
 
@@ -290,12 +310,47 @@ export function NotificationsCenter({
       setItems(prevItems);
       setUnreadCount(prevUnread);
       dispatchUnreadCountUpdate(prevUnread);
-      toast.error(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      toast.error(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
     setUnreadCount(data.unread_count);
     dispatchUnreadCountUpdate(data.unread_count);
-    toast.success("All notifications marked as read.");
+    toast.success(t("markedAllReadToast"));
+  }
+
+  async function handleListenNotification(item: NotificationPublic) {
+    setVoiceFallbackNote(null);
+    const payload = item.payload_json ?? {};
+    const title = readStringField(payload, "title") || t("fallbackTitle");
+    const company = readStringField(payload, "company") || tCommon("brandName");
+    const deadline = readStringField(payload, "deadline");
+    const finalScore = readNumberField(payload, "final_score");
+    const spoken =
+      item.kind === "deadline_reminder"
+        ? tCues("deadlineCueTemplate", {
+            role: title,
+            company,
+            when: deadline || t("kindDeadlineReminder"),
+          })
+        : tCues("newMatchCueTemplate", {
+            role: title,
+            company,
+            score: finalScore !== null ? String(Math.round(finalScore)) : "80",
+          });
+    const res = await triggerAlertCue({
+      type: item.kind === "deadline_reminder" ? "deadline" : "new_match",
+      text: spoken,
+      locale,
+      userInitiated: true,
+      speak: true,
+    });
+    if (!res.voiceAvailable) {
+      const safeLoc = locale === "te" || locale === "hi" ? locale : "en";
+      setVoiceFallbackNote(
+        tCues("voiceUnavailableNote", { language: tCues(`localeName.${safeLoc}`) }),
+      );
+    }
   }
 
   function renderNotificationList() {
@@ -310,7 +365,7 @@ export function NotificationsCenter({
                 aria-hidden="true"
               />
               <div>
-                <p className="text-[14px] font-semibold text-text">Could not load alerts</p>
+                <p className="text-[14px] font-semibold text-text">{t("couldNotLoadTitle")}</p>
                 <p className="mt-0.5 text-[14px] text-text-muted">{errorMsg}</p>
               </div>
             </div>
@@ -320,7 +375,7 @@ export function NotificationsCenter({
               onClick={() => void reloadList()}
               className="min-h-[44px] shrink-0"
             >
-              Try again
+              {tCommon("tryAgain")}
             </Button>
           </CardContent>
         </Card>
@@ -330,13 +385,13 @@ export function NotificationsCenter({
     if (visibleItems.length === 0) {
       return (
         <EmptyState
-          title={activeTab === "unread" ? "All caught up" : "No notifications yet"}
+          title={activeTab === "unread" ? t("emptyUnreadTitle") : t("emptyAllTitle")}
           description={
             activeTab === "unread"
-              ? "You have read every alert in your inbox. Switch to All to review past updates."
+              ? t("emptyUnreadBody")
               : emailVerified
-                ? "Strong job matches, confirmed application deadlines, and daily digests appear here after each pipeline run."
-                : "In-app alerts appear here after matching runs. Verify your email to enable daily digest and deadline emails."
+                ? t("verifiedEmptyBody")
+                : t("unverifiedEmptyBody")
           }
           action={
             <div className="flex flex-wrap justify-center gap-3">
@@ -347,15 +402,15 @@ export function NotificationsCenter({
                   onClick={() => setActiveTab("all")}
                   className="min-h-[44px]"
                 >
-                  View all alerts
+                  {t("viewAllAlerts")}
                 </Button>
               ) : (
                 <Button asChild variant="outline" className="min-h-[44px]">
-                  <Link href="/matches">Browse matches</Link>
+                  <Link href="/matches">{t("browseMatches")}</Link>
                 </Button>
               )}
               <Button asChild className="min-h-[44px]">
-                <Link href="/settings">Notification settings</Link>
+                <Link href="/settings">{t("notificationSettings")}</Link>
               </Button>
             </div>
           }
@@ -372,7 +427,7 @@ export function NotificationsCenter({
                 {group.label}
               </h2>
               <span className="font-mono text-[12px] text-text-muted tabular-nums">
-                {group.items.length} {group.items.length === 1 ? "alert" : "alerts"}
+                {t("alertsCountLabel", { count: group.items.length })}
               </span>
             </div>
 
@@ -408,9 +463,9 @@ export function NotificationsCenter({
                             <NotificationTypeBadge item={item} />
                             <div className="flex items-center gap-2">
                               {isUnread ? (
-                                <Badge variant="accent">Unread</Badge>
+                                <Badge variant="accent">{t("unreadBadgeText")}</Badge>
                               ) : (
-                                <span className="text-[12px] text-text-muted">Read</span>
+                                <span className="text-[12px] text-text-muted">{t("readBadgeText")}</span>
                               )}
                               {clockStr ? (
                                 <span className="font-mono text-[12px] text-text-muted tabular-nums">
@@ -423,12 +478,12 @@ export function NotificationsCenter({
                           {item.kind === "daily_digest" ? (
                             <div className="space-y-3">
                               <p className="text-[16px] font-semibold text-text">
-                                Daily opportunity summary
+                                {t("digestHeading")}
                               </p>
                               {digestMatches.length > 0 ? (
                                 <div className="space-y-1.5">
                                   <p className="text-[12px] font-medium uppercase tracking-[0.04em] text-text-muted">
-                                    New strong matches
+                                    {t("digestNewMatches")}
                                   </p>
                                   <ul className="space-y-1.5">
                                     {digestMatches.map((entry, idx) => (
@@ -436,7 +491,7 @@ export function NotificationsCenter({
                                         key={entry.jobId ?? `m-${idx}`}
                                         className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] bg-surface-muted px-3 py-2 text-[14px]"
                                       >
-                                        <span className="min-w-0 truncate font-medium text-text">
+                                        <span lang="en" className="min-w-0 truncate font-medium text-text">
                                           {entry.title} ·{" "}
                                           <span className="font-normal text-text-muted">
                                             {entry.company}
@@ -453,7 +508,7 @@ export function NotificationsCenter({
                                               href={`/jobs/${entry.jobId}`}
                                               className="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:underline"
                                             >
-                                              View
+                                              {t("digestViewShort")}
                                               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                                             </Link>
                                           ) : null}
@@ -466,7 +521,7 @@ export function NotificationsCenter({
                               {digestDeadlines.length > 0 ? (
                                 <div className="space-y-1.5">
                                   <p className="text-[12px] font-medium uppercase tracking-[0.04em] text-text-muted">
-                                    Upcoming deadlines
+                                    {t("digestDeadlinesHeading")}
                                   </p>
                                   <ul className="space-y-1.5">
                                     {digestDeadlines.map((entry, idx) => (
@@ -474,7 +529,7 @@ export function NotificationsCenter({
                                         key={entry.jobId ?? `d-${idx}`}
                                         className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] bg-surface-muted px-3 py-2 text-[14px]"
                                       >
-                                        <span className="min-w-0 truncate font-medium text-text">
+                                        <span lang="en" className="min-w-0 truncate font-medium text-text">
                                           {entry.title} ·{" "}
                                           <span className="font-normal text-text-muted">
                                             {entry.company}
@@ -482,7 +537,7 @@ export function NotificationsCenter({
                                         </span>
                                         {entry.deadline ? (
                                           <span className="font-mono text-[12px] text-warning-text tabular-nums">
-                                            Due {entry.deadline}
+                                            {t("digestDueDate", { date: entry.deadline })}
                                           </span>
                                         ) : null}
                                       </li>
@@ -493,32 +548,38 @@ export function NotificationsCenter({
                             </div>
                           ) : (
                             <div className="space-y-1.5">
-                              <h3 className="text-[16px] font-semibold leading-snug text-text">
-                                {title || "Opportunity update"}
+                              <h3 lang="en" className="text-[16px] font-semibold leading-snug text-text">
+                                {title || t("fallbackTitle")}
                               </h3>
                               <p className="text-[14px] text-text-muted">
-                                {company ? `${company} · ` : ""}
-                                {formatLocationLabel(payload)}
-                                {deadline ? ` · Deadline ${deadline}` : ""}
+                                {company ? <span lang="en">{company} · </span> : null}
+                                {formatLocationLabel(payload, {
+                                  remoteSuffix: tMatches("remoteSuffix"),
+                                  remoteIndia: tMatches("remoteIndia"),
+                                  indiaDefault: tMatches("indiaDefault"),
+                                })}
+                                {deadline ? ` · ${t("digestDueDate", { date: deadline })}` : ""}
                               </p>
                               {reasons.length > 0 ? (
                                 <ul className="space-y-1 pt-1 text-[14px] leading-relaxed text-text-muted">
-                                  {reasons.slice(0, 2).map((reason, idx) => (
-                                    <li key={idx}>• {reason}</li>
-                                  ))}
+                                  {reasons.slice(0, 2).map((reason, idx) => {
+                                    const classified = classifyMatchReason(reason);
+                                    return (
+                                      <li key={idx}>
+                                        •{" "}
+                                        {classified.kind === "deterministic"
+                                          ? tMatches(classified.key, classified.params)
+                                          : classified.text}
+                                      </li>
+                                    );
+                                  })}
                                 </ul>
                               ) : null}
                               {item.kind === "saved_nudge" ? (
-                                <p className="text-[14px] text-text-muted">
-                                  You saved this opportunity over a week ago. Review details or mark
-                                  applied once submitted.
-                                </p>
+                                <p className="text-[14px] text-text-muted">{t("savedNudgeBody")}</p>
                               ) : null}
                               {item.kind === "application_followup" ? (
-                                <p className="text-[14px] text-text-muted">
-                                  This card is still in Applied. Check your inbox or update its stage on
-                                  the Tracker board if you received a response.
-                                </p>
+                                <p className="text-[14px] text-text-muted">{t("followupBody")}</p>
                               ) : null}
                             </div>
                           )}
@@ -527,31 +588,42 @@ export function NotificationsCenter({
                             {item.job_id ? (
                               <Button asChild size="sm" variant="outline" className="min-h-[44px]">
                                 <Link href={`/jobs/${item.job_id}`}>
-                                  View opportunity
+                                  {t("viewOpportunity")}
                                   <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
                                 </Link>
                               </Button>
                             ) : item.kind === "daily_digest" ? (
                               <Button asChild size="sm" variant="outline" className="min-h-[44px]">
                                 <Link href="/matches">
-                                  Browse matches
+                                  {t("browseMatches")}
                                   <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
                                 </Link>
                               </Button>
                             ) : (
                               <span className="inline-flex min-h-[44px] items-center text-[12px] text-text-muted">
-                                Listing closed or removed
+                                {t("listingClosedNote")}
                               </span>
                             )}
 
                             {safeApplyUrl ? (
                               <Button asChild size="sm" variant="ghost" className="min-h-[44px]">
                                 <a href={safeApplyUrl} target="_blank" rel="noopener noreferrer">
-                                  Apply directly
+                                  {tCommon("applyDirectly")}
                                   <ExternalLink className="ml-1.5 h-4 w-4" aria-hidden="true" />
                                 </a>
                               </Button>
                             ) : null}
+
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleListenNotification(item)}
+                              className="min-h-[44px]"
+                            >
+                              <Volume2 className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                              {tCues("listenButton")}
+                            </Button>
 
                             {isUnread ? (
                               <Button
@@ -563,7 +635,7 @@ export function NotificationsCenter({
                                 className="min-h-[44px]"
                               >
                                 <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                {busyId === item.id ? "Marking..." : "Mark read"}
+                                {busyId === item.id ? t("markingBtn") : t("markRead")}
                               </Button>
                             ) : null}
                           </div>
@@ -586,7 +658,7 @@ export function NotificationsCenter({
               disabled={loadingMore}
               className="min-h-[44px]"
             >
-              {loadingMore ? "Loading..." : "Load earlier alerts"}
+              {loadingMore ? tCommon("loading") : t("loadEarlierBtn")}
             </Button>
           </div>
         ) : null}
@@ -599,11 +671,9 @@ export function NotificationsCenter({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
-            Notifications
+            {t("pageTitle")}
           </h1>
-          <p className="mt-1 text-[16px] text-text-muted">
-            Strong match alerts, confirmed deadline reminders, and daily opportunity digests.
-          </p>
+          <p className="mt-1 text-[16px] text-text-muted">{t("pageSubtitle")}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -615,16 +685,25 @@ export function NotificationsCenter({
             className="min-h-[44px]"
           >
             <CheckCheck className="mr-2 h-4 w-4" aria-hidden="true" />
-            {markingAll ? "Marking all..." : "Mark all read"}
+            {markingAll ? t("markingAllBtn") : t("markAllRead")}
           </Button>
           <Button asChild variant="outline" className="min-h-[44px]">
             <Link href="/settings">
               <SlidersHorizontal className="mr-2 h-4 w-4" aria-hidden="true" />
-              Preferences
+              {t("preferencesLink")}
             </Link>
           </Button>
         </div>
       </div>
+
+      {voiceFallbackNote ? (
+        <p
+          role="status"
+          className="rounded-[8px] border border-warning/30 bg-warning-soft px-3.5 py-2.5 text-[13px] text-warning-text"
+        >
+          {voiceFallbackNote}
+        </p>
+      ) : null}
 
       <Tabs
         value={activeTab}
@@ -633,14 +712,14 @@ export function NotificationsCenter({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <TabsList>
             <TabsTrigger value="all" className="min-h-[40px] px-4">
-              All ({items.length})
+              {t("tabAll", { count: items.length })}
             </TabsTrigger>
             <TabsTrigger value="unread" className="min-h-[40px] px-4">
-              Unread ({unreadCount})
+              {t("tabUnread", { count: unreadCount })}
             </TabsTrigger>
           </TabsList>
           <span className="font-mono text-[12px] text-text-muted tabular-nums">
-            Timezone: {timezone}
+            {t("timezoneLabel", { tz: timezone })}
           </span>
         </div>
 

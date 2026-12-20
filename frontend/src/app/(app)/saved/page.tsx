@@ -1,13 +1,15 @@
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 
 import { SavedJobsWorkspace } from "@/components/saved-jobs-workspace";
 import { SessionUnavailable } from "@/components/session-unavailable";
 import { getServerSavedJobs, getServerSession } from "@/lib/server-auth";
 
 export default async function SavedPage() {
-  const [{ user, needsRefresh, temporaryError }, savedState] = await Promise.all([
+  const [{ user, needsRefresh, temporaryError }, savedState, t] = await Promise.all([
     getServerSession(),
     getServerSavedJobs(),
+    getTranslations("saved"),
   ]);
 
   if (temporaryError) {
@@ -24,9 +26,7 @@ export default async function SavedPage() {
     <SavedJobsWorkspace
       initialItems={savedState.data?.items ?? []}
       initialErrorMessage={
-        savedState.errorStatus
-          ? "Could not load your saved openings right now. Click Retry to reload."
-          : null
+        savedState.errorStatus ? t("serverLoadError") : null
       }
     />
   );

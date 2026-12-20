@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
 
 import { CompanyAvatar } from "@/components/company-avatar";
 import { DeadlineBadge } from "@/components/deadline-badge";
@@ -25,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { MatchItemPublic, UserJobStatus } from "@/lib/api-client";
+import { classifyMatchReason } from "@/lib/i18n/match-reasons";
 import {
   formatCompensation,
   formatDeadlineInfo,
@@ -51,12 +53,34 @@ export function OpportunityCard({
   onSelect,
   onStatusChange,
 }: OpportunityCardProps) {
+  const t = useTranslations("matches");
+  const tDash = useTranslations("dashboard");
+  const tCommon = useTranslations("common");
+  const locale = useLocale();
   const { job } = item;
-  const deadline = formatDeadlineInfo(job.deadline, job.deadline_source);
+  const deadline = formatDeadlineInfo(job.deadline, job.deadline_source, undefined, locale);
   const priorityMeta = formatPriorityMeta(item.priority, job.deadline, job.deadline_source);
+  const priorityLabel = t(priorityMeta.key);
   const applyHref = getSafeExternalUrl(job.apply_url);
-  const compText = formatCompensation(job);
-  const locationText = formatLocationLabel(job);
+  const compText = formatCompensation(job, locale, {
+    unstated: t("compensationUnstated"),
+    estSuffix: t("estSuffix"),
+    perMonth: t("perMonthSuffix"),
+    perYear: t("perYearSuffix"),
+    lpaSuffix: t("lpaSuffix"),
+  });
+  const locationText = formatLocationLabel(job, {
+    remoteSuffix: t("remoteSuffix"),
+    remoteIndia: t("remoteIndia"),
+    defaultCountry: t("indiaDefault"),
+  });
+
+  const formatReason = (raw: string): string => {
+    const classified = classifyMatchReason(raw);
+    return classified.kind === "deterministic"
+      ? t(classified.key, classified.params)
+      : classified.text;
+  };
 
   const isSaved = item.user_status === "saved";
   const isApplied = item.user_status === "applied";
@@ -91,7 +115,7 @@ export function OpportunityCard({
                 selected ? "text-[#183F60]/85 dark:text-[#b9e3df]" : "text-text-muted",
               )}
             >
-              {priorityMeta.label}
+              {priorityLabel}
             </div>
           </div>
 
@@ -106,7 +130,7 @@ export function OpportunityCard({
 
           {/* Role Title + Company + Location + Attribution */}
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-[13.5px] font-semibold leading-snug">
+            <h3 lang="en" className="truncate text-[13.5px] font-semibold leading-snug">
               {onSelect ? (
                 <button
                   type="button"
@@ -129,7 +153,7 @@ export function OpportunityCard({
                 selected ? "text-[#183F60]/85 dark:text-[#b9e3df]" : "text-text-muted",
               )}
             >
-              <span className="truncate font-medium">{job.company}</span>
+              <span lang="en" className="truncate font-medium">{job.company}</span>
               <span aria-hidden="true">·</span>
               <span className="truncate">{locationText}</span>
               <span aria-hidden="true">·</span>
@@ -158,7 +182,7 @@ export function OpportunityCard({
               )}
             >
               <Sparkles className="h-3 w-3 text-[#277ea3] dark:text-[#65bed0]" strokeWidth={1.75} aria-hidden="true" />
-              <span>AI reviewed</span>
+              <span>{tDash("aiReviewed")}</span>
             </span>
           ) : (
             <span
@@ -169,7 +193,7 @@ export function OpportunityCard({
                   : "border border-border/80 bg-surface text-text-muted",
               )}
             >
-              {item.semantic_score === null ? "Skill-only" : "Score match"}
+              {item.semantic_score === null ? t("skillOnlyLabel") : t("scoreMatch")}
             </span>
           )}
 
@@ -177,10 +201,10 @@ export function OpportunityCard({
             type="button"
             disabled={busyStatus}
             aria-pressed={isSaved}
-            aria-label={isSaved ? `Saved ${job.title}` : `Save ${job.title}`}
+            aria-label={isSaved ? t("savedJobAria", { title: job.title }) : t("saveJobAria", { title: job.title })}
             onClick={() => onStatusChange(job.id, isSaved ? "new" : "saved")}
             className={cn(
-              "inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              "inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
               selected
                 ? isSaved
                   ? "bg-[#183F60] text-[#eaf4e6] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
@@ -202,15 +226,15 @@ export function OpportunityCard({
               href={applyHref}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Apply ${job.title}`}
+              aria-label={t("applyJobAria", { title: job.title })}
               className={cn(
-                "inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                "inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                 selected
                   ? "bg-[#183F60] text-[#eaf4e6] hover:bg-[#277ea3] dark:bg-[#65bed0] dark:text-[#0b1c2c]"
                   : "border border-border/80 bg-surface text-text hover:bg-surface-muted",
               )}
             >
-              <span>Apply</span>
+              <span>{tCommon("apply")}</span>
               <ExternalLink className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
             </a>
           ) : null}
@@ -218,10 +242,10 @@ export function OpportunityCard({
           <button
             type="button"
             disabled={busyStatus}
-            aria-label={`Dismiss ${job.title}`}
+            aria-label={t("dismissJobAria", { title: job.title })}
             onClick={() => onStatusChange(job.id, "dismissed")}
             className={cn(
-              "inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              "inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
               selected
                 ? "bg-[#ffffff]/75 text-[#183F60] hover:bg-[#ffffff] dark:bg-[#0b1c2c]/55 dark:text-[#eaf4e6]"
                 : "text-text-muted hover:bg-surface hover:text-text",
@@ -259,7 +283,7 @@ export function OpportunityCard({
                   ) : (
                     <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                   )}
-                  <span>{priorityMeta.label}</span>
+                  <span>{priorityLabel}</span>
                 </Badge>
 
                 <Badge variant="neutral">
@@ -268,22 +292,22 @@ export function OpportunityCard({
                   ) : (
                     <Briefcase className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                   )}
-                  <span>{job.opportunity_type === "internship" ? "Internship" : "Entry role"}</span>
+                  <span>{job.opportunity_type === "internship" ? t("typeInternship") : t("typeEntryRole")}</span>
                 </Badge>
 
                 {item.llm_reranked ? (
                   <Badge variant="accent">
                     <Sparkles className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
-                    <span>AI reviewed</span>
+                    <span>{tDash("aiReviewed")}</span>
                   </Badge>
                 ) : (
                   <Badge variant="neutral">
-                    <span>Score match</span>
+                    <span>{t("scoreMatch")}</span>
                   </Badge>
                 )}
               </div>
 
-              <h3 className="mt-2 min-w-0 text-[18px] font-semibold leading-[1.35] tracking-[-0.01em] text-text">
+              <h3 lang="en" className="mt-2 min-w-0 text-[18px] font-semibold leading-[1.35] tracking-[-0.01em] text-text">
                 {onSelect ? (
                   <button
                     type="button"
@@ -305,7 +329,7 @@ export function OpportunityCard({
               </h3>
 
               <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px] text-text-muted">
-                <span className="max-w-full truncate font-medium text-text">{job.company}</span>
+                <span lang="en" className="max-w-full truncate font-medium text-text">{job.company}</span>
                 <SourceAttribution
                   job={job}
                   parens
@@ -325,8 +349,8 @@ export function OpportunityCard({
         {/* Concise grounded reason preview */}
         {item.reasons && item.reasons.length > 0 ? (
           <p className="line-clamp-2 text-[14px] leading-[1.5] text-text-muted">
-            {item.reasons[0]}
-            {item.reasons[1] ? ` ${item.reasons[1]}` : ""}
+            {formatReason(item.reasons[0]!)}
+            {item.reasons[1] ? ` ${formatReason(item.reasons[1]!)}` : ""}
           </p>
         ) : null}
 
@@ -334,7 +358,7 @@ export function OpportunityCard({
         {item.red_flags && item.red_flags.length > 0 ? (
           <div className="flex items-start gap-2 rounded-[8px] border border-warning/25 bg-warning-soft px-3 py-2 text-[12px] text-warning-text">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            <span className="line-clamp-2">{item.red_flags[0]}</span>
+            <span className="line-clamp-2">{formatReason(item.red_flags[0]!)}</span>
           </div>
         ) : null}
 
@@ -354,7 +378,7 @@ export function OpportunityCard({
             ))}
             {hiddenCount > 0 ? (
               <span className="tabular-mono px-1.5 text-[12px] text-text-muted">
-                +{hiddenCount} more
+                {t("moreSkills", { count: hiddenCount })}
               </span>
             ) : null}
           </div>
@@ -388,7 +412,7 @@ export function OpportunityCard({
               ) : (
                 <Bookmark className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               )}
-              <span>{isSaved ? "Saved" : "Save"}</span>
+              <span>{isSaved ? t("savedState") : t("saveAction")}</span>
             </Button>
 
             <Button
@@ -401,7 +425,7 @@ export function OpportunityCard({
               className="min-h-[44px] sm:min-h-[36px]"
             >
               <CheckCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-              <span>{isApplied ? "Applied" : "Mark applied"}</span>
+              <span>{isApplied ? t("appliedState") : t("markApplied")}</span>
             </Button>
 
             <Button
@@ -409,18 +433,18 @@ export function OpportunityCard({
               variant="ghost"
               size="sm"
               disabled={busyStatus}
-              aria-label={`Dismiss ${job.title}`}
+              aria-label={t("dismissJobAria", { title: job.title })}
               onClick={() => onStatusChange(job.id, "dismissed")}
               className="min-h-[44px] sm:min-h-[36px]"
             >
               <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-              <span className="sr-only sm:not-sr-only">Dismiss</span>
+              <span className="sr-only sm:not-sr-only">{t("dismissAction")}</span>
             </Button>
 
             {applyHref ? (
               <Button asChild variant="outline" size="sm" className="min-h-[44px] sm:min-h-[36px]">
                 <a href={applyHref} target="_blank" rel="noopener noreferrer">
-                  <span>Apply</span>
+                  <span>{tCommon("apply")}</span>
                   <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                 </a>
               </Button>

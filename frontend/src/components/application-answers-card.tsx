@@ -2,6 +2,7 @@
 
 import { AlertTriangle, Lock, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +24,7 @@ interface EditableCustomAnswer extends CustomAnswerInput {
 }
 
 export function ApplicationAnswersCard() {
+  const t = useTranslations("applyKit");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -129,7 +131,7 @@ export function ApplicationAnswersCard() {
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!consentAccepted) {
-      setSaveError("Please tick the Apply Kit encryption & privacy consent checkbox before saving.");
+      setSaveError(t("answersConsentErr"));
       return;
     }
 
@@ -138,7 +140,7 @@ export function ApplicationAnswersCard() {
       parsedNotice !== null &&
       (Number.isNaN(parsedNotice) || parsedNotice < 0 || parsedNotice > 365)
     ) {
-      setSaveError("Notice period must be between 0 and 365 days.");
+      setSaveError(t("answersNoticeErr"));
       return;
     }
 
@@ -147,7 +149,7 @@ export function ApplicationAnswersCard() {
       parsedCgpa !== null &&
       (Number.isNaN(parsedCgpa) || parsedCgpa < 0 || parsedCgpa > 10)
     ) {
-      setSaveError("CGPA must be between 0.00 and 10.00.");
+      setSaveError(t("answersCgpaErr"));
       return;
     }
 
@@ -157,7 +159,7 @@ export function ApplicationAnswersCard() {
       const a = item.answer_text.trim();
       if (!q && !a) continue;
       if (q.length < 2 || !a) {
-        setSaveError("Each custom Q&A entry needs both a question prompt and an answer.");
+        setSaveError(t("answersQaErr"));
         return;
       }
       filteredCustom.push({
@@ -199,7 +201,7 @@ export function ApplicationAnswersCard() {
     }
 
     hydrate(data);
-    toast.success("Application answers encrypted and saved.");
+    toast.success(t("answersSavedToast"));
   }
 
   return (
@@ -209,22 +211,20 @@ export function ApplicationAnswersCard() {
           <div>
             <CardTitle as="h2" className="flex items-center gap-2 text-[20px]">
               <Lock className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />
-              <span>Reusable Apply Kit answers</span>
+              <span>{t("answersTitle")}</span>
             </CardTitle>
-            <CardDescription className="mt-1">
-              Store logistics and reusable answers for fast copy-paste in each job&apos;s Apply Kit.
-              Phone, mailing address, and custom Q&amp;A templates are encrypted at rest and never
-              sent to any AI or embedding model.
-            </CardDescription>
+            <CardDescription className="mt-1">{t("answersDesc")}</CardDescription>
           </div>
           <Badge variant={savedConsentVersion === requiredConsentVersion ? "success" : "neutral"}>
-            {savedConsentVersion ? `Saved (${savedConsentVersion})` : "Not configured"}
+            {savedConsentVersion
+              ? t("answersSavedBadge", { version: savedConsentVersion })
+              : t("answersNotConfigured")}
           </Badge>
         </div>
       </CardHeader>
       <CardContent>
         {loading ? (
-          <div className="space-y-3" aria-label="Loading application answers">
+          <div className="space-y-3" aria-label={t("loadingAnswersAria")}>
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-20 w-full" />
             <Skeleton className="h-10 w-2/3" />
@@ -242,8 +242,7 @@ export function ApplicationAnswersCard() {
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 <span>
-                  Some previously encrypted fields ({undecipherableFields.join(", ")}) could not be
-                  decrypted with the active key. Re-enter and save them below to restore access.
+                  {t("answersUndecipherableWarn", { fields: undecipherableFields.join(", ") })}
                 </span>
               </div>
             ) : null}
@@ -251,7 +250,7 @@ export function ApplicationAnswersCard() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="apply-phone" className="block text-[14px] font-medium text-text">
-                  Phone number <span className="text-[12px] text-text-muted">(Encrypted)</span>
+                  {t("phoneLabel")} <span className="text-[12px] text-text-muted">{t("encryptedTag")}</span>
                 </label>
                 <Input
                   id="apply-phone"
@@ -266,7 +265,7 @@ export function ApplicationAnswersCard() {
 
               <div>
                 <label htmlFor="apply-cgpa" className="block text-[14px] font-medium text-text">
-                  Verified CGPA (/10)
+                  {t("cgpaLabel")}
                 </label>
                 <Input
                   id="apply-cgpa"
@@ -283,7 +282,7 @@ export function ApplicationAnswersCard() {
 
               <div className="sm:col-span-2">
                 <label htmlFor="apply-address" className="block text-[14px] font-medium text-text">
-                  Mailing address <span className="text-[12px] text-text-muted">(Encrypted)</span>
+                  {t("mailingAddressLabel")} <span className="text-[12px] text-text-muted">{t("encryptedTag")}</span>
                 </label>
                 <textarea
                   id="apply-address"
@@ -291,14 +290,14 @@ export function ApplicationAnswersCard() {
                   value={mailingAddress}
                   onChange={(e) => setMailingAddress(e.target.value)}
                   maxLength={500}
-                  placeholder="Hostel / street address used on application forms"
+                  placeholder={t("mailingAddressPlaceholder")}
                   className="mt-1 w-full rounded-[8px] border border-border bg-bg px-3 py-2 text-[14px] text-text placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 />
               </div>
 
               <div>
                 <label htmlFor="apply-city" className="block text-[14px] font-medium text-text">
-                  Current city
+                  {t("cityLabel")}
                 </label>
                 <Input
                   id="apply-city"
@@ -312,7 +311,7 @@ export function ApplicationAnswersCard() {
 
               <div>
                 <label htmlFor="apply-postal" className="block text-[14px] font-medium text-text">
-                  Postal / PIN code
+                  {t("postalLabel")}
                 </label>
                 <Input
                   id="apply-postal"
@@ -326,7 +325,7 @@ export function ApplicationAnswersCard() {
 
               <div>
                 <label htmlFor="apply-work-auth" className="block text-[14px] font-medium text-text">
-                  Work authorization
+                  {t("workAuthLabel")}
                 </label>
                 <select
                   id="apply-work-auth"
@@ -334,22 +333,22 @@ export function ApplicationAnswersCard() {
                   onChange={(e) => setWorkAuth(e.target.value as WorkAuthorization | "")}
                   className="mt-1 flex min-h-[44px] w-full rounded-[8px] border border-border bg-bg px-3 py-2 text-[14px] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
-                  <option value="">Select authorization status</option>
-                  <option value="india_authorized">Authorized in India (no sponsorship)</option>
-                  <option value="requires_sponsorship">Requires sponsorship</option>
-                  <option value="other_note">Other (specify note)</option>
+                  <option value="">{t("workAuthSelect")}</option>
+                  <option value="india_authorized">{t("workAuthIndia")}</option>
+                  <option value="requires_sponsorship">{t("workAuthSponsor")}</option>
+                  <option value="other_note">{t("workAuthOther")}</option>
                 </select>
               </div>
 
               <div>
                 <label htmlFor="apply-work-note" className="block text-[14px] font-medium text-text">
-                  Authorization note (optional)
+                  {t("workAuthNoteLabel")}
                 </label>
                 <Input
                   id="apply-work-note"
                   value={workAuthNote}
                   onChange={(e) => setWorkAuthNote(e.target.value)}
-                  placeholder="Available for 6-month onsite internship"
+                  placeholder={t("workAuthNotePlaceholder")}
                   maxLength={200}
                   className="mt-1"
                 />
@@ -357,7 +356,7 @@ export function ApplicationAnswersCard() {
 
               <div>
                 <label htmlFor="apply-notice" className="block text-[14px] font-medium text-text">
-                  Notice period (days)
+                  {t("noticeLabel")}
                 </label>
                 <Input
                   id="apply-notice"
@@ -373,7 +372,7 @@ export function ApplicationAnswersCard() {
 
               <div>
                 <label htmlFor="apply-join-date" className="block text-[14px] font-medium text-text">
-                  Earliest joining date
+                  {t("earliestJoinLabel")}
                 </label>
                 <Input
                   id="apply-join-date"
@@ -386,7 +385,7 @@ export function ApplicationAnswersCard() {
 
               <div>
                 <label htmlFor="apply-relocate" className="block text-[14px] font-medium text-text">
-                  Willing to relocate
+                  {t("relocateLabel")}
                 </label>
                 <select
                   id="apply-relocate"
@@ -394,15 +393,15 @@ export function ApplicationAnswersCard() {
                   onChange={(e) => setWillingRelocate(e.target.value as "unset" | "yes" | "no")}
                   className="mt-1 flex min-h-[44px] w-full rounded-[8px] border border-border bg-bg px-3 py-2 text-[14px] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
-                  <option value="unset">Not specified</option>
-                  <option value="yes">Yes</option>
-                  <option value="no">No</option>
+                  <option value="unset">{t("relocateUnset")}</option>
+                  <option value="yes">{t("relocateYes")}</option>
+                  <option value="no">{t("relocateNo")}</option>
                 </select>
               </div>
 
               <div>
                 <label htmlFor="apply-linkedin" className="block text-[14px] font-medium text-text">
-                  LinkedIn URL
+                  {t("linkedinLabel")}
                 </label>
                 <Input
                   id="apply-linkedin"
@@ -417,7 +416,7 @@ export function ApplicationAnswersCard() {
 
               <div>
                 <label htmlFor="apply-github" className="block text-[14px] font-medium text-text">
-                  GitHub URL
+                  {t("githubLabel")}
                 </label>
                 <Input
                   id="apply-github"
@@ -432,7 +431,7 @@ export function ApplicationAnswersCard() {
 
               <div>
                 <label htmlFor="apply-portfolio" className="block text-[14px] font-medium text-text">
-                  Portfolio URL
+                  {t("portfolioLabel")}
                 </label>
                 <Input
                   id="apply-portfolio"
@@ -450,11 +449,9 @@ export function ApplicationAnswersCard() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-[16px] font-semibold text-text">
-                    Reusable custom Q&amp;A templates
+                    {t("customQaHeading")}
                   </h3>
-                  <p className="text-[12px] text-text-muted">
-                    Encrypted at rest and never sent to any LLM or embedding model.
-                  </p>
+                  <p className="text-[12px] text-text-muted">{t("customQaDesc")}</p>
                 </div>
                 <Button
                   type="button"
@@ -465,7 +462,7 @@ export function ApplicationAnswersCard() {
                   className="min-h-[44px]"
                 >
                   <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Add Q&amp;A ({customAnswers.length}/30)</span>
+                  <span>{t("addQaBtn", { count: customAnswers.length })}</span>
                 </Button>
               </div>
 
@@ -480,7 +477,7 @@ export function ApplicationAnswersCard() {
                         htmlFor={`qa-q-${item.localKey}`}
                         className="block text-[12px] font-medium text-text-muted"
                       >
-                        Question {idx + 1}
+                        {t("questionLabel", { num: idx + 1 })}
                       </label>
                       <Input
                         id={`qa-q-${item.localKey}`}
@@ -488,7 +485,7 @@ export function ApplicationAnswersCard() {
                         onChange={(e) =>
                           handleUpdateCustomAnswer(item.localKey, "question_label", e.target.value)
                         }
-                        placeholder="e.g., Describe a backend project you built"
+                        placeholder={t("questionPlaceholder")}
                         maxLength={200}
                         className="mt-1"
                       />
@@ -497,7 +494,7 @@ export function ApplicationAnswersCard() {
                       type="button"
                       variant="ghost"
                       size="sm"
-                      aria-label={`Remove custom Q&A ${idx + 1}`}
+                      aria-label={t("removeQaAria", { num: idx + 1 })}
                       onClick={() => handleRemoveCustomAnswer(item.localKey)}
                       className="mt-5 min-h-[44px] min-w-[44px] text-danger-text"
                     >
@@ -509,7 +506,7 @@ export function ApplicationAnswersCard() {
                       htmlFor={`qa-a-${item.localKey}`}
                       className="block text-[12px] font-medium text-text-muted"
                     >
-                      Reusable answer {idx + 1}
+                      {t("answerLabel", { num: idx + 1 })}
                     </label>
                     <textarea
                       id={`qa-a-${item.localKey}`}
@@ -518,7 +515,7 @@ export function ApplicationAnswersCard() {
                       onChange={(e) =>
                         handleUpdateCustomAnswer(item.localKey, "answer_text", e.target.value)
                       }
-                      placeholder="Your saved plain-text response"
+                      placeholder={t("answerPlaceholder")}
                       maxLength={2000}
                       className="mt-1 w-full rounded-[8px] border border-border bg-surface px-3 py-2 text-[14px] text-text placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     />
@@ -541,9 +538,7 @@ export function ApplicationAnswersCard() {
                   htmlFor="apply-answers-consent"
                   className="cursor-pointer text-[12px] leading-[1.5] text-text-muted"
                 >
-                  I confirm these application details are accurate ({requiredConsentVersion}). Phone,
-                  mailing address, and custom Q&amp;A entries are encrypted at rest, excluded from
-                  matching and AI prompts, and revealed only for my Apply Kit checklists or export.
+                  {t("answersConsentLabel", { version: requiredConsentVersion })}
                 </label>
               </div>
             </div>
@@ -560,7 +555,7 @@ export function ApplicationAnswersCard() {
             <div className="flex flex-wrap items-center justify-end gap-3">
               <Button type="submit" disabled={saving} className="min-h-[44px]">
                 <ShieldCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                <span>{saving ? "Encrypting & saving..." : "Save Apply Kit answers"}</span>
+                <span>{saving ? t("savingAnswersBtn") : t("saveAnswersBtn")}</span>
               </Button>
             </div>
           </form>

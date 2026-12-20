@@ -5,12 +5,13 @@ import Image from "next/image";
 import Link from "next/link";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useTranslations } from "next-intl";
 import { BellRing } from "lucide-react";
 
 interface OrbitJob {
   id: string;
   company: string;
-  match: string;
+  matchPct: number;
   role: string;
   ring: "inner" | "middle" | "outer";
   /** Initial angle in degrees around the ellipse (`-90` = top apex, `-180` = left edge, `0` = right edge). */
@@ -19,92 +20,16 @@ interface OrbitJob {
   hideOnMobile?: boolean;
 }
 
-const ORBIT_HEADLINE_WORDS =
-  "GetSwydd discovers roles from official career boards and job APIs, lets you privately capture openings you browse on Unstop via click, and never scrapes LinkedIn, Naukri, or Internshala.".split(
-    " ",
-  );
-
-// Evenly spaced along full 360deg parametric ellipses so cards glide horizontally left-to-right
-// across the visible upper half-dome without ever leaving empty gaps.
 const ORBIT_JOBS: OrbitJob[] = [
-  {
-    id: "kaveripay",
-    company: "KaveriPay",
-    match: "94% match",
-    role: "Backend Intern",
-    ring: "outer",
-    angleDeg: -142,
-  },
-  {
-    id: "sahyadri",
-    company: "Sahyadri Cloud",
-    match: "91% match",
-    role: "Full-Stack Intern",
-    ring: "outer",
-    angleDeg: -52,
-  },
-  {
-    id: "indusfin",
-    company: "IndusFin",
-    match: "88% match",
-    role: "SDE Intern",
-    ring: "outer",
-    angleDeg: 38,
-    hideOnMobile: true,
-  },
-  {
-    id: "vayurobotics",
-    company: "VayuRobotics",
-    match: "89% match",
-    role: "Systems Intern",
-    ring: "outer",
-    angleDeg: 128,
-    featuredAction: true,
-  },
-  {
-    id: "prakriti",
-    company: "Prakriti AI",
-    match: "96% match",
-    role: "ML Eng Intern",
-    ring: "middle",
-    angleDeg: -120,
-    hideOnMobile: true,
-  },
-  {
-    id: "deccanstack",
-    company: "DeccanStack",
-    match: "92% match",
-    role: "Platform Intern",
-    ring: "middle",
-    angleDeg: -35,
-  },
-  {
-    id: "narmadalabs",
-    company: "Narmada Labs",
-    match: "90% match",
-    role: "Cloud Intern",
-    ring: "middle",
-    angleDeg: 120,
-    hideOnMobile: true,
-  },
-  {
-    id: "taptidata",
-    company: "Tapti Data",
-    match: "95% match",
-    role: "Data Eng Intern",
-    ring: "inner",
-    angleDeg: -75,
-    hideOnMobile: true,
-  },
-  {
-    id: "godavaridev",
-    company: "Godavari Dev",
-    match: "87% match",
-    role: "Frontend Intern",
-    ring: "inner",
-    angleDeg: 105,
-    hideOnMobile: true,
-  },
+  { id: "kaveripay", company: "KaveriPay", matchPct: 94, role: "Backend Intern", ring: "outer", angleDeg: -142 },
+  { id: "sahyadri", company: "Sahyadri Cloud", matchPct: 91, role: "Full-Stack Intern", ring: "outer", angleDeg: -52 },
+  { id: "indusfin", company: "IndusFin", matchPct: 88, role: "SDE Intern", ring: "outer", angleDeg: 38, hideOnMobile: true },
+  { id: "vayurobotics", company: "VayuRobotics", matchPct: 89, role: "Systems Intern", ring: "outer", angleDeg: 128, featuredAction: true },
+  { id: "prakriti", company: "Prakriti AI", matchPct: 96, role: "ML Eng Intern", ring: "middle", angleDeg: -120, hideOnMobile: true },
+  { id: "deccanstack", company: "DeccanStack", matchPct: 92, role: "Platform Intern", ring: "middle", angleDeg: -35 },
+  { id: "narmadalabs", company: "Narmada Labs", matchPct: 90, role: "Cloud Intern", ring: "middle", angleDeg: 120, hideOnMobile: true },
+  { id: "taptidata", company: "Tapti Data", matchPct: 95, role: "Data Eng Intern", ring: "inner", angleDeg: -75, hideOnMobile: true },
+  { id: "godavaridev", company: "Godavari Dev", matchPct: 87, role: "Frontend Intern", ring: "inner", angleDeg: 105, hideOnMobile: true },
 ];
 
 interface RingConfig {
@@ -140,6 +65,7 @@ const RINGS: RingConfig[] = [
  * and the centered GetSwydd monogram logo.
  */
 export function JobOrbitSection() {
+  const t = useTranslations("landing");
   const sectionRef = useRef<HTMLElement>(null);
   const headlineRef = useRef<HTMLHeadingElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -337,15 +263,7 @@ export function JobOrbitSection() {
           ref={headlineRef}
           className="mx-auto max-w-5xl text-center text-[clamp(2.1rem,4.6vw,3.75rem)] font-semibold leading-[1.12] tracking-[-0.03em] text-[#183F60]"
         >
-          {ORBIT_HEADLINE_WORDS.map((word, idx) => (
-            <span
-              key={`${word}-${idx}`}
-              data-orbit-word
-              className="mr-[0.25em] inline-block"
-            >
-              {word}
-            </span>
-          ))}
+          <span data-orbit-word>{t("orbitHeading")}</span>
         </h2>
       </div>
 
@@ -368,7 +286,7 @@ export function JobOrbitSection() {
           />
           <Image
             src="/Interlocking getSwydd Monogram Logo.png"
-            alt="GetSwydd central discovery emblem"
+            alt={t("orbitEmblemAlt")}
             width={1670}
             height={942}
             className="h-auto w-12 select-none object-contain sm:w-20 md:w-24"
@@ -391,6 +309,7 @@ export function JobOrbitSection() {
             >
               {jobsOnRing.map((job) => {
                 const isActive = job.id === activeJobId;
+                const matchText = t("orbitMatchPct", { pct: job.matchPct });
                 return (
                   <div
                     key={job.id}
@@ -430,7 +349,7 @@ export function JobOrbitSection() {
                         setActiveJobId(job.id);
                         triggerLogoPulse();
                       }}
-                      aria-label={`${job.company}, ${job.match}, ${job.role}`}
+                      aria-label={`${job.company}, ${matchText}, ${job.role}`}
                       className={`w-[104px] rounded-xl border p-2 text-left shadow-[0_12px_28px_rgba(24,63,96,0.16)] transition-all duration-200 sm:w-[148px] sm:p-2.5 md:w-[172px] md:p-3 ${
                         isActive
                           ? "scale-[1.04] border-[#65bed0] bg-[#102e47] text-[#eaf4e6]"
@@ -446,13 +365,13 @@ export function JobOrbitSection() {
                         aria-pressed={isActive}
                         className="block w-full cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#65bed0] rounded"
                       >
-                        <span className="block truncate text-[11px] font-semibold leading-tight text-[#eaf4e6] sm:text-xs">
+                        <span lang="en" className="block truncate text-[11px] font-semibold leading-tight text-[#eaf4e6] sm:text-xs">
                           {job.company}
                         </span>
                         <span className="mt-0.5 block font-mono text-[10px] font-medium text-[#65bed0] sm:text-[11px]">
-                          {job.match}
+                          {matchText}
                         </span>
-                        <span className="mt-0.5 block truncate text-[10px] text-[#b9e3df] sm:text-[11px]">
+                        <span lang="en" className="mt-0.5 block truncate text-[10px] text-[#b9e3df] sm:text-[11px]">
                           {job.role}
                         </span>
                       </button>
@@ -462,8 +381,8 @@ export function JobOrbitSection() {
                           href="/signup"
                           className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-[#1a5c7a] px-2 py-0.5 text-[10px] font-semibold text-[#ffffff] transition-colors hover:bg-[#65bed0] hover:text-[#183F60] sm:mt-2 sm:px-2.5 sm:py-1 sm:text-[11px]"
                         >
-                          <BellRing className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
-                          <span>Notify Me</span>
+                          <BellRing className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden="true" />
+                          <span>{t("orbitNotifyMe")}</span>
                         </Link>
                       )}
                     </div>

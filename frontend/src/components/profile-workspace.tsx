@@ -14,6 +14,7 @@ import {
 import Link from "next/link";
 import { useState } from "react";
 import { useForm, useWatch, type Resolver } from "react-hook-form";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { EmptyState } from "@/components/empty-state";
@@ -74,6 +75,8 @@ export function ProfileWorkspace({
   taxonomy: SkillTaxonomyItem[];
   initialResumeDetailsById: Record<string, ResumeDetail>;
 }) {
+  const t = useTranslations("profile");
+  const tCommon = useTranslations("common");
   const [workspaceState, setWorkspaceState] = useState<ProfileWorkspaceStatePublic>(initialState);
   const [versions, setVersions] = useState<ProfileVersionItem[]>(initialVersions);
   const [resumeDetails] = useState<Record<string, ResumeDetail>>(initialResumeDetailsById);
@@ -173,12 +176,12 @@ export function ProfileWorkspace({
   async function handleSaveDraftClick() {
     const valid = await form.trigger();
     if (!valid) {
-      toast.error("Please fix highlighted field errors before saving.");
+      toast.error(t("fixFieldErrsToast"));
       return;
     }
     const updated = await persistDraftEdits(form.getValues());
     if (updated) {
-      toast.success(`Draft v${updated.version_number} saved.`);
+      toast.success(t("saveDraftSuccess", { version: updated.version_number }));
     }
   }
 
@@ -189,7 +192,7 @@ export function ProfileWorkspace({
     if (form.formState.isDirty) {
       const valid = await form.trigger();
       if (!valid) {
-        toast.error("Please fix highlighted field errors before confirming.");
+        toast.error(t("fixFieldErrsConfirmToast"));
         return;
       }
       const saved = await persistDraftEdits(form.getValues());
@@ -215,7 +218,7 @@ export function ProfileWorkspace({
     setWorkspaceState({ active: data.profile, draft: null });
     loadIntoEditor(data.profile, "active");
     await refreshVersionsList();
-    toast.success(`Profile v${data.profile.version_number} is now active for matching.`);
+    toast.success(t("confirmProfileSuccess", { version: data.profile.version_number }));
   }
 
   function openDeleteConfirmation(
@@ -250,7 +253,7 @@ export function ProfileWorkspace({
   async function handleConfirmDeleteVersion() {
     if (!deleteTarget) return;
     if (deleteTarget.isActive) {
-      setDeleteError("Your active profile cannot be deleted. Activate another version first.");
+      setDeleteError(t("deleteActiveErr"));
       return;
     }
 
@@ -328,7 +331,7 @@ export function ProfileWorkspace({
     if (shouldReopenVersions) {
       setVersionsOpen(true);
     }
-    toast.success(`Profile v${deletedVersion} removed.`);
+    toast.success(t("deletedVersionToast", { version: deletedVersion }));
   }
 
   async function handleActivateVersion(version: ProfileVersionItem) {
@@ -353,7 +356,7 @@ export function ProfileWorkspace({
     loadIntoEditor(data.profile, "active");
     await refreshVersionsList();
     setVersionsOpen(false);
-    toast.success(`Switched active profile to v${data.profile.version_number}.`);
+    toast.success(t("switchedVersionToast", { version: data.profile.version_number }));
   }
 
   if (!activeProfile) {
@@ -361,11 +364,11 @@ export function ProfileWorkspace({
       <Card>
         <CardContent className="pt-6">
           <EmptyState
-            title="No structured profile yet"
-            description="Upload your resume on Onboarding so GetSwydd can extract your skills, education, and project evidence for review."
+            title={t("noProfileTitle")}
+            description={t("noProfileDesc")}
             action={
               <Link href="/onboarding">
-                <Button>Upload your resume</Button>
+                <Button>{t("uploadResumeCta")}</Button>
               </Link>
             }
           />
@@ -389,22 +392,28 @@ export function ProfileWorkspace({
               {activeProfile.confirmed_by_user && activeProfile.is_active ? (
                 <Badge variant="success">
                   <CheckCircle2 className="h-3 w-3" strokeWidth={1.75} />
-                  Active · Confirmed
+                  {t("confirmedBadge")}
                 </Badge>
               ) : (
                 <Badge variant="warning">
                   <Clock className="h-3 w-3" strokeWidth={1.75} />
-                  Unconfirmed draft
+                  {t("draftBadge")}
                 </Badge>
               )}
-              {form.formState.isDirty ? <Badge variant="accent">Unsaved changes</Badge> : null}
+              {form.formState.isDirty ? <Badge variant="accent">{t("unsavedBadge")}</Badge> : null}
             </div>
 
             {workspaceState.active && workspaceState.draft ? (
               <p className="text-[13px] text-text-muted">
                 {viewingMode === "draft"
-                  ? `You are reviewing pending draft v${workspaceState.draft.version_number}. Confirming will replace active v${workspaceState.active.version_number} for daily matching.`
-                  : `Viewing active v${workspaceState.active.version_number}. Pending draft v${workspaceState.draft.version_number} is awaiting your review.`}{" "}
+                  ? t("pendingDraftNotice", {
+                      draft: workspaceState.draft.version_number,
+                      active: workspaceState.active.version_number,
+                    })
+                  : t("activeViewingNotice", {
+                      active: workspaceState.active.version_number,
+                      draft: workspaceState.draft.version_number,
+                    })}{" "}
                 <button
                   type="button"
                   onClick={() =>
@@ -416,15 +425,15 @@ export function ProfileWorkspace({
                   className="font-medium text-accent underline underline-offset-4 cursor-pointer"
                 >
                   {viewingMode === "draft"
-                    ? `View active v${workspaceState.active.version_number}`
-                    : `Review draft v${workspaceState.draft.version_number}`}
+                    ? t("viewActiveVersion", { version: workspaceState.active.version_number })
+                    : t("reviewDraftVersion", { version: workspaceState.draft.version_number })}
                 </button>
               </p>
             ) : (
               <p className="text-[13px] text-text-muted">
                 {activeProfile.confirmed_by_user
-                  ? "Any edits saved here create a new draft version until you confirm."
-                  : "Review your extracted fields, then confirm to activate matching."}
+                  ? t("confirmedEditsHint")
+                  : t("draftReviewHint")}
               </p>
             )}
           </div>
@@ -438,13 +447,13 @@ export function ProfileWorkspace({
               className="lg:hidden"
             >
               <Eye className="h-4 w-4" strokeWidth={1.75} />
-              Resume evidence
+              {t("resumeEvidenceBtn")}
             </Button>
 
             <Button asChild size="sm" variant="outline">
               <Link href="/onboarding">
                 <Upload className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                Upload new resume
+                {t("uploadNewResume")}
               </Link>
             </Button>
 
@@ -455,7 +464,7 @@ export function ProfileWorkspace({
               onClick={() => setVersionsOpen(true)}
             >
               <History className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-              Versions ({versions.length})
+              {t("versionsCountBtn", { count: versions.length })}
             </Button>
 
             {workspaceState.draft && !activeProfile.confirmed_by_user ? (
@@ -480,7 +489,7 @@ export function ProfileWorkspace({
                 className="text-danger-text hover:bg-danger-soft"
               >
                 <Trash2 className="h-4 w-4" strokeWidth={1.75} />
-                Discard draft
+                {t("discardDraftBtn")}
               </Button>
             ) : null}
 
@@ -492,7 +501,7 @@ export function ProfileWorkspace({
               onClick={handleSaveDraftClick}
             >
               <Save className="h-4 w-4" strokeWidth={1.75} />
-              {savingDraft ? "Saving..." : "Save draft"}
+              {savingDraft ? t("savingDraftBtn") : t("saveDraftBtn")}
             </Button>
 
             <Button
@@ -503,10 +512,10 @@ export function ProfileWorkspace({
             >
               <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
               {confirming
-                ? "Confirming..."
+                ? t("confirmingBtn")
                 : activeProfile.confirmed_by_user && !form.formState.isDirty
-                  ? "Re-confirm active"
-                  : "Confirm & activate"}
+                  ? t("reconfirmActiveBtn")
+                  : t("confirmActivateBtn")}
             </Button>
           </div>
         </CardContent>
@@ -530,7 +539,7 @@ export function ProfileWorkspace({
         >
           <p className="flex items-center gap-1.5 font-medium">
             <AlertTriangle className="h-4 w-4 shrink-0 text-warning" strokeWidth={1.75} />
-            Some submitted details were cleaned up during validation:
+            {t("validationWarningsTitle")}
           </p>
           <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
             {warnings.map((w, idx) => (
@@ -548,16 +557,16 @@ export function ProfileWorkspace({
               <Tabs defaultValue="skills">
                 <TabsList className="w-full justify-start overflow-x-auto">
                   <TabsTrigger value="skills" className="shrink-0 whitespace-nowrap">
-                    Skills ({skillCount})
+                    {t("skillsTabLabel", { count: skillCount })}
                   </TabsTrigger>
                   <TabsTrigger value="summary" className="shrink-0 whitespace-nowrap">
-                    Summary &amp; Roles
+                    {t("summaryRolesTab")}
                   </TabsTrigger>
                   <TabsTrigger value="experience" className="shrink-0 whitespace-nowrap">
-                    Experience &amp; Projects
+                    {t("experienceProjectsTab")}
                   </TabsTrigger>
                   <TabsTrigger value="education" className="shrink-0 whitespace-nowrap">
-                    Education &amp; Contact
+                    {t("educationContactTab")}
                   </TabsTrigger>
                 </TabsList>
 
@@ -642,14 +651,14 @@ export function ProfileWorkspace({
       >
         <DialogContent>
           <DialogTitle>
-            Delete profile version v{deleteTarget?.versionNumber}?
+            {t("deleteVersionTitle", { version: deleteTarget?.versionNumber ?? 1 })}
           </DialogTitle>
           <DialogDescription>
-            This permanently deletes{" "}
-            {deleteTarget?.confirmedByUser ? "archived" : "unconfirmed draft"} profile v
-            {deleteTarget?.versionNumber}
-            {deleteTarget?.resumeFilename ? ` (from ${deleteTarget.resumeFilename})` : ""} and its
-            extracted skill entries. Your uploaded resume file and extracted text stay preserved.
+            {t("deleteDialogDesc", {
+              kind: deleteTarget?.confirmedByUser ? t("kindArchived") : t("kindDraft"),
+              version: deleteTarget?.versionNumber ?? 1,
+              filename: deleteTarget?.resumeFilename ? ` (${deleteTarget.resumeFilename})` : "",
+            })}
           </DialogDescription>
           {deleteError ? (
             <p
@@ -667,7 +676,7 @@ export function ProfileWorkspace({
               disabled={deleting}
               onClick={closeDeleteConfirmation}
             >
-              Cancel
+              {tCommon("cancel")}
             </Button>
             <Button
               type="button"
@@ -675,7 +684,9 @@ export function ProfileWorkspace({
               disabled={deleting || Boolean(deleteTarget?.isActive)}
               onClick={handleConfirmDeleteVersion}
             >
-              {deleting ? "Deleting..." : `Delete v${deleteTarget?.versionNumber}`}
+              {deleting
+                ? t("deletingBtn")
+                : t("deleteVersionConfirm", { version: deleteTarget?.versionNumber ?? 1 })}
             </Button>
           </div>
         </DialogContent>

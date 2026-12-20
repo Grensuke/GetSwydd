@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { CompanyAvatar } from "@/components/company-avatar";
@@ -42,6 +43,9 @@ import {
   type SearchResultItem,
   type UserJobStatus,
 } from "@/lib/api-client";
+import { formatApiError } from "@/lib/i18n/errors";
+import { formatLocalizedNumber } from "@/lib/i18n/format";
+import { classifyMatchReason } from "@/lib/i18n/match-reasons";
 import { SEARCH_STRINGS } from "@/lib/i18n/search-strings";
 import {
   formatCompensation,
@@ -113,6 +117,10 @@ export function SearchWorkspace({
   hasConfirmedProfile = true,
   initialQuery = "",
 }: SearchWorkspaceProps) {
+  const t = useTranslations("search");
+  const tMatches = useTranslations("matches");
+  const tErr = useTranslations("errors");
+  const locale = useLocale();
   const [queryText, setQueryText] = useState(initialQuery);
   const autoRanInitialRef = useRef(false);
   const [filters, setFilters] = useState<SearchFilters>(EMPTY_FILTERS);
@@ -146,7 +154,8 @@ export function SearchWorkspace({
     });
     setIsSearching(false);
     if (error || !response.ok || !data) {
-      setSearchError(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      setSearchError(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
     setResults(data);
@@ -164,7 +173,8 @@ export function SearchWorkspace({
     });
     if (parseRes.error || !parseRes.response.ok || !parseRes.data) {
       setIsSearching(false);
-      setSearchError(extractApiError(parseRes.error, parseRes.response.status).message);
+      const parsed = extractApiError(parseRes.error, parseRes.response.status);
+      setSearchError(tErr(formatApiError(parsed.code, parseRes.response.status)));
       return;
     }
 
@@ -337,14 +347,14 @@ export function SearchWorkspace({
     setResults((prev) => {
       if (!prev) return prev;
       if (nextStatus === "dismissed") {
-        toast.success(SEARCH_STRINGS.dismissedToast);
+        toast.success(t("dismissedToast"));
         return {
           ...prev,
           items: prev.items.filter((x) => x.job_id !== jobId),
           total: Math.max(0, prev.total - 1),
         };
       }
-      toast.success(nextStatus === "saved" ? SEARCH_STRINGS.savedToast : SEARCH_STRINGS.unsavedToast);
+      toast.success(nextStatus === "saved" ? t("savedToast") : t("unsavedToast"));
       return {
         ...prev,
         items: prev.items.map((x) => (x.job_id === jobId ? { ...x, user_status: nextStatus } : x)),
@@ -352,14 +362,21 @@ export function SearchWorkspace({
     });
   }
 
+  const exampleQueries = [
+    t("example1"),
+    t("example2"),
+    t("example3"),
+    t("example4"),
+  ];
+
   return (
     <div className="w-full space-y-6 pb-4">
       <header className="space-y-1.5">
         <h1 className="font-sans text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
-          {SEARCH_STRINGS.pageTitle}
+          {t("pageTitle")}
         </h1>
         <p className="max-w-3xl text-[14px] leading-[1.55] text-text-muted">
-          {SEARCH_STRINGS.pageSubtitle}
+          {t("pageSubtitle")}
         </p>
       </header>
 
@@ -374,8 +391,8 @@ export function SearchWorkspace({
               <Input
                 value={queryText}
                 onChange={(e) => setQueryText(e.target.value)}
-                aria-label={SEARCH_STRINGS.searchFormLabel}
-                placeholder={SEARCH_STRINGS.searchInputPlaceholder}
+                aria-label={t("searchFormLabel")}
+                placeholder={t("searchInputPlaceholder")}
                 maxLength={400}
                 className="min-h-[44px] pl-9 text-[14px]"
                 data-testid="nl-search-input"
@@ -391,10 +408,10 @@ export function SearchWorkspace({
                 {isSearching ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>{SEARCH_STRINGS.searchingButton}</span>
+                    <span>{t("searchingButton")}</span>
                   </>
                 ) : (
-                  <span>{SEARCH_STRINGS.searchSubmitButton}</span>
+                  <span>{t("searchSubmitButton")}</span>
                 )}
               </Button>
               {hasAnyFilter(filters) || results ? (
@@ -409,7 +426,7 @@ export function SearchWorkspace({
                   data-testid="save-search-toggle"
                 >
                   <Bookmark className="h-4 w-4" aria-hidden="true" />
-                  <span>{SEARCH_STRINGS.saveCurrentSearchButton}</span>
+                  <span>{t("saveCurrentSearchButton")}</span>
                 </Button>
               ) : null}
             </div>
@@ -426,13 +443,13 @@ export function SearchWorkspace({
                   htmlFor="saved-search-name-input"
                   className="block text-[12px] font-medium text-text"
                 >
-                  {SEARCH_STRINGS.saveSearchNameLabel}
+                  {t("saveSearchNameLabel")}
                 </label>
                 <Input
                   id="saved-search-name-input"
                   value={saveNameDraft}
                   onChange={(e) => setSaveNameDraft(e.target.value)}
-                  placeholder={SEARCH_STRINGS.saveSearchNamePlaceholder}
+                  placeholder={t("saveSearchNamePlaceholder")}
                   maxLength={120}
                   className="min-h-[40px]"
                 />
@@ -446,8 +463,8 @@ export function SearchWorkspace({
                   data-testid="save-search-confirm"
                 >
                   {isSavingSearch
-                    ? SEARCH_STRINGS.savingSearchButton
-                    : SEARCH_STRINGS.saveSearchConfirmButton}
+                    ? t("savingSearchButton")
+                    : t("saveSearchConfirmButton")}
                 </Button>
                 <Button
                   type="button"
@@ -456,7 +473,7 @@ export function SearchWorkspace({
                   onClick={() => setSaveOpen(false)}
                   className="min-h-[40px]"
                 >
-                  {SEARCH_STRINGS.cancelSaveButton}
+                  {t("cancelSaveButton")}
                 </Button>
               </div>
             </form>
@@ -464,15 +481,15 @@ export function SearchWorkspace({
 
           <div className="space-y-1.5">
             <p className="text-[12px] font-medium text-text-muted">
-              {SEARCH_STRINGS.exampleQueriesHeading}
+              {t("exampleQueriesHeading")}
             </p>
             <div className="flex flex-wrap gap-2">
-              {SEARCH_STRINGS.exampleQueries.map((example) => (
+              {exampleQueries.map((example) => (
                 <button
                   key={example}
                   type="button"
                   onClick={() => void handleParseAndSearch(example)}
-                  className="min-h-[36px] rounded-[8px] border border-border bg-surface-muted px-2.5 py-1.5 text-left text-[12px] font-medium text-text transition-colors hover:border-accent hover:bg-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="min-h-[40px] rounded-[8px] border border-border bg-surface-muted px-2.5 py-1.5 text-left text-[12px] font-medium text-text transition-colors hover:border-accent hover:bg-accent-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   {example}
                 </button>
@@ -487,14 +504,14 @@ export function SearchWorkspace({
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
           <div className="flex flex-wrap items-center gap-2">
             <Filter className="h-4 w-4 text-text-muted" aria-hidden="true" />
-            <CardTitle className="text-[16px]">{SEARCH_STRINGS.filterChipsHeading}</CardTitle>
+            <CardTitle className="text-[16px]">{t("filterChipsHeading")}</CardTitle>
             {parsedMeta ? (
               <Badge variant="neutral">
                 {parsedMeta.cached
-                  ? SEARCH_STRINGS.cachedParseBadge
+                  ? t("cachedParseBadge")
                   : parsedMeta.used_llm
-                    ? SEARCH_STRINGS.usedAnonymousLlmBadge
-                    : SEARCH_STRINGS.deterministicParseBadge}
+                    ? t("llmAssistBadge")
+                    : t("deterministicParseBadge")}
               </Badge>
             ) : null}
           </div>
@@ -510,7 +527,7 @@ export function SearchWorkspace({
               }}
               className="min-h-[36px]"
             >
-              {SEARCH_STRINGS.clearAllFiltersButton}
+              {t("clearFiltersButton")}
             </Button>
           ) : null}
         </CardHeader>
@@ -521,17 +538,18 @@ export function SearchWorkspace({
                 <button
                   type="button"
                   onClick={() => applyEditedFilters({ ...filters, opportunity_type: null })}
-                  aria-label={SEARCH_STRINGS.removeFilterChipAria(
-                    filters.opportunity_type === "internship"
-                      ? SEARCH_STRINGS.typeChipInternship
-                      : SEARCH_STRINGS.typeChipJob,
-                  )}
+                  aria-label={t("removeFilterChipAria", {
+                    chip:
+                      filters.opportunity_type === "internship"
+                        ? t("typeChipInternship")
+                        : t("typeChipJob"),
+                  })}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border bg-accent-soft px-3 py-1 text-[12px] font-medium text-text hover:border-accent"
                 >
                   <span>
                     {filters.opportunity_type === "internship"
-                      ? SEARCH_STRINGS.typeChipInternship
-                      : SEARCH_STRINGS.typeChipJob}
+                      ? t("typeChipInternship")
+                      : t("typeChipJob")}
                   </span>
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -541,17 +559,13 @@ export function SearchWorkspace({
                 <button
                   type="button"
                   onClick={() => applyEditedFilters({ ...filters, remote_only: null })}
-                  aria-label={SEARCH_STRINGS.removeFilterChipAria(
-                    filters.remote_only
-                      ? SEARCH_STRINGS.remoteChipOnly
-                      : SEARCH_STRINGS.remoteChipOnsite,
-                  )}
+                  aria-label={t("removeFilterChipAria", {
+                    chip: filters.remote_only ? t("remoteChipOnly") : t("remoteChipOnsite"),
+                  })}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border bg-accent-soft px-3 py-1 text-[12px] font-medium text-text hover:border-accent"
                 >
                   <span>
-                    {filters.remote_only
-                      ? SEARCH_STRINGS.remoteChipOnly
-                      : SEARCH_STRINGS.remoteChipOnsite}
+                    {filters.remote_only ? t("remoteChipOnly") : t("remoteChipOnsite")}
                   </span>
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -564,24 +578,30 @@ export function SearchWorkspace({
                     setStipendDraft("");
                     applyEditedFilters({ ...filters, min_stipend_inr: null });
                   }}
-                  aria-label={SEARCH_STRINGS.removeFilterChipAria(
-                    SEARCH_STRINGS.minStipendChipText(filters.min_stipend_inr),
-                  )}
+                  aria-label={t("removeFilterChipAria", {
+                    chip: t("minStipendChipText", {
+                      amount: formatLocalizedNumber(filters.min_stipend_inr, locale),
+                    }),
+                  })}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border bg-accent-soft px-3 py-1 text-[12px] font-medium text-text hover:border-accent"
                 >
-                  <span>{SEARCH_STRINGS.minStipendChipText(filters.min_stipend_inr)}</span>
+                  <span>
+                    {t("minStipendChipText", {
+                      amount: formatLocalizedNumber(filters.min_stipend_inr, locale),
+                    })}
+                  </span>
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               ) : null}
 
               {(filters.locations ?? []).map((city) => {
-                const label = SEARCH_STRINGS.locationChipText(city);
+                const label = t("locationChipText", { city });
                 return (
                   <button
                     key={`loc-${city}`}
                     type="button"
                     onClick={() => removeLocation(city)}
-                    aria-label={SEARCH_STRINGS.removeFilterChipAria(label)}
+                    aria-label={t("removeFilterChipAria", { chip: label })}
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border bg-surface-muted px-3 py-1 text-[12px] font-medium text-text hover:border-accent"
                   >
                     <MapPin className="h-3.5 w-3.5 text-text-muted" aria-hidden="true" />
@@ -592,13 +612,13 @@ export function SearchWorkspace({
               })}
 
               {(filters.skills ?? []).map((skill) => {
-                const label = SEARCH_STRINGS.skillChipText(skill);
+                const label = t("skillChipText", { skill });
                 return (
                   <button
                     key={`skill-${skill}`}
                     type="button"
                     onClick={() => removeSkill(skill)}
-                    aria-label={SEARCH_STRINGS.removeFilterChipAria(label)}
+                    aria-label={t("removeFilterChipAria", { chip: label })}
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border bg-surface-muted px-3 py-1 text-[12px] font-medium text-text hover:border-accent"
                   >
                     <span>{label}</span>
@@ -608,13 +628,13 @@ export function SearchWorkspace({
               })}
 
               {(filters.keywords ?? []).map((kw) => {
-                const label = SEARCH_STRINGS.keywordChipText(kw);
+                const label = t("keywordChipText", { keyword: kw });
                 return (
                   <button
                     key={`kw-${kw}`}
                     type="button"
                     onClick={() => removeKeyword(kw)}
-                    aria-label={SEARCH_STRINGS.removeFilterChipAria(label)}
+                    aria-label={t("removeFilterChipAria", { chip: label })}
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border bg-surface-muted px-3 py-1 text-[12px] font-medium text-text hover:border-accent"
                   >
                     <span>{label}</span>
@@ -624,14 +644,14 @@ export function SearchWorkspace({
               })}
             </div>
           ) : (
-            <p className="text-[13px] text-text-muted">{SEARCH_STRINGS.noFiltersActiveNote}</p>
+            <p className="text-[13px] text-text-muted">{t("noFiltersActiveNote")}</p>
           )}
 
           {/* Filter Editor Controls — clean wrapping down to 360px */}
           <div className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1">
               <label htmlFor="filter-type-select" className="block text-[12px] font-medium text-text">
-                {SEARCH_STRINGS.opportunityTypeLabel}
+                {t("opportunityTypeLabel")}
               </label>
               <select
                 id="filter-type-select"
@@ -646,15 +666,15 @@ export function SearchWorkspace({
                 }}
                 className="min-h-[40px] w-full rounded-[10px] border border-border bg-surface px-3 text-[13px] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
-                <option value="">{SEARCH_STRINGS.typeOptionAny}</option>
-                <option value="internship">{SEARCH_STRINGS.typeOptionInternship}</option>
-                <option value="job">{SEARCH_STRINGS.typeOptionJob}</option>
+                <option value="">{t("typeAny")}</option>
+                <option value="internship">{t("typeInternship")}</option>
+                <option value="job">{t("typeJob")}</option>
               </select>
             </div>
 
             <div className="space-y-1">
               <label htmlFor="filter-remote-select" className="block text-[12px] font-medium text-text">
-                {SEARCH_STRINGS.remotePreferenceLabel}
+                {t("remoteOnlyLabel")}
               </label>
               <select
                 id="filter-remote-select"
@@ -674,15 +694,15 @@ export function SearchWorkspace({
                 }}
                 className="min-h-[40px] w-full rounded-[10px] border border-border bg-surface px-3 text-[13px] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
-                <option value="any">{SEARCH_STRINGS.remoteOptionAny}</option>
-                <option value="remote">{SEARCH_STRINGS.remoteOptionOnly}</option>
-                <option value="onsite">{SEARCH_STRINGS.remoteOptionOnsite}</option>
+                <option value="any">{t("remoteAny")}</option>
+                <option value="remote">{t("remoteOnly")}</option>
+                <option value="onsite">{t("remoteOnsite")}</option>
               </select>
             </div>
 
             <div className="space-y-1">
               <label htmlFor="filter-location-input" className="block text-[12px] font-medium text-text">
-                {SEARCH_STRINGS.addLocationLabel}
+                {t("addLocationLabel")}
               </label>
               <div className="flex gap-1.5">
                 <Input
@@ -696,7 +716,7 @@ export function SearchWorkspace({
                       handleAddLocation();
                     }
                   }}
-                  placeholder={SEARCH_STRINGS.addLocationPlaceholder}
+                  placeholder={t("addCityPlaceholder")}
                   className="min-h-[40px] min-w-0 flex-1 text-[13px]"
                 />
                 <datalist id="r1-indian-cities">
@@ -710,7 +730,7 @@ export function SearchWorkspace({
                   size="sm"
                   onClick={handleAddLocation}
                   className="min-h-[40px] shrink-0"
-                  aria-label={SEARCH_STRINGS.addLocationButton}
+                  aria-label={t("addCityAria")}
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                 </Button>
@@ -719,7 +739,7 @@ export function SearchWorkspace({
 
             <div className="space-y-1">
               <label htmlFor="filter-stipend-input" className="block text-[12px] font-medium text-text">
-                {SEARCH_STRINGS.minStipendLabel}
+                {t("minStipendLabel")}
               </label>
               <div className="flex gap-1.5">
                 <Input
@@ -733,7 +753,7 @@ export function SearchWorkspace({
                       handleApplyStipend();
                     }
                   }}
-                  placeholder={SEARCH_STRINGS.minStipendPlaceholder}
+                  placeholder={t("minStipendPlaceholder")}
                   className="min-h-[40px] min-w-0 flex-1 text-[13px]"
                 />
                 <Button
@@ -743,7 +763,7 @@ export function SearchWorkspace({
                   onClick={handleApplyStipend}
                   className="min-h-[40px] shrink-0"
                 >
-                  {SEARCH_STRINGS.applyStipendButton}
+                  {t("applyStipendButton")}
                 </Button>
               </div>
             </div>
@@ -752,7 +772,7 @@ export function SearchWorkspace({
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end">
             <div className="min-w-0 flex-1 space-y-1">
               <label htmlFor="filter-skill-input" className="block text-[12px] font-medium text-text">
-                {SEARCH_STRINGS.addSkillLabel}
+                {t("addSkillLabel")}
               </label>
               <div className="flex gap-1.5">
                 <Input
@@ -765,7 +785,7 @@ export function SearchWorkspace({
                       handleAddSkill();
                     }
                   }}
-                  placeholder={SEARCH_STRINGS.addSkillPlaceholder}
+                  placeholder={t("addSkillPlaceholder")}
                   className="min-h-[40px] min-w-0 flex-1 text-[13px]"
                 />
                 <Button
@@ -775,7 +795,7 @@ export function SearchWorkspace({
                   onClick={handleAddSkill}
                   className="min-h-[40px] shrink-0"
                 >
-                  {SEARCH_STRINGS.addSkillButton}
+                  {t("addSkillButton")}
                 </Button>
               </div>
             </div>
@@ -792,7 +812,7 @@ export function SearchWorkspace({
         >
           <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
           <div className="min-w-0 space-y-0.5">
-            <p className="font-semibold text-text">{SEARCH_STRINGS.overrideNoticeTitle}</p>
+            <p className="font-semibold text-text">{t("overrideNoticeTitle")}</p>
             <p className="text-text-muted">{results.override_note}</p>
           </div>
         </div>
@@ -801,11 +821,11 @@ export function SearchWorkspace({
       {!hasConfirmedProfile ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-border bg-warning-soft px-4 py-3 text-[13px] text-warning-text">
           <div className="min-w-0 space-y-0.5">
-            <p className="font-semibold">{SEARCH_STRINGS.unverifiedProfileBannerTitle}</p>
-            <p>{SEARCH_STRINGS.unverifiedProfileBannerBody}</p>
+            <p className="font-semibold">{t("unverifiedTitle")}</p>
+            <p>{t("unverifiedBody")}</p>
           </div>
           <Button asChild size="sm" variant="outline">
-            <Link href="/profile">{SEARCH_STRINGS.unverifiedProfileLinkLabel}</Link>
+            <Link href="/profile">{t("unverifiedLink")}</Link>
           </Button>
         </div>
       ) : null}
@@ -817,7 +837,7 @@ export function SearchWorkspace({
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div className="min-w-0">
-            <p className="font-semibold">{SEARCH_STRINGS.llmNoteHeading}</p>
+            <p className="font-semibold">{t("llmNoteHeading")}</p>
             <p>{parsedMeta.note}</p>
           </div>
         </div>
@@ -835,41 +855,56 @@ export function SearchWorkspace({
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Main Ranked Results Column */}
-        <section className="min-w-0 space-y-4 lg:col-span-8" aria-label={SEARCH_STRINGS.resultsSectionTitle}>
+        <section className="min-w-0 space-y-4 lg:col-span-8" aria-label={t("resultsSectionTitle")}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-sans text-[18px] font-semibold text-text">
-              {SEARCH_STRINGS.resultsSectionTitle}
+              {t("resultsSectionTitle")}
             </h2>
             {results ? (
               <p className="text-[12px] text-text-muted tabular-nums" data-testid="search-results-summary">
-                {SEARCH_STRINGS.resultsSummary(
-                  results.items.length,
-                  results.total,
-                  results.active_job_pool_size,
-                  results.latency_ms,
-                )}
+                {t("resultsSummary", {
+                  shown: formatLocalizedNumber(results.items.length, locale),
+                  total: formatLocalizedNumber(results.total, locale),
+                  poolSize: formatLocalizedNumber(results.active_job_pool_size, locale),
+                  latencyMs: formatLocalizedNumber(results.latency_ms, locale),
+                })}
               </p>
             ) : null}
           </div>
 
           {!results ? (
             <EmptyState
-              title={SEARCH_STRINGS.initialPromptTitle}
-              description={SEARCH_STRINGS.initialPromptDescription}
+              title={t("initialPromptTitle")}
+              description={t("initialPromptDescription")}
             />
           ) : results.items.length === 0 ? (
             <EmptyState
-              title={SEARCH_STRINGS.resultsEmptyTitle}
-              description={SEARCH_STRINGS.resultsEmptyDescription}
+              title={t("resultsEmptyTitle")}
+              description={t("resultsEmptyDescription")}
             />
           ) : (
             <div className="space-y-3" data-testid="search-results-list">
               {results.items.map((item) => {
                 const jobSummary = toJobSummary(item);
                 const applyHref = getSafeExternalUrl(item.apply_url);
-                const compText = formatCompensation(jobSummary);
-                const locText = formatLocationLabel(jobSummary);
-                const deadlineInfo = formatDeadlineInfo(item.deadline, item.deadline_source);
+                const compText = formatCompensation(jobSummary, locale, {
+                  unstated: tMatches("compensationUnstated"),
+                  estSuffix: tMatches("estSuffix"),
+                  perMonth: tMatches("perMonthSuffix"),
+                  perYear: tMatches("perYearSuffix"),
+                  lpaSuffix: tMatches("lpaSuffix"),
+                });
+                const locText = formatLocationLabel(jobSummary, {
+                  remoteSuffix: tMatches("remoteSuffix"),
+                  remoteIndia: tMatches("remoteIndia"),
+                  defaultCountry: tMatches("indiaDefault"),
+                });
+                const deadlineInfo = formatDeadlineInfo(
+                  item.deadline,
+                  item.deadline_source,
+                  undefined,
+                  locale,
+                );
                 const priorityMeta = formatPriorityMeta(
                   item.priority,
                   item.deadline,
@@ -888,14 +923,17 @@ export function SearchWorkspace({
                             <div className="flex flex-wrap items-center gap-2">
                               <Link
                                 href={`/jobs/${item.job_id}`}
+                                lang="en"
                                 className="break-words text-[16px] font-semibold text-text hover:underline"
                               >
                                 {item.title}
                               </Link>
-                              <Badge variant={priorityMeta.variant}>{priorityMeta.label}</Badge>
+                              <Badge variant={priorityMeta.variant}>
+                                {tMatches(priorityMeta.key)}
+                              </Badge>
                             </div>
                             <p className="text-[13px] font-medium text-text-muted">
-                              {item.company} · {locText}
+                              <span lang="en">{item.company}</span> · {locText}
                             </p>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-text-muted">
                               <span>{compText}</span>
@@ -914,22 +952,27 @@ export function SearchWorkspace({
                             <div className="flex items-center gap-2">
                               <FitRing score={item.match_score} />
                               <span className="sr-only">
-                                {SEARCH_STRINGS.matchPercentLabel(item.match_score)}
+                                {t("matchPercentLabel", { score: Math.round(item.match_score) })}
                               </span>
                             </div>
                           ) : (
-                            <Badge variant="neutral">{SEARCH_STRINGS.unscoredBadge}</Badge>
+                            <Badge variant="neutral">{t("unscoredBadge")}</Badge>
                           )}
                         </div>
                       </div>
 
                       {item.reasons.length > 0 ? (
                         <ul className="space-y-1 border-t border-border/70 pt-2.5 text-[13px] text-text-muted">
-                          {item.reasons.slice(0, 2).map((reason) => (
-                            <li key={reason} className="leading-[1.45]">
-                              {reason}
-                            </li>
-                          ))}
+                          {item.reasons.slice(0, 2).map((reason) => {
+                            const c = classifyMatchReason(reason);
+                            return (
+                              <li key={reason} className="leading-[1.45]">
+                                {c.kind === "deterministic"
+                                  ? tMatches(c.key, c.params)
+                                  : c.text}
+                              </li>
+                            );
+                          })}
                         </ul>
                       ) : null}
 
@@ -945,13 +988,13 @@ export function SearchWorkspace({
                       ) : null}
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <Button asChild size="sm" variant="outline" className="min-h-[36px]">
-                          <Link href={`/jobs/${item.job_id}`}>{SEARCH_STRINGS.viewDetailsLabel}</Link>
+                        <Button asChild size="sm" variant="outline" className="min-h-[40px]">
+                          <Link href={`/jobs/${item.job_id}`}>{t("viewDetailsLabel")}</Link>
                         </Button>
                         {applyHref ? (
-                          <Button asChild size="sm" className="min-h-[36px]">
+                          <Button asChild size="sm" className="min-h-[40px]">
                             <a href={applyHref} target="_blank" rel="noopener noreferrer">
-                              <span>{SEARCH_STRINGS.applyOriginalLabel}</span>
+                              <span>{t("applyOriginalLabel")}</span>
                               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                             </a>
                           </Button>
@@ -964,17 +1007,17 @@ export function SearchWorkspace({
                           onClick={() =>
                             void handleJobStatus(item.job_id, isSaved ? "new" : "saved")
                           }
-                          className={cn("min-h-[36px]")}
+                          className={cn("min-h-[40px]")}
                         >
                           {isSaved ? (
                             <>
                               <BookmarkCheck className="h-4 w-4" aria-hidden="true" />
-                              <span>{SEARCH_STRINGS.savedJobLabel}</span>
+                              <span>{t("savedJobLabel")}</span>
                             </>
                           ) : (
                             <>
                               <Bookmark className="h-4 w-4" aria-hidden="true" />
-                              <span>{SEARCH_STRINGS.saveJobLabel}</span>
+                              <span>{t("saveJobLabel")}</span>
                             </>
                           )}
                         </Button>
@@ -988,20 +1031,23 @@ export function SearchWorkspace({
         </section>
 
         {/* Saved Searches Panel */}
-        <aside className="min-w-0 space-y-3 lg:col-span-4" aria-label={SEARCH_STRINGS.savedSearchesTitle}>
+        <aside className="min-w-0 space-y-3 lg:col-span-4" aria-label={t("savedSearchesTitle")}>
           <Card>
             <CardHeader className="pb-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle className="text-[16px]">{SEARCH_STRINGS.savedSearchesTitle}</CardTitle>
+                <CardTitle className="text-[16px]">{t("savedSearchesTitle")}</CardTitle>
                 <Badge variant="neutral">
-                  {SEARCH_STRINGS.savedSearchesQuota(savedSearches.length, maxSavedSearches)}
+                  {t("savedSearchesQuota", {
+                    count: savedSearches.length,
+                    max: maxSavedSearches,
+                  })}
                 </Badge>
               </div>
-              <p className="text-[12px] text-text-muted">{SEARCH_STRINGS.savedSearchesSubtitle}</p>
+              <p className="text-[12px] text-text-muted">{t("savedSearchesSubtitle")}</p>
             </CardHeader>
             <CardContent className="space-y-3">
               {savedSearches.length === 0 ? (
-                <p className="text-[13px] text-text-muted">{SEARCH_STRINGS.savedSearchesEmpty}</p>
+                <p className="text-[13px] text-text-muted">{t("savedSearchesEmpty")}</p>
               ) : (
                 <ul className="space-y-2.5" data-testid="saved-searches-list">
                   {savedSearches.map((item) => {
@@ -1022,8 +1068,8 @@ export function SearchWorkspace({
                           </div>
                           <Badge variant={item.is_active ? "accent" : "neutral"}>
                             {item.is_active
-                              ? SEARCH_STRINGS.alertsActiveBadge
-                              : SEARCH_STRINGS.alertsPausedBadge}
+                              ? t("savedSearchBadgeActive")
+                              : t("savedSearchBadgePaused")}
                           </Badge>
                         </div>
 
@@ -1033,10 +1079,10 @@ export function SearchWorkspace({
                             size="sm"
                             variant="outline"
                             onClick={() => handleRunSavedSearch(item)}
-                            className="min-h-[34px]"
+                            className="min-h-[36px]"
                           >
                             <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{SEARCH_STRINGS.runSavedSearchButton}</span>
+                            <span>{t("runSavedButton")}</span>
                           </Button>
                           <Button
                             type="button"
@@ -1044,17 +1090,17 @@ export function SearchWorkspace({
                             variant="ghost"
                             disabled={busy}
                             onClick={() => void handleToggleSavedSearch(item)}
-                            className="min-h-[34px]"
+                            className="min-h-[36px]"
                           >
                             {item.is_active ? (
                               <>
                                 <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>{SEARCH_STRINGS.pauseAlertsButton}</span>
+                                <span>{t("pauseSavedButton")}</span>
                               </>
                             ) : (
                               <>
                                 <Bell className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>{SEARCH_STRINGS.resumeAlertsButton}</span>
+                                <span>{t("resumeSavedButton")}</span>
                               </>
                             )}
                           </Button>
@@ -1064,8 +1110,8 @@ export function SearchWorkspace({
                             variant="ghost"
                             disabled={busy}
                             onClick={() => void handleDeleteSavedSearch(item.id)}
-                            aria-label={SEARCH_STRINGS.deleteSavedSearchAria(item.name)}
-                            className="min-h-[34px] text-danger-text"
+                            aria-label={t("deleteSavedAria", { name: item.name })}
+                            className="min-h-[36px] text-danger-text"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </Button>

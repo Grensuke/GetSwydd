@@ -3,51 +3,22 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useTranslations } from "next-intl";
 
-interface PipelineStep {
-  code: string;
-  title: string;
-  description: string;
-}
-
-const PIPELINE_STEPS: PipelineStep[] = [
-  {
-    code: "STEP_01 //",
-    title: "DETAILS & PREFERENCES",
-    description:
-      "Set your graduation batch, target cities across India or remote roles, and minimum INR stipend floor with explicit consent.",
-  },
-  {
-    code: "STEP_02 //",
-    title: "RESUME UPLOAD",
-    description:
-      "Upload your PDF or DOCX resume once. Skills, projects, and coursework are extracted while sensitive PII is discarded at parse time.",
-  },
-  {
-    code: "STEP_03 //",
-    title: "CHECK & VERIFY SKILLS",
-    description:
-      "Review every extracted claim linked to its exact resume line, adjust inferred stack tags, and confirm your active profile.",
-  },
-  {
-    code: "STEP_04 //",
-    title: "MEASURE & CAPTURE",
-    description:
-      "Inspect ranked openings from official Greenhouse, Lever, and Adzuna feeds, or privately save openings you browse (including Unstop tabs via our extension) with clear matched and missing-skill notes.",
-  },
-  {
-    code: "STEP_05 //",
-    title: "APPLY WITH YOUR REVIEW",
-    description:
-      "Use your encrypted Apply Kit, student-approved extension autofill on supported forms, or an Open in Gmail draft — GetSwydd never submits forms or sends email without you.",
-  },
-];
+const PIPELINE_STEP_DEFS = [
+  { codeKey: "timelineStage1Code", titleKey: "timelineStage1Title", bodyKey: "timelineStage1Body" },
+  { codeKey: "timelineStage2Code", titleKey: "timelineStage2Title", bodyKey: "timelineStage2Body" },
+  { codeKey: "timelineStage3Code", titleKey: "timelineStage3Title", bodyKey: "timelineStage3Body" },
+  { codeKey: "timelineStage4Code", titleKey: "timelineStage4Title", bodyKey: "timelineStage4Body" },
+  { codeKey: "timelineStage5Code", titleKey: "timelineStage5Title", bodyKey: "timelineStage5Body" },
+] as const;
 
 /**
  * Minimalist editorial scroll-progress timeline on `#ffffff` matching the
  * sticky two-column pipeline reference, driven by GSAP ScrollTrigger + Lenis.
  */
 export function StudentTimelineSection() {
+  const t = useTranslations("landing");
   const sectionRef = useRef<HTMLElement>(null);
   const stepsListRef = useRef<HTMLDivElement>(null);
   const railFillRef = useRef<HTMLDivElement>(null);
@@ -145,16 +116,14 @@ export function StudentTimelineSection() {
           {/* Sticky Minimal Left Column */}
           <div className="lg:col-span-5 lg:sticky lg:top-28 lg:self-start">
             <p className="font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-[#183F60]/80">
-              ( THE PIPELINE )
+              {t("timelinePipelineEyebrow")}
             </p>
 
             <h2
               id="student-journey-heading"
-              className="mt-4 text-[clamp(2.75rem,5.4vw,4.5rem)] font-extrabold uppercase leading-[0.94] tracking-[-0.04em] text-[#183F60]"
+              className="mt-4 whitespace-pre-line text-[clamp(2.75rem,5.4vw,4.5rem)] font-extrabold uppercase leading-[0.94] tracking-[-0.04em] text-[#183F60]"
             >
-              HOW IT
-              <br />
-              WORKS.
+              {t("timelineTitle")}
             </h2>
 
             <div
@@ -163,8 +132,7 @@ export function StudentTimelineSection() {
             />
 
             <p className="mt-5 max-w-[260px] text-sm leading-relaxed text-[#183F60]/80">
-              Our student-first workflow for verified resume matching and direct
-              applications.
+              {t("timelineSubtitle")}
             </p>
           </div>
 
@@ -185,15 +153,15 @@ export function StudentTimelineSection() {
             </div>
 
             <div className="space-y-20 sm:space-y-28">
-              {PIPELINE_STEPS.map((step, index) => {
+              {PIPELINE_STEP_DEFS.map((step, index) => {
                 const isActive = index === activeIndex;
                 return (
                   <div
-                    key={step.code}
+                    key={step.codeKey}
                     ref={(el) => {
                       stepRefs.current[index] = el;
                     }}
-                    data-timeline-step={step.code}
+                    data-timeline-step={step.codeKey}
                     className="max-w-xl"
                   >
                     <p
@@ -201,13 +169,13 @@ export function StudentTimelineSection() {
                         isActive ? "text-[#1a5c7a]" : "text-[#183F60]/85"
                       }`}
                     >
-                      {step.code}
+                      {t(step.codeKey)}
                     </p>
                     <h3 className="mt-2.5 text-[clamp(1.75rem,3.4vw,2.75rem)] font-extrabold uppercase leading-[1.02] tracking-[-0.03em] text-[#183F60]">
-                      {step.title}
+                      {t(step.titleKey)}
                     </h3>
                     <p className="mt-3.5 max-w-md text-sm leading-relaxed text-[#183F60]/85 sm:text-base">
-                      {step.description}
+                      {t(step.bodyKey)}
                     </p>
                   </div>
                 );

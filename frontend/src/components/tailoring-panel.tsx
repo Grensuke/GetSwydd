@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -28,7 +29,8 @@ import {
   type TailoringFactPublic,
   type VerifiedTailoredLinePublic,
 } from "@/lib/api-client";
-import { TAILORING_STRINGS } from "@/lib/i18n/tailoring-strings";
+import { formatApiError } from "@/lib/i18n/errors";
+import { formatLocalizedNumber } from "@/lib/i18n/format";
 
 export interface TailoringPanelProps {
   jobId: string;
@@ -69,6 +71,7 @@ function EvidenceDrawer({
   factIds: string[];
   factMap: Map<string, TailoringFactPublic>;
 }) {
+  const t = useTranslations("tailoring");
   const linkedFacts = Array.from(new Set(factIds))
     .map((fid) => factMap.get(fid))
     .filter((f): f is TailoringFactPublic => Boolean(f));
@@ -90,11 +93,12 @@ function EvidenceDrawer({
             <span className="font-medium text-text">{fact.title}</span>
           </div>
           <p className="text-text-muted">
-            <strong className="text-text">{TAILORING_STRINGS.confirmedFactLabel}</strong> {fact.text}
+            <strong className="text-text">{t("confirmedFactLabel")}</strong>{" "}
+            <span lang="en">{fact.text}</span>
           </p>
           <p className="text-text-muted">
-            <strong className="text-text">{TAILORING_STRINGS.resumeSnippetLabel}</strong>{" "}
-            {fact.evidence}
+            <strong className="text-text">{t("resumeSnippetLabel")}</strong>{" "}
+            <span lang="en">{fact.evidence}</span>
           </p>
         </div>
       ))}
@@ -115,6 +119,7 @@ function BlockTraceabilityChip({
   expandedKey: string | null;
   onToggleExpand: (key: string) => void;
 }) {
+  const t = useTranslations("tailoring");
   const isOpen = expandedKey === blockKey;
   const effectiveIds = factIds.length > 0 ? factIds : [];
   if (effectiveIds.length === 0) return null;
@@ -131,8 +136,8 @@ function BlockTraceabilityChip({
         <FileCheck2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>
           {isOpen
-            ? TAILORING_STRINGS.evidenceHideLabel
-            : TAILORING_STRINGS.profileBlockChipCount(effectiveIds.length)}
+            ? t("evidenceHideLabel")
+            : t("profileBlockChipCount", { count: effectiveIds.length })}
         </span>
       </button>
       {isOpen ? (
@@ -159,20 +164,21 @@ function CitedLineCard({
   expandedKey: string | null;
   onToggleExpand: (key: string) => void;
 }) {
+  const t = useTranslations("tailoring");
   const isOpen = expandedKey === lineKey;
   const origin = line.line_origin ?? (line.fallback_verbatim ? "verbatim" : "rewritten");
 
   return (
     <div className="space-y-2 rounded-[10px] border border-border bg-surface-muted p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="min-w-0 flex-1 break-words text-[13px] leading-[1.55] text-text">
+        <p lang="en" className="min-w-0 flex-1 break-words text-[13px] leading-[1.55] text-text">
           {line.text}
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
           {origin === "rewritten" ? (
-            <Badge variant="accent">{TAILORING_STRINGS.rewrittenBadge}</Badge>
+            <Badge variant="accent">{t("rewrittenBadge")}</Badge>
           ) : (
-            <Badge variant="neutral">{TAILORING_STRINGS.verbatimBadge}</Badge>
+            <Badge variant="neutral">{t("verbatimBadge")}</Badge>
           )}
           <button
             type="button"
@@ -184,8 +190,8 @@ function CitedLineCard({
             <FileCheck2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>
               {isOpen
-                ? TAILORING_STRINGS.evidenceHideLabel
-                : TAILORING_STRINGS.evidenceChipCount(line.fact_ids.length)}
+                ? t("evidenceHideLabel")
+                : t("evidenceChipCount", { count: line.fact_ids.length })}
             </span>
           </button>
         </div>
@@ -203,6 +209,10 @@ function CitedLineCard({
 }
 
 export function TailoringPanel({ jobId }: TailoringPanelProps) {
+  const t = useTranslations("tailoring");
+  const tCommon = useTranslations("common");
+  const tErr = useTranslations("errors");
+  const locale = useLocale();
   const [loading, setLoading] = useState(true);
   const [doc, setDoc] = useState<TailoredDocumentPublic | null>(null);
   const [dailyUsed, setDailyUsed] = useState(0);
@@ -255,9 +265,10 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
 
     if (error || !response.ok || !data) {
       const parsed = extractApiError(error, response.status);
-      setErrorMsg(parsed.message);
+      const errText = tErr(formatApiError(parsed.code, response.status));
+      setErrorMsg(parsed.code === "TAILORING_REQUIRES_CONFIRMED_PROFILE" ? t("requiresConfirmedProfileHint") : errText);
       setErrorCode(parsed.code);
-      toast.error(parsed.message);
+      toast.error(errText);
       return;
     }
 
@@ -276,7 +287,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
     if (!data.cached) {
       setDailyUsed((u) => Math.min(dailyLimit, u + 1));
     }
-    toast.success(TAILORING_STRINGS.generatedToast);
+    toast.success(t("generatedToast"));
   }
 
   async function handleCopyText(value: string, successToast: string) {
@@ -284,7 +295,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
       await navigator.clipboard.writeText(value);
       toast.success(successToast);
     } catch {
-      toast.error(TAILORING_STRINGS.clipboardErrorToast);
+      toast.error(t("clipboardErrorToast"));
     }
   }
 
@@ -299,7 +310,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
       baseText,
       ext === "md" ? "text/markdown;charset=utf-8" : "text/plain;charset=utf-8",
     );
-    toast.success(TAILORING_STRINGS.downloadedToast(`.${ext}`));
+    toast.success(t("downloadedToast", { ext: `.${ext}` }));
   }
 
   async function handleBinaryExport(fmt: "docx" | "pdf", docKind: "resume" | "cover_letter") {
@@ -312,7 +323,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
         { credentials: "include" },
       );
       if (!res.ok) {
-        toast.error(TAILORING_STRINGS.exportFailedToast);
+        toast.error(t("exportFailedToast"));
         return;
       }
       const blob = await res.blob();
@@ -321,9 +332,9 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
       const fallbackSlug = docKind === "resume" ? "resume" : "cover-letter";
       const filename = match?.[1] || `getswydd-${fallbackSlug}-${doc.job_id.slice(0, 8)}.${fmt}`;
       downloadBlob(filename, blob);
-      toast.success(TAILORING_STRINGS.downloadedToast(`.${fmt}`));
+      toast.success(t("downloadedToast", { ext: `.${fmt}` }));
     } catch {
-      toast.error(TAILORING_STRINGS.exportFailedToast);
+      toast.error(t("exportFailedToast"));
     } finally {
       setExportingKey(null);
     }
@@ -360,28 +371,34 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
       <CardHeader className="space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1">
-            <CardTitle className="flex items-center gap-2 text-[18px]">
+            <CardTitle className="flex flex-wrap items-center gap-2 text-[18px]">
               <Sparkles className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-              <span>{TAILORING_STRINGS.sectionTitle}</span>
+              <span>{t("sectionTitle")}</span>
+              {locale !== "en" ? (
+                <Badge variant="neutral">{tCommon("generatedInEnglish")}</Badge>
+              ) : null}
             </CardTitle>
             <CardDescription className="text-[13px] leading-[1.5]">
-              {TAILORING_STRINGS.sectionSubtitle}
+              {t("sectionSubtitle")}
             </CardDescription>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="neutral" className="tabular-nums">
-              {TAILORING_STRINGS.quotaStatus(dailyUsed, dailyLimit)}
+              {t("quotaStatus", { used: dailyUsed, limit: dailyLimit })}
             </Badge>
             <Badge
               variant={effectivePoolExhausted ? "warning" : "neutral"}
               className="tabular-nums"
               data-testid="pool-remaining-badge"
             >
-              {TAILORING_STRINGS.poolStatus(
-                doc?.pool_remaining_tokens ?? poolRemaining,
-                doc?.pool_daily_limit ?? poolLimit,
-              )}
+              {t("poolStatus", {
+                remaining: formatLocalizedNumber(
+                  doc?.pool_remaining_tokens ?? poolRemaining,
+                  locale,
+                ),
+                limit: formatLocalizedNumber(doc?.pool_daily_limit ?? poolLimit, locale),
+              })}
             </Badge>
             <Button
               type="button"
@@ -389,7 +406,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
               disabled={disableRegenerate}
               title={
                 Boolean(doc) && effectivePoolExhausted
-                  ? TAILORING_STRINGS.poolPausedBanner(effectiveResetLabel)
+                  ? t("poolPausedBanner", { resetLabel: effectiveResetLabel })
                   : undefined
               }
               className="min-h-[44px]"
@@ -398,13 +415,13 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
               {generating ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  <span>{TAILORING_STRINGS.generatingButton}</span>
+                  <span>{t("generatingButton")}</span>
                 </>
               ) : Boolean(doc) && effectivePoolExhausted ? (
-                <span>{TAILORING_STRINGS.regeneratePausedLabel}</span>
+                <span>{t("regeneratePausedLabel")}</span>
               ) : (
                 <span>
-                  {doc ? TAILORING_STRINGS.regenerateButton : TAILORING_STRINGS.tailorButton}
+                  {doc ? t("regenerateButton") : t("tailorButton")}
                 </span>
               )}
             </Button>
@@ -414,7 +431,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
 
       <CardContent className="space-y-5">
         {loading ? (
-          <div className="space-y-2" aria-label={TAILORING_STRINGS.loadingLabel}>
+          <div className="space-y-2" aria-label={t("loadingLabel")}>
             <Skeleton className="h-16 w-full" />
             <Skeleton className="h-24 w-full" />
           </div>
@@ -430,7 +447,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
             <p>
               {doc?.fallback_reason?.startsWith("AI rewriting is paused until")
                 ? doc.fallback_reason
-                : TAILORING_STRINGS.poolPausedBanner(effectiveResetLabel)}
+                : t("poolPausedBanner", { resetLabel: effectiveResetLabel })}
             </p>
           </div>
         ) : null}
@@ -446,7 +463,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
             </div>
             {errorCode === "TAILORING_REQUIRES_CONFIRMED_PROFILE" ? (
               <Button asChild size="sm" variant="outline" className="min-h-[36px]">
-                <Link href="/profile">{TAILORING_STRINGS.goToProfileLabel}</Link>
+                <Link href="/profile">{t("goToProfileLabel")}</Link>
               </Button>
             ) : null}
           </div>
@@ -454,7 +471,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
 
         {!loading && !doc && !errorMsg ? (
           <p className="rounded-[10px] border border-border bg-surface-muted px-3.5 py-3 text-[13px] leading-[1.55] text-text-muted">
-            {TAILORING_STRINGS.readyEmptyPrompt}
+            {t("readyEmptyPrompt")}
           </p>
         ) : null}
 
@@ -468,9 +485,9 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <div className="min-w-0">
-                  <p className="font-semibold">{TAILORING_STRINGS.noImprovementTitle}</p>
+                  <p className="font-semibold">{t("noImprovementTitle")}</p>
                   <p>
-                    {doc.status_message || TAILORING_STRINGS.noImprovementMissingRequired}
+                    {doc.status_message || t("noImprovementMissingRequired")}
                   </p>
                 </div>
               </div>
@@ -483,7 +500,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <div className="min-w-0">
-                  <p className="font-semibold">{TAILORING_STRINGS.fallbackBannerTitle}</p>
+                  <p className="font-semibold">{t("fallbackBannerTitle")}</p>
                   <p>{doc.fallback_reason}</p>
                 </div>
               </div>
@@ -491,17 +508,19 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
 
             {/* Understandable Keyword Coverage Gauge + Chips + How Calculated Popover */}
             <section
-              aria-label="Job keyword coverage comparison"
+              aria-label={t("howCalculatedTitle")}
               className="space-y-3 rounded-[12px] border border-border bg-surface-muted p-4"
               data-testid="ats-gauge"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={doc.ats_gain > 0 ? "success" : "neutral"} className="tabular-nums">
-                    {TAILORING_STRINGS.atsDeltaLabel(doc.ats_gain)}
+                    {t("atsDeltaLabel", {
+                      delta: doc.ats_gain > 0 ? `+${doc.ats_gain.toFixed(1)}` : doc.ats_gain.toFixed(1),
+                    })}
                   </Badge>
                   {doc.cached ? (
-                    <Badge variant="neutral">{TAILORING_STRINGS.cachedBadge}</Badge>
+                    <Badge variant="neutral">{t("cachedBadge")}</Badge>
                   ) : null}
                 </div>
                 <button
@@ -512,67 +531,69 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                   className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-[12px] font-medium text-accent transition-colors hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <HelpCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{TAILORING_STRINGS.howCalculatedButton}</span>
+                  <span>{t("howCalculatedButton")}</span>
                 </button>
               </div>
 
               {showCalcPopover ? (
                 <div
                   role="region"
-                  aria-label={TAILORING_STRINGS.howCalculatedTitle}
+                  aria-label={t("howCalculatedTitle")}
                   data-testid="how-calculated-popover"
                   className="space-y-1 rounded-[10px] border border-border bg-surface p-3 text-[12px] text-text-muted"
                 >
-                  <p className="font-semibold text-text">{TAILORING_STRINGS.howCalculatedTitle}</p>
-                  <p>{TAILORING_STRINGS.howCalculatedRequired}</p>
-                  <p>{TAILORING_STRINGS.howCalculatedLiteral}</p>
-                  <p>{TAILORING_STRINGS.howCalculatedAlias}</p>
-                  <p>{TAILORING_STRINGS.howCalculatedDisclaimer}</p>
+                  <p className="font-semibold text-text">{t("howCalculatedTitle")}</p>
+                  <p>{t("howCalculatedRequired")}</p>
+                  <p>{t("howCalculatedLiteral")}</p>
+                  <p>{t("howCalculatedAlias")}</p>
+                  <p>{t("howCalculatedDisclaimer")}</p>
                 </div>
               ) : null}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5 rounded-[8px] border border-border bg-surface p-3">
                   <p className="text-[12px] font-medium uppercase tracking-wide text-text-muted">
-                    {TAILORING_STRINGS.atsBeforeLabel}
+                    {t("atsBeforeLabel")}
                   </p>
                   <p
                     className="text-[14px] font-semibold text-text tabular-nums"
                     data-testid="ats-before-value"
                   >
-                    {TAILORING_STRINGS.coverageHeadline(
-                      doc.matched_count_before ?? doc.matched_keywords_before.length,
-                      doc.total_keywords_count ??
+                    {t("coverageHeadline", {
+                      matched: doc.matched_count_before ?? doc.matched_keywords_before.length,
+                      total:
+                        doc.total_keywords_count ??
                         doc.matched_keywords_before.length + doc.missing_keywords_before.length,
-                    )}
+                    })}
                   </p>
                   <p className="text-[12px] text-text-muted tabular-nums">
-                    {TAILORING_STRINGS.secondaryScoreLine(
-                      doc.ats_before,
-                      doc.ats_alias_before ?? doc.ats_before,
-                    )}
+                    {t("secondaryScoreLine", {
+                      literalPct: doc.ats_before.toFixed(1),
+                      aliasPct: (doc.ats_alias_before ?? doc.ats_before).toFixed(1),
+                    })}
                   </p>
                 </div>
 
                 <div className="space-y-1.5 rounded-[8px] border border-border bg-surface p-3">
                   <p className="text-[12px] font-medium uppercase tracking-wide text-text-muted">
-                    {TAILORING_STRINGS.atsAfterLabel}
+                    {t("atsAfterLabel")}
                   </p>
                   <p
                     className="text-[14px] font-semibold text-success-text tabular-nums"
                     data-testid="ats-after-value"
                   >
-                    {TAILORING_STRINGS.coverageHeadline(
-                      doc.matched_count_after ?? doc.matched_keywords_after.length,
-                      doc.total_keywords_count ??
+                    {t("coverageHeadline", {
+                      matched: doc.matched_count_after ?? doc.matched_keywords_after.length,
+                      total:
+                        doc.total_keywords_count ??
                         doc.matched_keywords_after.length + doc.missing_keywords_after.length,
-                    )}
+                    })}
                   </p>
                   <p className="text-[12px] text-text-muted tabular-nums">
-                    {TAILORING_STRINGS.secondaryScoreLine(
-                      doc.ats_after,
-                      doc.ats_alias_after ?? doc.ats_after,
-                    )}
+                    {t("secondaryScoreLine", {
+                      literalPct: doc.ats_after.toFixed(1),
+                      aliasPct: (doc.ats_alias_after ?? doc.ats_after).toFixed(1),
+                    })}
                   </p>
                 </div>
               </div>
@@ -581,7 +602,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
               {doc.matched_keywords_after.length > 0 ? (
                 <div className="space-y-1.5" data-testid="matched-keywords-chips">
                   <p className="text-[12px] font-medium text-text-muted">
-                    {TAILORING_STRINGS.matchedKeywordsLabel}
+                    {t("matchedKeywordsLabel")}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {(doc.newly_matched_keywords ?? []).map((kw) => (
@@ -592,7 +613,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                         className="ring-1 ring-success"
                       >
                         <PlusCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span>{TAILORING_STRINGS.newlyMatchedPrefix + kw}</span>
+                        <span>+ {kw}</span>
                       </Badge>
                     ))}
                     {existingMatchedAfter.map((kw) => (
@@ -612,20 +633,20 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
               data-testid="missing-keywords-panel"
             >
               <h3 className="text-[15px] font-semibold text-text">
-                {TAILORING_STRINGS.missingHeading}
+                {t("missingHeading")}
               </h3>
-              <p className="text-[12px] text-text-muted">{TAILORING_STRINGS.missingSubtext}</p>
+              <p className="text-[12px] text-text-muted">{t("missingSubtext")}</p>
               {doc.missing_keywords_after.length === 0 ? (
                 <p className="flex items-center gap-1.5 text-[13px] font-medium text-success-text">
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{TAILORING_STRINGS.missingNoneLabel}</span>
+                  <span>{t("missingNoneLabel")}</span>
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
                   {doc.missing_required_after.map((kw) => (
                     <Badge key={`req-${kw}`} variant="warning">
                       <span>{kw}</span>
-                      <span className="font-normal">({TAILORING_STRINGS.requiredWeightTag})</span>
+                      <span className="font-normal">({t("requiredWeightTag")})</span>
                     </Badge>
                   ))}
                   {doc.missing_preferred_after
@@ -633,7 +654,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                     .map((kw) => (
                       <Badge key={`pref-${kw}`} variant="neutral">
                         <span>{kw}</span>
-                        <span className="font-normal">({TAILORING_STRINGS.preferredWeightTag})</span>
+                        <span className="font-normal">({t("preferredWeightTag")})</span>
                       </Badge>
                     ))}
                 </div>
@@ -646,109 +667,114 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                 type="button"
                 size="sm"
                 variant="outline"
-                className="min-h-[38px]"
+                className="min-h-[40px]"
                 onClick={() =>
-                  void handleCopyText(doc.resume_markdown, TAILORING_STRINGS.copiedResumeToast)
+                  void handleCopyText(doc.resume_markdown, t("copiedResumeToast"))
                 }
               >
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{TAILORING_STRINGS.copyResumeButton}</span>
+                <span>{t("copyResumeButton")}</span>
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="min-h-[38px]"
+                className="min-h-[40px]"
                 onClick={() =>
                   void handleCopyText(
                     doc.cover_letter_full_text,
-                    TAILORING_STRINGS.copiedCoverLetterToast,
+                    t("copiedCoverLetterToast"),
                   )
                 }
               >
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{TAILORING_STRINGS.copyCoverLetterButton}</span>
+                <span>{t("copyCoverLetterButton")}</span>
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="min-h-[38px]"
+                className="min-h-[40px]"
                 onClick={() => handleDownload("md")}
                 data-testid="download-md-button"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{TAILORING_STRINGS.downloadMdButton}</span>
+                <span>{t("downloadMdButton")}</span>
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="min-h-[38px]"
+                className="min-h-[40px]"
                 onClick={() => handleDownload("txt")}
                 data-testid="download-txt-button"
               >
                 <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{TAILORING_STRINGS.downloadTxtButton}</span>
+                <span>{t("downloadTxtButton")}</span>
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="min-h-[38px]"
+                className="min-h-[40px]"
                 disabled={exportingKey === "resume-docx"}
                 onClick={() => void handleBinaryExport("docx", "resume")}
                 data-testid="export-resume-docx-button"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{TAILORING_STRINGS.downloadResumeDocx}</span>
+                <span>{t("downloadResumeDocx")}</span>
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="min-h-[38px]"
+                className="min-h-[40px]"
                 disabled={exportingKey === "resume-pdf"}
                 onClick={() => void handleBinaryExport("pdf", "resume")}
                 data-testid="export-resume-pdf-button"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{TAILORING_STRINGS.downloadResumePdf}</span>
+                <span>{t("downloadResumePdf")}</span>
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="min-h-[38px]"
+                className="min-h-[40px]"
                 disabled={exportingKey === "cover_letter-docx"}
                 onClick={() => void handleBinaryExport("docx", "cover_letter")}
                 data-testid="export-cover-docx-button"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{TAILORING_STRINGS.downloadCoverDocx}</span>
+                <span>{t("downloadCoverDocx")}</span>
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                className="min-h-[38px]"
+                className="min-h-[40px]"
                 disabled={exportingKey === "cover_letter-pdf"}
                 onClick={() => void handleBinaryExport("pdf", "cover_letter")}
                 data-testid="export-cover-pdf-button"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{TAILORING_STRINGS.downloadCoverPdf}</span>
+                <span>{t("downloadCoverPdf")}</span>
               </Button>
             </div>
 
             {/* Structured ATS Resume Preview with Item & Block Traceability Chips */}
             <section className="space-y-4" data-testid="tailored-resume-section">
-              <h3 className="text-[16px] font-semibold text-text">
-                {TAILORING_STRINGS.resumeTabHeading}
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-[16px] font-semibold text-text">
+                  {t("resumeTabHeading")}
+                </h3>
+                {locale !== "en" ? (
+                  <Badge variant="neutral">{tCommon("generatedInEnglish")}</Badge>
+                ) : null}
+              </div>
 
               {sr ? (
-                <div className="space-y-4 rounded-[12px] border border-border bg-surface p-4">
+                <div lang="en" className="space-y-4 rounded-[12px] border border-border bg-surface p-4">
                   {/* Contact Header + Block Traceability */}
                   <div className="space-y-2 border-b border-border pb-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -779,7 +805,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                     <div className="space-y-2" data-testid="relevant-skills-section">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
-                          {TAILORING_STRINGS.relevantSkillsHeading}
+                          {t("relevantSkillsHeading")}
                         </h4>
                         <BlockTraceabilityChip
                           blockKey="block-RelevantSkills"
@@ -799,7 +825,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                   {sr.summary_lines && sr.summary_lines.length > 0 ? (
                     <div className="space-y-2">
                       <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
-                        {TAILORING_STRINGS.summaryHeading}
+                        {t("summaryHeading")}
                       </h4>
                       {sr.summary_lines.map((line, idx) => (
                         <CitedLineCard
@@ -819,7 +845,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
-                          {TAILORING_STRINGS.skillsHeading}
+                          {t("skillsHeading")}
                         </h4>
                         <BlockTraceabilityChip
                           blockKey="block-Skills"
@@ -854,7 +880,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                   {sr.experience_entries && sr.experience_entries.length > 0 ? (
                     <div className="space-y-3">
                       <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
-                        {TAILORING_STRINGS.experienceHeading}
+                        {t("experienceHeading")}
                       </h4>
                       {sr.experience_entries.map((exp, eIdx) => (
                         <div key={`exp-${exp.entry_key}`} className="space-y-1.5">
@@ -888,7 +914,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                   {sr.project_entries && sr.project_entries.length > 0 ? (
                     <div className="space-y-3">
                       <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
-                        {TAILORING_STRINGS.projectsHeading}
+                        {t("projectsHeading")}
                       </h4>
                       {sr.project_entries.map((proj, pIdx) => (
                         <div key={`proj-${proj.entry_key}`} className="space-y-1.5">
@@ -923,7 +949,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
-                          {TAILORING_STRINGS.educationHeading}
+                          {t("educationHeading")}
                         </h4>
                         <BlockTraceabilityChip
                           blockKey="block-Education"
@@ -946,7 +972,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
-                          {TAILORING_STRINGS.certificationsHeading}
+                          {t("certificationsHeading")}
                         </h4>
                         <BlockTraceabilityChip
                           blockKey="block-Certifications"
@@ -969,7 +995,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h4 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
-                          {TAILORING_STRINGS.achievementsHeading}
+                          {t("achievementsHeading")}
                         </h4>
                         <BlockTraceabilityChip
                           blockKey="block-Achievements"
@@ -988,7 +1014,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                   ) : null}
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div lang="en" className="space-y-2">
                   {doc.resume_lines.map((line, idx) => (
                     <CitedLineCard
                       key={`fallback-${idx}`}
@@ -1008,13 +1034,18 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
               className="space-y-3 rounded-[12px] border border-border bg-surface p-4"
               data-testid="tailored-cover-letter-section"
             >
-              <h3 className="text-[16px] font-semibold text-text">
-                {TAILORING_STRINGS.coverLetterHeading}
-              </h3>
-              <p className="whitespace-pre-line break-words text-[13px] leading-[1.6] text-text">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-[16px] font-semibold text-text">
+                  {t("coverLetterHeading")}
+                </h3>
+                {locale !== "en" ? (
+                  <Badge variant="neutral">{tCommon("generatedInEnglish")}</Badge>
+                ) : null}
+              </div>
+              <p lang="en" className="whitespace-pre-line break-words text-[13px] leading-[1.6] text-text">
                 {doc.cover_letter_greeting}
               </p>
-              <div className="space-y-2">
+              <div lang="en" className="space-y-2">
                 {doc.cover_letter_body_lines.map((line, idx) => (
                   <CitedLineCard
                     key={`cl-${idx}`}
@@ -1026,7 +1057,7 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                   />
                 ))}
               </div>
-              <p className="whitespace-pre-line break-words text-[13px] leading-[1.6] text-text">
+              <p lang="en" className="whitespace-pre-line break-words text-[13px] leading-[1.6] text-text">
                 {doc.cover_letter_closing}
               </p>
             </section>
@@ -1040,10 +1071,10 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="h-4 w-4 shrink-0 text-warning-text" aria-hidden="true" />
                   <h3 className="text-[15px] font-semibold text-text">
-                    {TAILORING_STRINGS.blockedLinesHeading(doc.blocked_lines.length)}
+                    {t("blockedLinesHeading", { count: doc.blocked_lines.length })}
                   </h3>
                 </div>
-                <p className="text-[12px] text-text-muted">{TAILORING_STRINGS.blockedLinesSubtext}</p>
+                <p className="text-[12px] text-text-muted">{t("blockedLinesSubtext")}</p>
                 <div className="space-y-2">
                   {doc.blocked_lines.map((blk, idx) => (
                     <div
@@ -1058,11 +1089,11 @@ export function TailoringPanel({ jobId }: TailoringPanelProps) {
                           }
                         >
                           {blk.resolution === "replaced_with_verbatim_fact"
-                            ? TAILORING_STRINGS.resolutionReplacedBadge
-                            : TAILORING_STRINGS.resolutionDroppedBadge}
+                            ? t("resolutionReplacedBadge")
+                            : t("resolutionDroppedBadge")}
                         </Badge>
                       </div>
-                      <p className="break-words text-text-muted line-through">
+                      <p lang="en" className="break-words text-text-muted line-through">
                         {blk.original_text}
                       </p>
                       <div className="flex flex-wrap gap-1.5">

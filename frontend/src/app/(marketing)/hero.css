@@ -68,8 +68,10 @@
 
 .hero-nav {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
 }
 
 .hero-nav-link {
@@ -112,9 +114,17 @@
   font-family: var(--font-sans);
   font-size: clamp(2.15rem, 5.2vw, 4.25rem);
   font-weight: 700;
-  line-height: 1.03;
+  line-height: 1.08;
   letter-spacing: -0.045em;
   white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+html:lang(te) .hero-headline-text,
+html:lang(hi) .hero-headline-text {
+  font-size: clamp(1.75rem, 4.4vw, 3.5rem);
+  line-height: 1.28;
+  letter-spacing: 0;
 }
 
 .hero-subtitle-text {

@@ -3,26 +3,31 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
+import { useTranslations } from "next-intl";
 import * as z from "zod";
 
 import { PasswordInput } from "@/components/password-input";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { apiClient, extractApiError } from "@/lib/api-client";
+import { mapApiErrorToKey } from "@/lib/i18n/errors";
 
-const schema = z.object({
-  new_password: z.string().min(8, "Password must be at least 8 characters."),
-});
-
-type Values = z.infer<typeof schema>;
+type Values = { new_password: string };
 
 function ResetPasswordInner() {
+  const t = useTranslations("auth");
+  const tErr = useTranslations("errors");
   const searchParams = useSearchParams();
   const token = searchParams.get("token") || "";
   const [done, setDone] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+
+  const schema = useMemo(
+    () => z.object({ new_password: z.string().min(8, t("signupErrPasswordLen")) }),
+    [t],
+  );
 
   const form = useForm<Values>({
     resolver: zodResolver(schema),
@@ -31,7 +36,7 @@ function ResetPasswordInner() {
 
   async function onSubmit(values: Values) {
     if (!token) {
-      setServerError("Reset link is missing its token. Request a new password reset.");
+      setServerError(t("resetMissingToken"));
       return;
     }
     setServerError(null);
@@ -39,7 +44,8 @@ function ResetPasswordInner() {
       body: { token, new_password: values.new_password },
     });
     if (error) {
-      setServerError(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      setServerError(tErr(mapApiErrorToKey(parsed.code, response.status)));
       return;
     }
     setDone(true);
@@ -48,17 +54,19 @@ function ResetPasswordInner() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-[24px]">Choose a new password</CardTitle>
-        <CardDescription>Minimum 8 characters. Existing sessions will be signed out.</CardDescription>
+        <h1 className="text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-text">
+          {t("resetTitle")}
+        </h1>
+        <CardDescription>{t("resetSub")}</CardDescription>
       </CardHeader>
       <CardContent>
         {done ? (
           <div className="flex flex-col gap-4">
             <div className="rounded-[8px] border border-success/30 bg-success-soft px-3.5 py-3 text-[14px] text-success-text">
-              Password updated. You can now sign in with your new password.
+              {t("resetSuccess")}
             </div>
-            <Button asChild>
-              <Link href="/login">Go to log in</Link>
+            <Button asChild className="min-h-[44px]">
+              <Link href="/login">{t("resetGoToLogin")}</Link>
             </Button>
           </div>
         ) : (
@@ -73,7 +81,7 @@ function ResetPasswordInner() {
             ) : null}
             <div className="flex flex-col gap-1.5">
               <label htmlFor="reset-pass" className="text-[14px] font-medium">
-                New password
+                {t("resetNewPassword")}
               </label>
               <PasswordInput
                 id="reset-pass"
@@ -87,8 +95,8 @@ function ResetPasswordInner() {
                 </p>
               ) : null}
             </div>
-            <Button type="submit" disabled={form.formState.isSubmitting}>
-              {form.formState.isSubmitting ? "Updating..." : "Update password"}
+            <Button type="submit" disabled={form.formState.isSubmitting} className="min-h-[44px]">
+              {form.formState.isSubmitting ? t("resetUpdating") : t("resetSubmit")}
             </Button>
           </form>
         )}

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 
 import { AdminWorkspace } from "@/components/admin-workspace";
 import { SessionUnavailable } from "@/components/session-unavailable";
@@ -25,10 +26,11 @@ export default async function AdminPage() {
     return <AdminWorkspace restricted />;
   }
 
-  const [overviewState, flagsState, auditState] = await Promise.all([
+  const [overviewState, flagsState, auditState, t] = await Promise.all([
     getServerAdminOverview(),
     getServerAdminFlags("open"),
     getServerAdminAuditLogs(),
+    getTranslations("admin"),
   ]);
 
   const anyErr = overviewState.errorStatus ?? flagsState.errorStatus ?? auditState.errorStatus;
@@ -38,9 +40,7 @@ export default async function AdminPage() {
       initialOverview={overviewState.data}
       initialFlags={flagsState.data}
       initialAuditLogs={auditState.data}
-      initialErrorMessage={
-        anyErr ? "Some admin console sections could not load cleanly right now." : null
-      }
+      initialErrorMessage={anyErr ? t("serverLoadError") : null}
     />
   );
 }

@@ -1,3 +1,5 @@
+import { getTranslations } from "next-intl/server";
+
 import { LegalTimelineShell, type LegalTimelineItem } from "../LegalTimelineShell";
 
 const TERMS_ITEMS: LegalTimelineItem[] = [
@@ -38,16 +40,18 @@ const TERMS_ITEMS: LegalTimelineItem[] = [
   },
 ];
 
-export default function TermsPage() {
+export default async function TermsPage() {
+  const t = await getTranslations("legal");
   return (
     <LegalTimelineShell
-      eyebrow="( TERMS OF USE )"
-      headingLines={["TERMS &", "POLICY."]}
-      subtitle="Clear rules covering official job sources, student-reviewed applications, and honest scoring limits."
-      metaLabel="Phase 1 Pre-Release"
-      draftNotice="These terms are a pre-release placeholder for owner/development testing only and will be reviewed before public launch."
+      eyebrow={t("termsEyebrow")}
+      headingLines={[t("termsHeading1"), t("termsHeading2")]}
+      subtitle={t("termsSubtitle")}
+      metaLabel={t("termsMeta")}
+      draftNotice={t("termsDraftNotice")}
+      summaryBody={t("termsSummaryBody")}
       backHref="/signup"
-      backLabel="Back to sign up"
+      backLabel={t("backToSignup")}
       items={TERMS_ITEMS}
     />
   );

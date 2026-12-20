@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { CompanyAvatar } from "@/components/company-avatar";
@@ -33,6 +34,8 @@ import {
   type SavedJobItemPublic,
   type UserJobStatus,
 } from "@/lib/api-client";
+import { formatApiError } from "@/lib/i18n/errors";
+import { classifyMatchReason } from "@/lib/i18n/match-reasons";
 import {
   formatCompensation,
   formatDeadlineInfo,
@@ -52,6 +55,11 @@ export function SavedJobsWorkspace({
   initialItems,
   initialErrorMessage = null,
 }: SavedJobsWorkspaceProps) {
+  const t = useTranslations("saved");
+  const tMatches = useTranslations("matches");
+  const tCommon = useTranslations("common");
+  const tErr = useTranslations("errors");
+  const locale = useLocale();
   const [items, setItems] = useState<SavedJobItemPublic[]>(initialItems);
   const [activeTab, setActiveTab] = useState<StatusTab>("all");
   const [busyJobIds, setBusyJobIds] = useState<Record<string, boolean>>({});
@@ -61,7 +69,8 @@ export function SavedJobsWorkspace({
     setErrorMessage(null);
     const { data, error, response } = await apiClient.GET("/api/v1/jobs/saved");
     if (error || !response.ok || !data) {
-      setErrorMessage(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      setErrorMessage(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
     setItems(data.items);
@@ -76,13 +85,14 @@ export function SavedJobsWorkspace({
     setBusyJobIds((prev) => ({ ...prev, [jobId]: false }));
 
     if (error || !response.ok || !data) {
-      toast.error(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      toast.error(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
 
     if (nextStatus === "new") {
       setItems((prev) => prev.filter((item) => item.job.id !== jobId));
-      toast.success("Removed from saved tracker.");
+      toast.success(t("removedToast"));
       return;
     }
 
@@ -95,10 +105,10 @@ export function SavedJobsWorkspace({
     );
     toast.success(
       nextStatus === "applied"
-        ? "Marked as applied."
+        ? tMatches("appliedState")
         : nextStatus === "saved"
-          ? "Moved to Saved."
-          : "Marked as dismissed.",
+          ? t("movedToSavedToast")
+          : t("markedDismissedToast"),
     );
   }
 
@@ -110,12 +120,13 @@ export function SavedJobsWorkspace({
     setBusyJobIds((prev) => ({ ...prev, [jobId]: false }));
 
     if (error || !response.ok) {
-      toast.error(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      toast.error(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
 
     setItems((prev) => prev.filter((x) => x.job.id !== jobId));
-    toast.success("Captured opening deleted.");
+    toast.success(t("deletedCapturedToast"));
   }
 
   const counts = useMemo(() => {
@@ -142,18 +153,15 @@ export function SavedJobsWorkspace({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
-            Saved &amp; applied
+            {t("pageTitle")}
           </h1>
-          <p className="mt-1 text-[16px] text-text-muted">
-            Track bookmarked internships and submitted applications, even if a match drops out of
-            today&apos;s feed.
-          </p>
+          <p className="mt-1 text-[16px] text-text-muted">{t("pageSubtitleFull")}</p>
         </div>
 
         <Button asChild variant="outline" className="min-h-[44px] shrink-0">
           <Link href="/capture">
             <FilePlus2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-            <span>Add opening</span>
+            <span>{t("addOpening")}</span>
           </Link>
         </Button>
       </div>
@@ -165,7 +173,7 @@ export function SavedJobsWorkspace({
         >
           <span>{errorMessage}</span>
           <Button type="button" variant="outline" size="sm" onClick={reloadSaved}>
-            Retry
+            {t("retryBtn")}
           </Button>
         </div>
       ) : null}
@@ -173,11 +181,11 @@ export function SavedJobsWorkspace({
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as StatusTab)}>
         <TabsList className="max-w-full flex-wrap">
           <TabsTrigger value="all">
-            Saved &amp; Applied ({counts.saved + counts.applied})
+            {t("tabAll", { count: counts.saved + counts.applied })}
           </TabsTrigger>
-          <TabsTrigger value="saved">Saved ({counts.saved})</TabsTrigger>
-          <TabsTrigger value="applied">Applied ({counts.applied})</TabsTrigger>
-          <TabsTrigger value="dismissed">Dismissed ({counts.dismissed})</TabsTrigger>
+          <TabsTrigger value="saved">{t("tabSaved", { count: counts.saved })}</TabsTrigger>
+          <TabsTrigger value="applied">{t("tabApplied", { count: counts.applied })}</TabsTrigger>
+          <TabsTrigger value="dismissed">{t("tabDismissed", { count: counts.dismissed })}</TabsTrigger>
         </TabsList>
 
         {(["all", "saved", "applied", "dismissed"] as const).map((tabKey) => (
@@ -187,15 +195,15 @@ export function SavedJobsWorkspace({
                 <EmptyState
                   title={
                     activeTab === "applied"
-                      ? "No applications tracked yet"
+                      ? t("emptyAppliedTitle")
                       : activeTab === "dismissed"
-                        ? "No dismissed openings"
-                        : "No saved openings yet"
+                        ? t("emptyDismissedTitle")
+                        : t("emptySavedTitle")
                   }
-                  description="Bookmark matches or mark applications from your dashboard to track deadlines and status here."
+                  description={t("emptyBodyFull")}
                   action={
                     <Button asChild variant="outline" className="min-h-[44px]">
-                      <Link href="/matches">Browse matches</Link>
+                      <Link href="/matches">{tCommon("back")}</Link>
                     </Button>
                   }
                 />
@@ -203,10 +211,10 @@ export function SavedJobsWorkspace({
                 <div className="space-y-4">
                   {filteredItems.map((item) => {
                     const { job } = item;
-                    const deadline = formatDeadlineInfo(job.deadline, job.deadline_source);
+                    const deadline = formatDeadlineInfo(job.deadline, job.deadline_source, undefined, locale);
                     const applyHref = getSafeExternalUrl(job.apply_url);
                     const busy = Boolean(busyJobIds[job.id]);
-                    const updatedIst = formatTimestampIst(item.status_updated_at);
+                    const updatedIst = formatTimestampIst(item.status_updated_at, locale);
 
                     return (
                       <Card key={job.id} data-testid={`saved-job-card-${job.id}`}>
@@ -236,10 +244,10 @@ export function SavedJobsWorkspace({
                                     )}
                                     <span>
                                       {item.user_status === "applied"
-                                        ? "Applied"
+                                        ? tMatches("appliedState")
                                         : item.user_status === "dismissed"
-                                          ? "Dismissed"
-                                          : "Saved"}
+                                          ? tMatches("dismissAction")
+                                          : tMatches("savedState")}
                                     </span>
                                   </Badge>
 
@@ -258,7 +266,9 @@ export function SavedJobsWorkspace({
                                       />
                                     )}
                                     <span>
-                                      {job.opportunity_type === "internship" ? "Internship" : "Entry role"}
+                                      {job.opportunity_type === "internship"
+                                        ? tMatches("typeInternship")
+                                        : tMatches("typeEntryRole")}
                                     </span>
                                   </Badge>
 
@@ -269,26 +279,34 @@ export function SavedJobsWorkspace({
                                         strokeWidth={1.75}
                                         aria-hidden="true"
                                       />
-                                      <span>Listing closed</span>
+                                      <span>{tCommon("statusClosed")}</span>
                                     </Badge>
                                   ) : null}
                                 </div>
 
-                                <h2 className="mt-2 text-[18px] font-semibold leading-[1.35] text-text">
+                                <h2 lang="en" className="mt-2 text-[18px] font-semibold leading-[1.35] text-text">
                                   <Link href={`/jobs/${job.id}`} className="line-clamp-2 hover:text-accent">
                                     {job.title}
                                   </Link>
                                 </h2>
 
                                 <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px] text-text-muted">
-                                  <span className="font-medium text-text">{job.company}</span>
+                                  <span lang="en" className="font-medium text-text">{job.company}</span>
                                   <SourceAttribution job={job} parens className="text-[12px]" />
                                   <span className="inline-flex items-center gap-1">
                                     <MapPin className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                                    <span>{formatLocationLabel(job)}</span>
+                                    <span>
+                                      {formatLocationLabel(job, {
+                                        remoteSuffix: tMatches("remoteSuffix"),
+                                        remoteIndia: tMatches("remoteIndia"),
+                                        defaultCountry: tMatches("indiaDefault"),
+                                      })}
+                                    </span>
                                   </span>
                                   {updatedIst ? (
-                                    <span className="text-[12px]">Updated {updatedIst} IST</span>
+                                    <span className="text-[12px]">
+                                      {t("updatedIst", { stamp: updatedIst })}
+                                    </span>
                                   ) : null}
                                 </div>
                               </div>
@@ -315,21 +333,26 @@ export function SavedJobsWorkspace({
                                   href="/profile"
                                   className="text-[12px] font-medium text-accent hover:underline"
                                 >
-                                  Confirm profile
+                                  {t("confirmProfileLink")}
                                 </Link>
                               ) : item.filter_rejection_action === "none" ? null : (
                                 <Link
                                   href="/settings"
                                   className="text-[12px] font-medium text-accent hover:underline"
                                 >
-                                  Update preferences
+                                  {t("updatePrefsLink")}
                                 </Link>
                               )}
                             </div>
                           ) : null}
 
                           {item.reasons && item.reasons.length > 0 ? (
-                            <p className="line-clamp-2 text-[14px] text-text-muted">{item.reasons[0]}</p>
+                            <p className="line-clamp-2 text-[14px] text-text-muted">
+                              {(() => {
+                                const c = classifyMatchReason(item.reasons[0]!);
+                                return c.kind === "deterministic" ? tMatches(c.key, c.params) : c.text;
+                              })()}
+                            </p>
                           ) : null}
 
                           {(item.matched_skills?.length ?? 0) > 0 ||
@@ -352,7 +375,13 @@ export function SavedJobsWorkspace({
                                 formattedDate={deadline.formattedDate}
                               />
                               <span className="tabular-mono text-[12px] font-medium text-text-muted">
-                                {formatCompensation(job)}
+                                {formatCompensation(job, locale, {
+                                  unstated: tMatches("compensationUnstated"),
+                                  estSuffix: tMatches("estSuffix"),
+                                  perMonth: tMatches("perMonthSuffix"),
+                                  perYear: tMatches("perYearSuffix"),
+                                  lpaSuffix: tMatches("lpaSuffix"),
+                                })}
                               </span>
                             </div>
 
@@ -367,7 +396,7 @@ export function SavedJobsWorkspace({
                                   className="min-h-[44px] sm:min-h-[36px]"
                                 >
                                   <CheckCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                                  <span>Mark applied</span>
+                                  <span>{tMatches("markApplied")}</span>
                                 </Button>
                               ) : (
                                 <Button
@@ -379,7 +408,7 @@ export function SavedJobsWorkspace({
                                   className="min-h-[44px] sm:min-h-[36px]"
                                 >
                                   <Bookmark className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                                  <span>Move to saved</span>
+                                  <span>{t("moveToSavedBtn")}</span>
                                 </Button>
                               )}
 
@@ -393,7 +422,7 @@ export function SavedJobsWorkspace({
                                   className="min-h-[44px] sm:min-h-[36px]"
                                 >
                                   <RotateCcw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                                  <span>Restore</span>
+                                  <span>{t("restoreBtn")}</span>
                                 </Button>
                               ) : (
                                 <Button
@@ -404,7 +433,7 @@ export function SavedJobsWorkspace({
                                   onClick={() => handleStatusUpdate(job.id, "new")}
                                   className="min-h-[44px] sm:min-h-[36px]"
                                 >
-                                  <span>Remove</span>
+                                  <span>{t("removeBtn")}</span>
                                 </Button>
                               )}
 
@@ -416,7 +445,7 @@ export function SavedJobsWorkspace({
                                   className="min-h-[44px] sm:min-h-[36px]"
                                 >
                                   <a href={applyHref} target="_blank" rel="noopener noreferrer">
-                                    <span>Apply</span>
+                                    <span>{tCommon("apply")}</span>
                                     <ExternalLink
                                       className="h-3.5 w-3.5"
                                       strokeWidth={1.75}
@@ -432,12 +461,12 @@ export function SavedJobsWorkspace({
                                   variant="ghost"
                                   size="sm"
                                   disabled={busy}
-                                  aria-label={`Delete ${job.title}`}
+                                  aria-label={t("deleteAria", { title: job.title })}
                                   onClick={() => void handleDeleteCaptured(job.id)}
                                   className="min-h-[44px] text-danger-text hover:bg-danger-soft sm:min-h-[36px]"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                                  <span>Delete</span>
+                                  <span>{t("deleteBtn")}</span>
                                 </Button>
                               ) : null}
                             </div>

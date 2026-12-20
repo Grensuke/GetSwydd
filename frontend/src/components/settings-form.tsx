@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Download, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { UnsavedChangesDialog } from "@/components/unsaved-changes-dialog";
@@ -17,6 +18,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { apiClient, extractApiError, type UserPublic } from "@/lib/api-client";
+import { formatApiError } from "@/lib/i18n/errors";
+import { formatLocalizedDate } from "@/lib/i18n/format";
 import { useUnsavedChangesGuard } from "@/lib/use-unsaved-changes";
 
 const COMMON_TIMEZONES = [
@@ -30,6 +33,10 @@ const COMMON_TIMEZONES = [
 ] as const;
 
 export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
+  const t = useTranslations("settings");
+  const tCommon = useTranslations("common");
+  const tErr = useTranslations("errors");
+  const locale = useLocale();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [fullName, setFullName] = useState(initialUser.full_name);
@@ -58,7 +65,7 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
       const { data, error, response } = await apiClient.GET("/api/v1/me/export");
       if (error || !response.ok || !data) {
         const parsed = extractApiError(error, response.status);
-        setExportError(parsed.message);
+        setExportError(tErr(formatApiError(parsed.code, response.status)));
         return;
       }
 
@@ -72,9 +79,9 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(url);
-      toast.success("Your data export is ready.");
+      toast.success(t("exportReadyToast"));
     } catch {
-      setExportError("Could not download your export right now. Please try again.");
+      setExportError(t("exportFailedMsg"));
     } finally {
       setExporting(false);
     }
@@ -83,11 +90,11 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
   async function handleDeleteAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!deletePassword) {
-      setDeleteError("Enter your current password to verify deletion.");
+      setDeleteError(t("deleteEnterPassErr"));
       return;
     }
     if (deleteConfirm.trim() !== "DELETE") {
-      setDeleteError("Type DELETE in uppercase to confirm.");
+      setDeleteError(t("deleteConfirmWordErr"));
       return;
     }
 
@@ -103,13 +110,17 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
 
     if (error || !response.ok) {
       const parsed = extractApiError(error, response.status);
-      setDeleteError(parsed.message);
+      setDeleteError(
+        parsed.code === "INVALID_CREDENTIALS"
+          ? tErr("incorrectPassword")
+          : tErr(formatApiError(parsed.code, response.status)),
+      );
       return;
     }
 
     queryClient.clear();
     setDeleteOpen(false);
-    toast.success("Your account and personal data have been permanently deleted.");
+    toast.success(t("deletedAccountToast"));
     router.replace("/signup");
     router.refresh();
   }
@@ -130,11 +141,11 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
 
     if (error || !response.ok) {
       const parsed = extractApiError(error, response.status);
-      setErrorMessage(parsed.message);
+      setErrorMessage(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
 
-    setSavedMessage("Account preferences updated.");
+    setSavedMessage(t("accountUpdatedMsg"));
     router.refresh();
   }
 
@@ -142,16 +153,14 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle as="h2" className="text-[18px]">Profile details</CardTitle>
-          <CardDescription>
-            Keep your name and preferred digest timezone up to date.
-          </CardDescription>
+          <CardTitle as="h2" className="text-[18px]">{t("profileDetailsTitle")}</CardTitle>
+          <CardDescription>{t("profileDetailsDesc")}</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="settings-email" className="block text-[14px] font-medium text-text">
-                Email address
+                {t("emailAddressLabel")}
               </label>
               <Input
                 id="settings-email"
@@ -165,7 +174,7 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
 
             <div className="space-y-1.5">
               <label htmlFor="settings-full-name" className="block text-[14px] font-medium text-text">
-                Full name
+                {t("fullNameLabel")}
               </label>
               <Input
                 id="settings-full-name"
@@ -181,7 +190,7 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
 
             <div className="space-y-1.5">
               <label htmlFor="settings-timezone" className="block text-[14px] font-medium text-text">
-                Timezone (IANA)
+                {t("timezoneLabel")}
               </label>
               <select
                 id="settings-timezone"
@@ -214,7 +223,7 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
             ) : null}
 
             <Button type="submit" disabled={saving} className="min-h-[44px]">
-              {saving ? "Saving..." : "Save changes"}
+              {saving ? tCommon("saving") : t("saveChangesBtn")}
             </Button>
           </form>
         </CardContent>
@@ -222,23 +231,16 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
 
       <Card>
         <CardHeader>
-          <CardTitle as="h2" className="text-[18px]">Your data &amp; privacy</CardTitle>
+          <CardTitle as="h2" className="text-[18px]">{t("privacyCardTitle")}</CardTitle>
           <CardDescription>
-            Consent version <span className="font-mono">{initialUser.consent_version}</span> recorded on{" "}
-            {new Date(initialUser.consent_at).toLocaleDateString("en-IN", {
-              year: "numeric",
-              month: "short",
-              day: "numeric",
+            {t("privacyCardConsent", {
+              version: initialUser.consent_version,
+              date: formatLocalizedDate(initialUser.consent_at, locale) || initialUser.consent_at,
             })}
-            .
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-[14px] text-text-muted">
-          <p>
-            Download a portable JSON copy of your profile details, uploaded resume text, job
-            matches, saved application statuses, and notification history. Unconfirmed inactive
-            resumes are automatically removed after 30 days.
-          </p>
+          <p>{t("privacyCardDesc")}</p>
           {exportError ? (
             <p role="alert" className="rounded-[8px] bg-danger-soft px-3 py-2 text-[14px] text-danger-text">
               {exportError}
@@ -252,18 +254,15 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
             className="min-h-[44px]"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
-            {exporting ? "Preparing export..." : "Download my data (JSON)"}
+            {exporting ? t("exportingButton") : t("exportButton")}
           </Button>
         </CardContent>
       </Card>
 
       <Card className="border-danger/40">
         <CardHeader>
-          <CardTitle as="h2" className="text-[18px] text-danger-text">Danger zone</CardTitle>
-          <CardDescription>
-            Permanently delete your account, uploaded resume binaries, extracted profiles, matches,
-            saved job tracking, and notification records. This action cannot be undone.
-          </CardDescription>
+          <CardTitle as="h2" className="text-[18px] text-danger-text">{t("dangerZoneTitle")}</CardTitle>
+          <CardDescription>{t("dangerZoneDesc")}</CardDescription>
         </CardHeader>
         <CardContent>
           <Button
@@ -278,26 +277,22 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
             className="min-h-[44px]"
           >
             <Trash2 className="h-4 w-4" aria-hidden="true" />
-            Delete my account
+            {t("deleteAccountButton")}
           </Button>
         </CardContent>
       </Card>
 
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent>
-          <DialogTitle>Delete your GetSwydd account?</DialogTitle>
-          <DialogDescription>
-            Every resume, parsed profile, ranked match, saved role, and notification tied to your
-            account will be permanently erased. Enter your password and type{" "}
-            <span className="font-mono font-semibold text-text">DELETE</span> to confirm.
-          </DialogDescription>
+          <DialogTitle>{t("deleteDialogTitle")}</DialogTitle>
+          <DialogDescription>{t("deleteDialogDesc")}</DialogDescription>
           <form onSubmit={handleDeleteAccount} className="mt-4 space-y-4">
             <div className="space-y-1.5">
               <label
                 htmlFor="delete-account-password"
                 className="block text-[14px] font-medium text-text"
               >
-                Current password
+                {t("currentPasswordLabel")}
               </label>
               <Input
                 id="delete-account-password"
@@ -314,7 +309,7 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
                 htmlFor="delete-account-confirm"
                 className="block text-[14px] font-medium text-text"
               >
-                Confirmation text (<span className="font-mono">DELETE</span>)
+                {t("deleteConfirmLabel")}
               </label>
               <Input
                 id="delete-account-confirm"
@@ -341,7 +336,7 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
                 disabled={deleting}
                 className="min-h-[44px]"
               >
-                Cancel
+                {tCommon("cancel")}
               </Button>
               <Button
                 type="submit"
@@ -349,7 +344,7 @@ export function SettingsForm({ initialUser }: { initialUser: UserPublic }) {
                 disabled={deleting}
                 className="min-h-[44px]"
               >
-                {deleting ? "Deleting account..." : "Permanently delete account"}
+                {deleting ? t("deletingBtn") : t("deleteConfirmBtn")}
               </Button>
             </div>
           </form>

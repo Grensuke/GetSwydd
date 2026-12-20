@@ -7,7 +7,9 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { LogIn } from "lucide-react";
 import { useReducedMotion } from "motion/react";
+import { useTranslations } from "next-intl";
 
+import { LanguageSwitcher } from "@/components/language-switcher";
 import Heatwave from "./Heatwave";
 import SpecularButton from "./SpecularButton";
 
@@ -17,6 +19,7 @@ import SpecularButton from "./SpecularButton";
  * plain bottom-left corner, and logo + Copyright 2026 on the bottom right.
  */
 export function FooterSection() {
+  const t = useTranslations("landing");
   const router = useRouter();
   const footerRef = useRef<HTMLElement>(null);
   const headlineRef = useRef<HTMLHeadingElement>(null);
@@ -62,7 +65,7 @@ export function FooterSection() {
     <footer
       id="site-footer"
       ref={footerRef}
-      aria-label="GetSwydd closing call to action"
+      aria-label={t("footerAriaLabel")}
       className="relative isolate flex h-[100dvh] min-h-[560px] w-full flex-col items-center justify-center overflow-hidden bg-[#183F60] px-6 text-center"
     >
       {/* Inverted Heatwave canvas background (no z-index so mix-blend-mode blends directly with canvas) */}
@@ -78,6 +81,7 @@ export function FooterSection() {
           heat={1}
           speed={1}
           intro={false}
+          dpr={1}
           paused={Boolean(shouldReduceMotion)}
           mouseInteraction={true}
           clickWave={true}
@@ -91,12 +95,12 @@ export function FooterSection() {
           style={{ mixBlendMode: "difference" }}
           className="relative text-[clamp(2.5rem,6.8vw,6.25rem)] font-bold leading-[0.98] tracking-[-0.04em] text-[#ffffff]"
         >
-          GetSwydd helps you
+          {t("footerHeadlineLine1")}
           <br />
-          Adapt, Evolve
+          {t("footerHeadlineLine2")}
         </h2>
 
-        <div ref={ctaRef} className="pointer-events-auto relative z-10">
+        <div ref={ctaRef} className="pointer-events-auto relative z-10 flex flex-col items-center gap-4">
           <SpecularButton
             size="md"
             radius={18}
@@ -116,9 +120,10 @@ export function FooterSection() {
             proximity={250}
             onClick={() => router.push("/login")}
           >
-            <LogIn className="h-4 w-4" strokeWidth={1.75} />
-            Get Started
+            <LogIn className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            {t("heroCta")}
           </SpecularButton>
+          <LanguageSwitcher compact className="bg-[#ffffff]/90 text-[#183F60]" />
         </div>
       </div>
 
@@ -129,13 +134,13 @@ export function FooterSection() {
       >
         <Image
           src="/Interlocking getSwydd Monogram Logo.png"
-          alt="GetSwydd logo"
+          alt={t("logoAlt")}
           width={1670}
           height={942}
           className="h-auto w-9 invert select-none sm:w-11"
         />
         <span className="text-xs font-medium tracking-[-0.01em] sm:text-sm">
-          Copyright 2026
+          {t("footerCopyright")}
         </span>
       </div>
     </footer>

@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import {
   Controller,
   useFieldArray,
@@ -37,6 +38,8 @@ export function SummaryRolesSection({
 }: {
   form: UseFormReturn<ProfileFormValues>;
 }) {
+  const t = useTranslations("profile");
+  const tCommon = useTranslations("common");
   const [roleDraft, setRoleDraft] = useState("");
   const targetRoles = useWatch({ control: form.control, name: "target_roles_suggested" });
 
@@ -58,12 +61,12 @@ export function SummaryRolesSection({
     <div className="space-y-4">
       <div className="space-y-1.5">
         <label htmlFor="profile-summary" className="block text-[14px] font-medium text-text">
-          Professional summary
+          {t("summaryLabel")}
         </label>
         <Textarea
           id="profile-summary"
           rows={3}
-          placeholder="Concise summary of your degree focus, core stack, and internship experience..."
+          placeholder={t("summaryPlaceholder")}
           {...form.register("summary")}
         />
       </div>
@@ -71,14 +74,14 @@ export function SummaryRolesSection({
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <label htmlFor="profile-seniority" className="block text-[14px] font-medium text-text">
-            Current stage
+            {t("currentStageLabel")}
           </label>
           <select
             id="profile-seniority"
             className="flex h-11 w-full rounded-[8px] border border-border bg-surface px-3 text-[14px] text-text transition-colors duration-150 focus-visible:border-accent"
             {...form.register("inferred_seniority")}
           >
-            <option value="">Not specified</option>
+            <option value="">{t("notSpecifiedOpt")}</option>
             {SENIORITY_OPTIONS.map((opt) => (
               <option key={opt} value={opt}>
                 {opt.charAt(0).toUpperCase() + opt.slice(1)}
@@ -89,13 +92,13 @@ export function SummaryRolesSection({
 
         <div className="space-y-1.5">
           <label htmlFor="add-target-role" className="block text-[14px] font-medium text-text">
-            Target roles ({targetRoles.length}/15)
+            {t("targetRolesLabel", { count: targetRoles.length })}
           </label>
           <div className="flex gap-2">
             <Input
               id="add-target-role"
               value={roleDraft}
-              placeholder="e.g. Backend Engineering Intern"
+              placeholder={t("targetRolePlaceholder")}
               onChange={(e) => setRoleDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -106,7 +109,7 @@ export function SummaryRolesSection({
             />
             <Button type="button" variant="outline" onClick={addRole} className="shrink-0">
               <Plus className="h-4 w-4" strokeWidth={1.75} />
-              Add
+              {tCommon("add")}
             </Button>
           </div>
         </div>
@@ -122,7 +125,7 @@ export function SummaryRolesSection({
               <span className="truncate">{role}</span>
               <button
                 type="button"
-                aria-label={`Remove target role ${role}`}
+                aria-label={t("removeRoleAria", { role })}
                 onClick={() =>
                   form.setValue(
                     "target_roles_suggested",
@@ -153,6 +156,7 @@ export function SkillsMatrixSection({
   activeSkillName: string | null;
   onSelectEvidence: (target: EvidenceTarget, openMobileSheet: boolean) => void;
 }) {
+  const t = useTranslations("profile");
   const { fields, append, remove, update } = useFieldArray({
     control: form.control,
     name: "skills",
@@ -174,16 +178,11 @@ export function SkillsMatrixSection({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-text-muted">
-          Hover or focus a skill to see resume evidence. Toggle{" "}
-          <span className="font-medium text-text">Accept</span> on extracted or inferred skills you
-          want highlighted as confirmed.
-        </p>
+        <p className="text-[13px] text-text-muted">{t("skillsHint")}</p>
         <Badge variant="neutral">
           <span className="font-mono">
-            {acceptedCount}/{watchedSkills.length}
-          </span>{" "}
-          accepted
+            {t("acceptedCount", { accepted: acceptedCount, total: watchedSkills.length })}
+          </span>
         </Badge>
       </div>
 
@@ -198,7 +197,7 @@ export function SkillsMatrixSection({
             name: picked.name,
             normalized_name: picked.normalized_name,
             category: picked.category,
-            evidence: "Added by candidate during profile review",
+            evidence: t("manualEvidenceText"),
             evidence_start: null,
             evidence_end: null,
             evidence_found: false,
@@ -211,7 +210,7 @@ export function SkillsMatrixSection({
 
       {groupedByCategory.length === 0 ? (
         <div className="rounded-[10px] border border-dashed border-border bg-surface-muted p-6 text-center text-[14px] text-text-muted">
-          No skills listed yet. Search above to add skills from the taxonomy.
+          {t("noSkillsEmpty")}
         </div>
       ) : (
         <div className="space-y-4">
@@ -254,8 +253,8 @@ export function SkillsMatrixSection({
                         aria-pressed={value.user_confirmed}
                         aria-label={
                           value.user_confirmed
-                            ? `Accepted skill ${value.name}, click to mark unreviewed`
-                            : `Accept skill ${value.name}`
+                            ? t("unacceptSkillAria", { name: value.name })
+                            : t("acceptSkillAria", { name: value.name })
                         }
                         onClick={() =>
                           update(index, { ...value, user_confirmed: !value.user_confirmed })
@@ -277,19 +276,19 @@ export function SkillsMatrixSection({
                       {isInferred ? (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning-text">
                           <Sparkles className="h-2.5 w-2.5 text-warning" strokeWidth={1.75} />
-                          Inferred
+                          {t("inferredBadge")}
                         </span>
                       ) : null}
 
                       {isCustom ? (
                         <span className="rounded-full bg-surface px-1.5 py-0.5 text-[10px] font-medium text-text-muted border border-border">
-                          Custom
+                          {t("customBadge")}
                         </span>
                       ) : null}
 
                       <button
                         type="button"
-                        aria-label={`Inspect evidence for ${value.name}`}
+                        aria-label={t("inspectEvidenceAria", { name: value.name })}
                         onClick={() => onSelectEvidence(target, true)}
                         className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-surface hover:text-text lg:hidden cursor-pointer"
                       >
@@ -298,7 +297,7 @@ export function SkillsMatrixSection({
 
                       <button
                         type="button"
-                        aria-label={`Remove ${value.name}`}
+                        aria-label={t("removeSkillAria", { name: value.name })}
                         onClick={() => remove(index)}
                         className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-danger-soft hover:text-danger-text cursor-pointer"
                       >
@@ -321,6 +320,8 @@ export function ExperienceProjectsSection({
 }: {
   form: UseFormReturn<ProfileFormValues>;
 }) {
+  const t = useTranslations("profile");
+  const tCommon = useTranslations("common");
   const expArray = useFieldArray({ control: form.control, name: "experience", keyName: "fieldKey" });
   const projArray = useFieldArray({ control: form.control, name: "projects", keyName: "fieldKey" });
 
@@ -328,7 +329,7 @@ export function ExperienceProjectsSection({
     <div className="space-y-6">
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-text">Experience &amp; internships</h3>
+          <h3 className="text-[16px] font-semibold text-text">{t("experienceHeading")}</h3>
           <Button
             type="button"
             size="sm"
@@ -345,13 +346,13 @@ export function ExperienceProjectsSection({
             }
           >
             <Plus className="h-4 w-4" strokeWidth={1.75} />
-            Add experience
+            {t("addExperienceBtn")}
           </Button>
         </div>
 
         {expArray.fields.length === 0 ? (
           <p className="rounded-[8px] border border-border bg-surface-muted p-4 text-[13px] text-text-muted">
-            No internships or work experience added yet. Fresher project profiles match internships cleanly.
+            {t("noExperienceHint")}
           </p>
         ) : (
           expArray.fields.map((field, index) => (
@@ -361,37 +362,37 @@ export function ExperienceProjectsSection({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[12px] font-medium text-text-muted">
-                  Experience #{index + 1}
+                  {t("experienceItemLabel", { num: index + 1 })}
                 </span>
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
                   onClick={() => expArray.remove(index)}
-                  aria-label={`Remove experience ${index + 1}`}
+                  aria-label={`${tCommon("remove")} ${index + 1}`}
                 >
                   <Trash2 className="h-4 w-4 text-danger" strokeWidth={1.75} />
                 </Button>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <Input placeholder="Company" {...form.register(`experience.${index}.company`)} />
-                <Input placeholder="Role title" {...form.register(`experience.${index}.role`)} />
+                <Input placeholder={t("companyPh")} {...form.register(`experience.${index}.company`)} />
+                <Input placeholder={t("roleTitlePh")} {...form.register(`experience.${index}.role`)} />
                 <Input
-                  placeholder="Start (YYYY-MM)"
+                  placeholder={t("startPh")}
                   {...form.register(`experience.${index}.start`)}
                 />
                 <Input
-                  placeholder="End (YYYY-MM or present)"
+                  placeholder={t("endPh")}
                   {...form.register(`experience.${index}.end`)}
                 />
               </div>
               <Textarea
                 rows={2}
-                placeholder="Bullet points (one per line)"
+                placeholder={t("bulletsPh")}
                 {...form.register(`experience.${index}.summaryText`)}
               />
               <Input
-                placeholder="Skills used (comma-separated, e.g. Python, FastAPI)"
+                placeholder={t("skillsUsedPh")}
                 {...form.register(`experience.${index}.skillsUsedText`)}
               />
             </div>
@@ -401,7 +402,7 @@ export function ExperienceProjectsSection({
 
       <div className="space-y-3 border-t border-border pt-5">
         <div className="flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-text">Projects</h3>
+          <h3 className="text-[16px] font-semibold text-text">{t("projectsHeading")}</h3>
           <Button
             type="button"
             size="sm"
@@ -411,7 +412,7 @@ export function ExperienceProjectsSection({
             }
           >
             <Plus className="h-4 w-4" strokeWidth={1.75} />
-            Add project
+            {t("addProjectBtn")}
           </Button>
         </div>
 
@@ -422,32 +423,32 @@ export function ExperienceProjectsSection({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[12px] font-medium text-text-muted">
-                Project #{index + 1}
+                {t("projectItemLabel", { num: index + 1 })}
               </span>
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
                 onClick={() => projArray.remove(index)}
-                aria-label={`Remove project ${index + 1}`}
+                aria-label={`${tCommon("remove")} ${index + 1}`}
               >
                 <Trash2 className="h-4 w-4 text-danger" strokeWidth={1.75} />
               </Button>
             </div>
-            <Input placeholder="Project name" {...form.register(`projects.${index}.name`)} />
+            <Input placeholder={t("projectNamePh")} {...form.register(`projects.${index}.name`)} />
             <Textarea
               rows={2}
-              placeholder="Concise description of what you built and the measurable impact"
+              placeholder={t("projectDescPh")}
               {...form.register(`projects.${index}.description`)}
             />
             <div className="grid gap-3 sm:grid-cols-2">
               <Input
-                placeholder="Tech stack (comma-separated)"
+                placeholder={t("techStackPh")}
                 {...form.register(`projects.${index}.techText`)}
               />
               <Textarea
                 rows={2}
-                placeholder="Project https:// links (one per line)"
+                placeholder={t("projectLinksPh")}
                 {...form.register(`projects.${index}.linksText`)}
               />
             </div>
@@ -463,6 +464,8 @@ export function EducationContactSection({
 }: {
   form: UseFormReturn<ProfileFormValues>;
 }) {
+  const t = useTranslations("profile");
+  const tCommon = useTranslations("common");
   const eduArray = useFieldArray({ control: form.control, name: "education", keyName: "fieldKey" });
   const linkArray = useFieldArray({
     control: form.control,
@@ -474,7 +477,7 @@ export function EducationContactSection({
     <div className="space-y-6">
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-text">Education</h3>
+          <h3 className="text-[16px] font-semibold text-text">{t("educationHeading")}</h3>
           <Button
             type="button"
             size="sm"
@@ -491,7 +494,7 @@ export function EducationContactSection({
             }
           >
             <Plus className="h-4 w-4" strokeWidth={1.75} />
-            Add degree
+            {t("addDegreeBtn")}
           </Button>
         </div>
 
@@ -502,36 +505,36 @@ export function EducationContactSection({
           >
             <div className="flex items-center justify-between">
               <span className="font-mono text-[12px] font-medium text-text-muted">
-                Education #{index + 1}
+                {t("educationItemLabel", { num: index + 1 })}
               </span>
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
                 onClick={() => eduArray.remove(index)}
-                aria-label={`Remove education ${index + 1}`}
+                aria-label={`${tCommon("remove")} ${index + 1}`}
               >
                 <Trash2 className="h-4 w-4 text-danger" strokeWidth={1.75} />
               </Button>
             </div>
             <Input
-              placeholder="Institution (e.g. NIT Karnataka, Surathkal)"
+              placeholder={t("institutionPh")}
               {...form.register(`education.${index}.institution`)}
             />
             <div className="grid gap-3 sm:grid-cols-2">
-              <Input placeholder="Degree (e.g. B.Tech)" {...form.register(`education.${index}.degree`)} />
+              <Input placeholder={t("degreePh")} {...form.register(`education.${index}.degree`)} />
               <Input
-                placeholder="Branch / Field (e.g. CSE)"
+                placeholder={t("branchPh")}
                 {...form.register(`education.${index}.field_of_study`)}
               />
-              <Input placeholder="Start year" {...form.register(`education.${index}.start_year`)} />
+              <Input placeholder={t("startYearPh")} {...form.register(`education.${index}.start_year`)} />
               <Input
-                placeholder="Expected graduation year"
+                placeholder={t("endYearPh")}
                 {...form.register(`education.${index}.end_year`)}
               />
             </div>
             <Input
-              placeholder="CGPA / Percentage (e.g. 8.84 / 10)"
+              placeholder={t("cgpaPh")}
               {...form.register(`education.${index}.grade`)}
             />
           </div>
@@ -541,10 +544,10 @@ export function EducationContactSection({
       <div className="space-y-4 border-t border-border pt-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h3 className="text-[16px] font-semibold text-text">Contact details</h3>
+            <h3 className="text-[16px] font-semibold text-text">{t("contactHeading")}</h3>
             <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-text-muted">
               <ShieldCheck className="h-3.5 w-3.5 text-success" strokeWidth={1.75} />
-              Kept private and excluded from matching prompts and vector embeddings.
+              {t("contactPrivacyHint")}
             </p>
           </div>
           <Button
@@ -554,22 +557,22 @@ export function EducationContactSection({
             onClick={() => linkArray.append({ label: "", url: "" })}
           >
             <Plus className="h-4 w-4" strokeWidth={1.75} />
-            Add link
+            {t("addLinkBtn")}
           </Button>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Input placeholder="Full name" {...form.register("contact.full_name")} />
-          <Input placeholder="Email" type="email" {...form.register("contact.email")} />
-          <Input placeholder="Phone" {...form.register("contact.phone")} />
-          <Input placeholder="City / Location" {...form.register("contact.location")} />
+          <Input placeholder={t("fullNamePh")} {...form.register("contact.full_name")} />
+          <Input placeholder={t("emailPh")} type="email" {...form.register("contact.email")} />
+          <Input placeholder={t("phonePh")} {...form.register("contact.phone")} />
+          <Input placeholder={t("cityPh")} {...form.register("contact.location")} />
         </div>
 
         {linkArray.fields.map((field, index) => (
           <div key={field.fieldKey} className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <Input
               className="sm:w-40"
-              placeholder="Label (e.g. LinkedIn)"
+              placeholder={t("linkLabelPh")}
               {...form.register(`contact.links.${index}.label`)}
             />
             <Input
@@ -581,7 +584,7 @@ export function EducationContactSection({
               type="button"
               size="sm"
               variant="ghost"
-              aria-label={`Remove contact link ${index + 1}`}
+              aria-label={`${tCommon("remove")} ${index + 1}`}
               onClick={() => linkArray.remove(index)}
             >
               <Trash2 className="h-4 w-4 text-danger" strokeWidth={1.75} />
@@ -597,7 +600,7 @@ export function EducationContactSection({
           render={({ field }) => (
             <div className="space-y-1.5">
               <label htmlFor="profile-certs" className="block text-[14px] font-medium text-text">
-                Certifications (one per line)
+                {t("certificationsLabel")}
               </label>
               <Textarea
                 id="profile-certs"
@@ -614,7 +617,7 @@ export function EducationContactSection({
           render={({ field }) => (
             <div className="space-y-1.5">
               <label htmlFor="profile-achievements" className="block text-[14px] font-medium text-text">
-                Achievements (one per line)
+                {t("achievementsLabel")}
               </label>
               <Textarea
                 id="profile-achievements"

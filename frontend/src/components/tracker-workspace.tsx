@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { InterviewPrepPanel } from "@/components/interview-prep-panel";
@@ -26,22 +27,21 @@ import {
   type TrackerBoardResponse,
   type TrackerCardPublic,
 } from "@/lib/api-client";
-import { TRACKER_STAGE_ORDER, TRACKER_STRINGS } from "@/lib/i18n/tracker-strings";
+import { formatApiError } from "@/lib/i18n/errors";
+import { formatLocalizedDate } from "@/lib/i18n/format";
+import { TRACKER_STAGE_ORDER } from "@/lib/i18n/tracker-strings";
 import { getSafeExternalUrl } from "@/lib/job-format";
 import { cn } from "@/lib/utils";
 
-function formatShortDate(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(d);
-}
+const STAGE_KEY: Record<ApplicationStage, "stageSaved" | "stageApplied" | "stageInterview" | "stageOffer" | "stageRejected"> = {
+  saved: "stageSaved",
+  applied: "stageApplied",
+  interview: "stageInterview",
+  offer: "stageOffer",
+  rejected: "stageRejected",
+};
 
-function buildColumns(board: TrackerBoardResponse | null) {
+function buildColumns(board: TrackerBoardResponse | null, t: ReturnType<typeof useTranslations<"tracker">>) {
   const counts = new Map<ApplicationStage, number>();
   for (const col of board?.columns ?? []) {
     counts.set(col.stage, col.count);
@@ -51,20 +51,24 @@ function buildColumns(board: TrackerBoardResponse | null) {
     const columnCards = cards.filter((c) => c.stage === stage);
     return {
       stage,
-      label: TRACKER_STRINGS.stageLabels[stage],
+      label: t(STAGE_KEY[stage]),
       count: counts.get(stage) ?? columnCards.length,
       cards: columnCards,
     };
   });
 }
 
-function recomputeBoardColumns(cards: TrackerCardPublic[], threshold: number): TrackerBoardResponse {
+function recomputeBoardColumns(
+  cards: TrackerCardPublic[],
+  threshold: number,
+  t: ReturnType<typeof useTranslations<"tracker">>,
+): TrackerBoardResponse {
   return {
     no_reply_threshold_days: threshold,
     cards,
     columns: TRACKER_STAGE_ORDER.map((stage) => ({
       stage,
-      label: TRACKER_STRINGS.stageLabels[stage],
+      label: t(STAGE_KEY[stage]),
       count: cards.filter((c) => c.stage === stage).length,
     })),
   };
@@ -79,6 +83,10 @@ export function TrackerWorkspace({
   initialAnalytics: TrackerAnalyticsResponse | null;
   initialErrorMessage?: string | null;
 }) {
+  const t = useTranslations("tracker");
+  const tMatches = useTranslations("matches");
+  const tErr = useTranslations("errors");
+  const locale = useLocale();
   const [board, setBoard] = useState<TrackerBoardResponse | null>(initialBoard);
   const [analytics, setAnalytics] = useState<TrackerAnalyticsResponse | null>(initialAnalytics);
   const [errorMsg, setErrorMsg] = useState<string | null>(initialErrorMessage);
@@ -98,14 +106,15 @@ export function TrackerWorkspace({
     setReloading(false);
 
     if (boardRes.error || !boardRes.response.ok || !boardRes.data) {
-      setErrorMsg(extractApiError(boardRes.error, boardRes.response.status).message);
+      const parsed = extractApiError(boardRes.error, boardRes.response.status);
+      setErrorMsg(tErr(formatApiError(parsed.code, boardRes.response.status)));
       return;
     }
     setBoard(boardRes.data);
     if (analyticsRes.data && analyticsRes.response.ok) {
       setAnalytics(analyticsRes.data);
     }
-  }, []);
+  }, [tErr]);
 
   useEffect(() => {
     if (!prepCard) return;
@@ -134,7 +143,7 @@ export function TrackerWorkspace({
           }
         : card,
     );
-    setBoard(recomputeBoardColumns(optimisticCards, board.no_reply_threshold_days));
+    setBoard(recomputeBoardColumns(optimisticCards, board.no_reply_threshold_days, t));
 
     const { data, error, response } = await apiClient.PATCH("/api/v1/tracker/{job_id}", {
       params: { path: { job_id: jobId } },
@@ -144,7 +153,8 @@ export function TrackerWorkspace({
 
     if (error || !response.ok || !data) {
       setBoard(prevBoard);
-      toast.error(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      toast.error(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
 
@@ -153,6 +163,7 @@ export function TrackerWorkspace({
         ? recomputeBoardColumns(
             curr.cards.map((c) => (c.job_id === jobId ? data : c)),
             curr.no_reply_threshold_days,
+            t,
           )
         : curr,
     );
@@ -160,7 +171,7 @@ export function TrackerWorkspace({
     if (analyticsRes.data && analyticsRes.response.ok) {
       setAnalytics(analyticsRes.data);
     }
-    toast.success(`${TRACKER_STRINGS.moveSuccessPrefix} ${TRACKER_STRINGS.stageLabels[nextStage]}.`);
+    toast.success(t("moveSuccess", { stage: t(STAGE_KEY[nextStage]) }));
   }
 
   async function handleReminderChange(jobId: string, rawValue: string) {
@@ -180,7 +191,8 @@ export function TrackerWorkspace({
 
     if (error || !response.ok || !data) {
       setBoard(prevBoard);
-      toast.error(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      toast.error(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
 
@@ -189,17 +201,25 @@ export function TrackerWorkspace({
         ? recomputeBoardColumns(
             curr.cards.map((c) => (c.job_id === jobId ? data : c)),
             curr.no_reply_threshold_days,
+            t,
           )
         : curr,
     );
-    toast.success(TRACKER_STRINGS.reminderUpdatedMessage);
+    toast.success(t("reminderUpdated"));
   }
 
-  const columns = buildColumns(board);
+  const columns = buildColumns(board, t);
   const allCards = board?.cards ?? [];
   const noReplyCount = allCards.filter((c) => c.no_reply_badge).length;
   const appliedCount = allCards.filter((c) => c.stage === "applied").length;
   const interviewCount = allCards.filter((c) => c.stage === "interview").length;
+
+  const reminderOptions = [
+    { value: "off", label: t("reminderOff") },
+    { value: "3", label: t("reminder3d") },
+    { value: "7", label: t("reminder7d") },
+    { value: "14", label: t("reminder14d") },
+  ] as const;
 
   return (
     <div className="w-full space-y-6">
@@ -207,10 +227,10 @@ export function TrackerWorkspace({
         <div className="min-w-0 space-y-1.5">
           <h1 className="flex items-center gap-2.5 text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
             <Kanban className="h-6 w-6 shrink-0 text-accent" strokeWidth={1.75} aria-hidden="true" />
-            <span>{TRACKER_STRINGS.pageTitle}</span>
+            <span>{t("pageTitle")}</span>
           </h1>
           <p className="max-w-3xl text-[14px] text-text-muted sm:text-[16px]">
-            {TRACKER_STRINGS.pageSubtitle}
+            {t("pageSubtitle")}
           </p>
         </div>
 
@@ -223,16 +243,16 @@ export function TrackerWorkspace({
           className="min-h-[44px]"
         >
           <RefreshCw className={cn("h-4 w-4", reloading ? "animate-spin" : "")} aria-hidden="true" />
-          <span>{TRACKER_STRINGS.reloadButton}</span>
+          <span>{t("reloadButton")}</span>
         </Button>
       </div>
 
       {/* Summary metrics */}
-      <section aria-label="Tracker summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <section aria-label={t("summaryAria")} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card>
           <CardContent className="p-4">
             <p className="text-[12px] font-medium uppercase tracking-[0.04em] text-text-muted">
-              {TRACKER_STRINGS.totalTrackedLabel}
+              {t("totalTrackedLabel")}
             </p>
             <p className="mt-1 font-mono text-[24px] font-semibold text-text tabular-nums">
               {allCards.length}
@@ -242,7 +262,7 @@ export function TrackerWorkspace({
         <Card>
           <CardContent className="p-4">
             <p className="text-[12px] font-medium uppercase tracking-[0.04em] text-text-muted">
-              {TRACKER_STRINGS.appliedCountLabel}
+              {t("appliedCountLabel")}
             </p>
             <p className="mt-1 font-mono text-[24px] font-semibold text-text tabular-nums">
               {appliedCount}
@@ -252,7 +272,7 @@ export function TrackerWorkspace({
         <Card>
           <CardContent className="p-4">
             <p className="text-[12px] font-medium uppercase tracking-[0.04em] text-text-muted">
-              {TRACKER_STRINGS.interviewCountLabel}
+              {t("interviewCountLabel")}
             </p>
             <p className="mt-1 font-mono text-[24px] font-semibold text-accent tabular-nums">
               {interviewCount}
@@ -262,7 +282,7 @@ export function TrackerWorkspace({
         <Card>
           <CardContent className="p-4">
             <p className="text-[12px] font-medium uppercase tracking-[0.04em] text-text-muted">
-              {TRACKER_STRINGS.noReplyCountLabel}
+              {t("noReplyCountLabel")}
             </p>
             <p className="mt-1 font-mono text-[24px] font-semibold text-warning-text tabular-nums">
               {noReplyCount}
@@ -277,12 +297,12 @@ export function TrackerWorkspace({
             <div className="flex items-start gap-2.5 text-danger-text">
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
               <div>
-                <p className="text-[16px] font-semibold">{TRACKER_STRINGS.loadingErrorTitle}</p>
+                <p className="text-[16px] font-semibold">{t("loadingErrorTitle")}</p>
                 <p className="text-[14px]">{errorMsg}</p>
               </div>
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={() => void reloadAll()}>
-              {TRACKER_STRINGS.retryButton}
+            <Button type="button" variant="outline" size="sm" onClick={() => void reloadAll()} className="min-h-[44px]">
+              {t("retryButton")}
             </Button>
           </CardContent>
         </Card>
@@ -292,15 +312,15 @@ export function TrackerWorkspace({
       {!errorMsg && allCards.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-start gap-3 p-6">
-            <h2 className="text-[18px] font-semibold text-text">{TRACKER_STRINGS.emptyBoardTitle}</h2>
-            <p className="max-w-2xl text-[14px] text-text-muted">{TRACKER_STRINGS.emptyBoardBody}</p>
+            <h2 className="text-[18px] font-semibold text-text">{t("emptyBoardTitle")}</h2>
+            <p className="max-w-2xl text-[14px] text-text-muted">{t("emptyBoardBody")}</p>
             <Button asChild size="sm" className="min-h-[44px]">
-              <Link href="/dashboard">{TRACKER_STRINGS.browseMatchesCta}</Link>
+              <Link href="/dashboard">{t("browseMatchesCta")}</Link>
             </Button>
           </CardContent>
         </Card>
       ) : (
-        <section aria-label={TRACKER_STRINGS.boardTab}>
+        <section aria-label={t("boardTab")}>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {columns.map((column) => (
               <div
@@ -336,13 +356,13 @@ export function TrackerWorkspace({
 
                 {column.cards.length === 0 ? (
                   <p className="rounded-[8px] border border-dashed border-border bg-surface/50 px-3 py-6 text-center text-[12px] text-text-muted">
-                    {TRACKER_STRINGS.emptyColumnLabel}
+                    {t("emptyColumnLabel")}
                   </p>
                 ) : (
                   <div className="space-y-3">
                     {column.cards.map((card) => {
                       const safeApply = getSafeExternalUrl(card.apply_url);
-                      const appliedStr = formatShortDate(card.applied_at);
+                      const appliedStr = formatLocalizedDate(card.applied_at, locale);
                       const isBusy = busyJobId === card.job_id;
                       const reminderVal =
                         card.reminder_interval_days != null
@@ -368,16 +388,17 @@ export function TrackerWorkspace({
                           <div className="space-y-1">
                             <Link
                               href={`/jobs/${card.job_id}`}
+                              lang="en"
                               className="block truncate text-[14px] font-semibold text-text hover:text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                               title={card.title}
                             >
                               {card.title}
                             </Link>
-                            <p className="truncate text-[12px] font-medium text-text-muted">
+                            <p lang="en" className="truncate text-[12px] font-medium text-text-muted">
                               {card.company}
                             </p>
                             <p className="truncate text-[12px] text-text-muted">
-                              {card.location || (card.is_remote ? TRACKER_STRINGS.remoteBadge : "India")}
+                              {card.location || (card.is_remote ? t("remoteBadge") : tMatches("indiaDefault"))}
                             </p>
                           </div>
 
@@ -386,17 +407,17 @@ export function TrackerWorkspace({
                             {card.no_reply_badge ? (
                               <Badge variant="warning">
                                 <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>{TRACKER_STRINGS.noReplyBadge}</span>
+                                <span>{t("noReplyBadge")}</span>
                               </Badge>
                             ) : null}
                             {!card.is_active ? (
-                              <Badge variant="danger">{TRACKER_STRINGS.closedBadge}</Badge>
+                              <Badge variant="danger">{t("closedBadge")}</Badge>
                             ) : null}
                           </div>
 
                           {appliedStr ? (
                             <p className="text-[12px] text-text-muted">
-                              {TRACKER_STRINGS.appliedPrefix} {appliedStr}
+                              {t("appliedPrefix")} {appliedStr}
                               {card.days_since_applied != null
                                 ? ` · ${card.days_since_applied}d`
                                 : ""}
@@ -409,11 +430,11 @@ export function TrackerWorkspace({
                                 htmlFor={`move-stage-${card.job_id}`}
                                 className="block text-[12px] font-medium text-text-muted"
                               >
-                                {TRACKER_STRINGS.moveStageLabel}
+                                {t("moveStageLabel")}
                               </label>
                               <select
                                 id={`move-stage-${card.job_id}`}
-                                aria-label={`Move stage for ${card.title}`}
+                                aria-label={t("moveStageAria", { title: card.title })}
                                 value={card.stage}
                                 disabled={isBusy}
                                 onChange={(e) =>
@@ -426,7 +447,7 @@ export function TrackerWorkspace({
                               >
                                 {TRACKER_STAGE_ORDER.map((stageOpt) => (
                                   <option key={stageOpt} value={stageOpt}>
-                                    {TRACKER_STRINGS.stageLabels[stageOpt]}
+                                    {t(STAGE_KEY[stageOpt])}
                                   </option>
                                 ))}
                               </select>
@@ -438,11 +459,11 @@ export function TrackerWorkspace({
                                   htmlFor={`reminder-${card.job_id}`}
                                   className="block text-[12px] font-medium text-text-muted"
                                 >
-                                  {TRACKER_STRINGS.reminderLabel}
+                                  {t("reminderLabel")}
                                 </label>
                                 <select
                                   id={`reminder-${card.job_id}`}
-                                  aria-label={`Follow-up reminder for ${card.title}`}
+                                  aria-label={t("reminderAria", { title: card.title })}
                                   value={reminderVal}
                                   disabled={isBusy}
                                   onChange={(e) =>
@@ -450,7 +471,7 @@ export function TrackerWorkspace({
                                   }
                                   className="mt-1 h-11 w-full rounded-[8px] border border-border bg-surface px-2.5 text-[14px] text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                                 >
-                                  {TRACKER_STRINGS.reminderOptions.map((opt) => (
+                                  {reminderOptions.map((opt) => (
                                     <option key={opt.value} value={opt.value}>
                                       {opt.label}
                                     </option>
@@ -469,7 +490,7 @@ export function TrackerWorkspace({
                               className="min-h-[44px] flex-1 whitespace-nowrap px-2.5 text-[12px]"
                             >
                               <BookOpenCheck className="h-4 w-4" aria-hidden="true" />
-                              <span>{TRACKER_STRINGS.interviewPrepButton}</span>
+                              <span>{t("interviewPrepButton")}</span>
                             </Button>
 
                             {safeApply ? (
@@ -478,7 +499,7 @@ export function TrackerWorkspace({
                                   href={safeApply}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  aria-label={`${TRACKER_STRINGS.applyExternallyLink} for ${card.title}`}
+                                  aria-label={t("applyExternallyAria", { title: card.title })}
                                 >
                                   <ExternalLink className="h-4 w-4" aria-hidden="true" />
                                 </a>
@@ -489,16 +510,16 @@ export function TrackerWorkspace({
                           {card.history && card.history.length > 0 ? (
                             <details className="pt-1 text-[12px] text-text-muted">
                               <summary className="cursor-pointer font-medium hover:text-text">
-                                {TRACKER_STRINGS.stageHistorySummary} ({card.history.length})
+                                {t("stageHistorySummary")} ({card.history.length})
                               </summary>
                               <ul className="mt-1.5 space-y-1 border-l border-border pl-2.5">
                                 {card.history.slice(0, 5).map((ev) => (
                                   <li key={ev.id}>
                                     {ev.from_stage
-                                      ? `${TRACKER_STRINGS.stageLabels[ev.from_stage]} → ${TRACKER_STRINGS.stageLabels[ev.to_stage]}`
-                                      : TRACKER_STRINGS.stageLabels[ev.to_stage]}{" "}
+                                      ? `${t(STAGE_KEY[ev.from_stage])} → ${t(STAGE_KEY[ev.to_stage])}`
+                                      : t(STAGE_KEY[ev.to_stage])}{" "}
                                     <span className="font-mono">
-                                      ({formatShortDate(ev.at) ?? ""})
+                                      ({formatLocalizedDate(ev.at, locale) ?? ""})
                                     </span>
                                   </li>
                                 ))}
@@ -518,27 +539,27 @@ export function TrackerWorkspace({
 
       {/* Per-Source Analytics */}
       {analytics ? (
-        <section aria-label={TRACKER_STRINGS.analyticsTitle}>
+        <section aria-label={t("analyticsTitle")}>
           <Card>
             <CardHeader>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
                   <CardTitle as="h2" className="flex items-center gap-2 text-[20px]">
                     <BarChart3 className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />
-                    <span>{TRACKER_STRINGS.analyticsTitle}</span>
+                    <span>{t("analyticsTitle")}</span>
                   </CardTitle>
-                  <CardDescription>{TRACKER_STRINGS.analyticsSubtitle}</CardDescription>
+                  <CardDescription>{t("analyticsSubtitle")}</CardDescription>
                 </div>
 
                 <div className="flex flex-wrap gap-3 text-[12px]">
                   <span className="rounded-[8px] border border-border bg-surface-muted px-3 py-1.5 font-mono text-text tabular-nums">
-                    {TRACKER_STRINGS.analyticsTotalApplied}: {analytics.total_applied}
+                    {t("analyticsTotalApplied")}: {analytics.total_applied}
                   </span>
                   <span className="rounded-[8px] border border-border bg-surface-muted px-3 py-1.5 font-mono text-text tabular-nums">
-                    {TRACKER_STRINGS.analyticsTotalResponses}: {analytics.total_responses}
+                    {t("analyticsTotalResponses")}: {analytics.total_responses}
                   </span>
                   <span className="rounded-[8px] border border-accent/30 bg-accent-soft px-3 py-1.5 font-mono font-semibold text-accent tabular-nums">
-                    {TRACKER_STRINGS.analyticsOverallRate}: {analytics.overall_response_rate_pct}%
+                    {t("analyticsOverallRate")}: {analytics.overall_response_rate_pct}%
                   </span>
                 </div>
               </div>
@@ -546,7 +567,7 @@ export function TrackerWorkspace({
 
             <CardContent className="space-y-6 pt-5">
               {analytics.sources.length > 0 ? (
-                <div className="space-y-3" role="img" aria-label={TRACKER_STRINGS.analyticsChartLabel}>
+                <div className="space-y-3" role="img" aria-label={t("analyticsChartLabel")}>
                   {analytics.sources.map((row) => {
                     const widthPct = Math.max(0, Math.min(100, row.response_rate_pct));
                     return (
@@ -572,27 +593,17 @@ export function TrackerWorkspace({
               <div
                 tabIndex={0}
                 role="region"
-                aria-label={TRACKER_STRINGS.analyticsTitle}
+                aria-label={t("analyticsTitle")}
                 className="overflow-x-auto rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <table className="w-full min-w-[520px] border-collapse text-left text-[14px]">
                   <thead>
                     <tr className="border-b border-border text-[12px] uppercase tracking-[0.04em] text-text-muted">
-                      <th className="py-2 pr-4 font-medium">
-                        {TRACKER_STRINGS.analyticsTableHeaders.source}
-                      </th>
-                      <th className="py-2 px-3 font-medium">
-                        {TRACKER_STRINGS.analyticsTableHeaders.applied}
-                      </th>
-                      <th className="py-2 px-3 font-medium">
-                        {TRACKER_STRINGS.analyticsTableHeaders.responses}
-                      </th>
-                      <th className="py-2 px-3 font-medium">
-                        {TRACKER_STRINGS.analyticsTableHeaders.rate}
-                      </th>
-                      <th className="py-2 pl-3 font-medium">
-                        {TRACKER_STRINGS.analyticsTableHeaders.sample}
-                      </th>
+                      <th className="py-2 pr-4 font-medium">{t("headerSource")}</th>
+                      <th className="py-2 px-3 font-medium">{t("headerApplied")}</th>
+                      <th className="py-2 px-3 font-medium">{t("headerResponses")}</th>
+                      <th className="py-2 px-3 font-medium">{t("headerRate")}</th>
+                      <th className="py-2 pl-3 font-medium">{t("headerSample")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -606,9 +617,9 @@ export function TrackerWorkspace({
                         </td>
                         <td className="py-2.5 pl-3">
                           {row.small_sample ? (
-                            <Badge variant="warning">{TRACKER_STRINGS.smallSampleBadge}</Badge>
+                            <Badge variant="warning">{t("smallSampleBadge")}</Badge>
                           ) : (
-                            <Badge variant="success">{TRACKER_STRINGS.sufficientSampleBadge}</Badge>
+                            <Badge variant="success">{t("sufficientSampleBadge")}</Badge>
                           )}
                         </td>
                       </tr>
@@ -638,9 +649,9 @@ export function TrackerWorkspace({
                   id="tracker-prep-modal-title"
                   className="text-[18px] font-semibold text-text sm:text-[20px]"
                 >
-                  {TRACKER_STRINGS.prepModalTitle}
+                  {t("prepModalTitle")}
                 </h2>
-                <p className="truncate text-[14px] text-text-muted">
+                <p lang="en" className="truncate text-[14px] text-text-muted">
                   {prepCard.title} · {prepCard.company}
                 </p>
               </div>
@@ -648,12 +659,12 @@ export function TrackerWorkspace({
                 type="button"
                 variant="outline"
                 size="sm"
-                aria-label={TRACKER_STRINGS.closeModalButton}
+                aria-label={t("closeModal")}
                 onClick={() => setPrepCard(null)}
                 className="min-h-[44px] shrink-0"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
-                <span>{TRACKER_STRINGS.closeModalButton}</span>
+                <span>{t("closeModal")}</span>
               </Button>
             </div>
 

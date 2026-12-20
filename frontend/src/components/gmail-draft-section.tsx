@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -70,6 +71,9 @@ export function GmailDraftSection({
   isSubmitted?: boolean;
   onDraftApproved?: () => void;
 }) {
+  const t = useTranslations("applyKit");
+  const tRef = useRef(t);
+  tRef.current = t;
   const [draft, setDraft] = useState<GmailDraftStateResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +124,7 @@ export function GmailDraftSection({
         syncFromState(res.data);
       })
       .catch(() => {
-        if (active) setError("Could not load email draft state.");
+        if (active) setError(tRef.current("gmailLoadErr"));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -161,7 +165,7 @@ export function GmailDraftSection({
         return;
       }
       syncFromState(res.data);
-      toast.success("Email draft prepared and frozen for review.");
+      toast.success(t("gmailPreparedToast"));
     } finally {
       setBusy(false);
     }
@@ -171,15 +175,15 @@ export function GmailDraftSection({
     if (!draft?.payload_hmac_sha256) return;
     setActionError(null);
     if (!confirmedReview) {
-      setActionError("Tick the review confirmation checkbox before approving.");
+      setActionError(t("gmailReviewErr"));
       return;
     }
     if (draft.recipient_unverified && !ackUnverified) {
-      setActionError("Acknowledge the unverified recipient warning before approving.");
+      setActionError(t("gmailUnverifiedErr"));
       return;
     }
     if ((draft.duplicate_recipient_matches ?? []).length > 0 && !ackDuplicate) {
-      setActionError("Acknowledge the cross-job same-recipient notice before approving.");
+      setActionError(t("gmailDuplicateErr"));
       return;
     }
 
@@ -210,7 +214,7 @@ export function GmailDraftSection({
       }
       syncFromState(res.data);
       setApprovalNote("");
-      toast.success("Email draft approved (not sent yet).");
+      toast.success(t("gmailApprovedToast"));
       onDraftApproved?.();
     } finally {
       setBusy(false);
@@ -263,18 +267,15 @@ export function GmailDraftSection({
           <div className="flex flex-wrap items-center gap-2">
             <Mail className="h-4 w-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
             <h3 id="gmail-draft-heading" className="text-[16px] font-semibold text-text">
-              Email application &amp; Open in Gmail
+              {t("gmailHeading")}
             </h3>
             {isApprovedNow ? (
-              <Badge variant="success">Approved (not sent yet)</Badge>
+              <Badge variant="success">{t("gmailApprovedBadge")}</Badge>
             ) : draft.dispatch_status === "prepared" && !dirty ? (
-              <Badge variant="accent">Prepared &amp; frozen</Badge>
+              <Badge variant="accent">{t("gmailPreparedBadge")}</Badge>
             ) : null}
           </div>
-          <p className="text-[12px] leading-[1.45] text-text-muted">
-            Most applications go through employer forms. Use this section only when a posting accepts
-            email applications or when reaching out directly.
-          </p>
+          <p className="text-[12px] leading-[1.45] text-text-muted">{t("gmailSub")}</p>
         </div>
       </div>
 
@@ -282,7 +283,7 @@ export function GmailDraftSection({
       {!draft.recipient_unverified && !dirty && draft.recipient_source === "apply_url_mailto" ? (
         <div className="flex items-start gap-2 rounded-[8px] border border-success/30 bg-success-soft px-3 py-2 text-[12px] text-success-text">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          <span>Recipient extracted directly from the listing&apos;s apply link.</span>
+          <span>{t("gmailVerifiedRecipient")}</span>
         </div>
       ) : (
         <div
@@ -294,10 +295,7 @@ export function GmailDraftSection({
             {(draft.recipient_warnings ?? []).length > 0 ? (
               (draft.recipient_warnings ?? []).map((w, idx) => <p key={idx}>{w}</p>)
             ) : (
-              <p>
-                Unverified recipient address: manually typed emails are not verified. Double-check
-                against the official posting before sending.
-              </p>
+              <p>{t("gmailUnverifiedWarning")}</p>
             )}
           </div>
         </div>
@@ -317,12 +315,12 @@ export function GmailDraftSection({
           <div className="space-y-1">
             <p className="font-medium">
               {draft.same_recipient_blocked
-                ? `Same-recipient cooldown active (${draft.same_recipient_cooldown_days} days): sending/approval to this address is blocked across jobs.`
-                : `You already drafted or contacted this recipient within ${draft.same_recipient_cooldown_days} days:`}
+                ? t("gmailCooldownBlocked", { days: draft.same_recipient_cooldown_days })
+                : t("gmailCooldownWarn", { days: draft.same_recipient_cooldown_days })}
             </p>
             <ul className="list-disc pl-4">
               {(draft.duplicate_recipient_matches ?? []).map((m) => (
-                <li key={m.job_id}>
+                <li key={m.job_id} lang="en">
                   {m.job_title} at {m.company} ({m.status})
                 </li>
               ))}
@@ -334,7 +332,7 @@ export function GmailDraftSection({
       <div className="grid gap-3">
         <div>
           <label htmlFor="gmail-recipient" className="block text-[12px] font-medium text-text">
-            Recipient email (single verified or typed address)
+            {t("gmailRecipientLabel")}
           </label>
           <Input
             id="gmail-recipient"
@@ -352,7 +350,7 @@ export function GmailDraftSection({
 
         <div>
           <label htmlFor="gmail-subject" className="block text-[12px] font-medium text-text">
-            Email subject
+            {t("gmailSubjectLabel")}
           </label>
           <Input
             id="gmail-subject"
@@ -369,7 +367,7 @@ export function GmailDraftSection({
 
         <div>
           <label htmlFor="gmail-body" className="block text-[12px] font-medium text-text">
-            Email body (plain text only, reviewed by you)
+            {t("gmailBodyLabel")}
           </label>
           <textarea
             id="gmail-body"
@@ -404,18 +402,17 @@ export function GmailDraftSection({
                 className="flex cursor-pointer items-center gap-1.5 text-[14px] font-medium text-text"
               >
                 <Paperclip className="h-3.5 w-3.5 text-text-muted" strokeWidth={1.75} aria-hidden="true" />
-                <span>Attach my active resume (optional, off by default)</span>
+                <span>{t("gmailAttachLabel")}</span>
               </label>
               {draft.available_resume ? (
                 <p className="text-[12px] text-text-muted">
-                  Active file: <span className="font-medium text-text">{draft.available_resume.filename}</span>{" "}
-                  ({formatFileSize(draft.available_resume.size_bytes)})
+                  {t("gmailActiveFile", {
+                    filename: draft.available_resume.filename,
+                    size: formatFileSize(draft.available_resume.size_bytes),
+                  })}
                 </p>
               ) : (
-                <p className="text-[12px] text-text-muted">
-                  No uploaded resume binary found. You can still send without an attachment or upload
-                  a resume first.
-                </p>
+                <p className="text-[12px] text-text-muted">{t("gmailNoResumeFile")}</p>
               )}
             </div>
           </div>
@@ -424,10 +421,11 @@ export function GmailDraftSection({
             <div className="flex items-start gap-2 rounded-[6px] border border-success/30 bg-success-soft px-2.5 py-1.5 text-[12px] text-success-text">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               <div className="min-w-0 break-words">
-                Verified attachment locked into approval hash:{" "}
-                <span className="font-medium">{draft.attachment.filename}</span> (
-                {formatFileSize(draft.attachment.size_bytes)}, SHA-256{" "}
-                <code>{draft.attachment.content_sha256.slice(0, 12)}...</code>)
+                {t("gmailVerifiedAttachment", {
+                  filename: draft.attachment.filename,
+                  size: formatFileSize(draft.attachment.size_bytes),
+                  hash: draft.attachment.content_sha256.slice(0, 12),
+                })}
               </div>
             </div>
           ) : null}
@@ -452,7 +450,7 @@ export function GmailDraftSection({
             onClick={() => void handlePrepare()}
             className="min-h-[44px]"
           >
-            {busy ? "Preparing..." : "Prepare & freeze email draft"}
+            {busy ? t("gmailPreparingBtn") : t("gmailPrepareBtn")}
           </Button>
         ) : null}
 
@@ -462,16 +460,13 @@ export function GmailDraftSection({
           rel="noopener noreferrer"
           className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[8px] border border-border bg-surface px-4 py-2 text-[14px] font-medium text-text transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <span>Open in Gmail</span>
+          <span>{t("gmailSendBtn")}</span>
           <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         </a>
       </div>
 
       {liveCompose.truncated ? (
-        <p className="text-[12px] text-text-muted">
-          The body is longer than safe Gmail URL limits; Open in Gmail carries a shortened preview.
-          Copy the full body above if needed, and upload your resume in Gmail if attaching.
-        </p>
+        <p className="text-[12px] text-text-muted">{t("gmailTruncatedNote")}</p>
       ) : null}
 
       {canApprove ? (
@@ -487,7 +482,7 @@ export function GmailDraftSection({
               htmlFor="gmail-confirm-review"
               className="cursor-pointer text-[14px] leading-[1.45] text-text"
             >
-              I reviewed recipient, subject, body, and attachment state ({draft.required_consent_version}).
+              {t("gmailReviewConfirm", { version: draft.required_consent_version })}
             </label>
           </div>
 
@@ -503,7 +498,7 @@ export function GmailDraftSection({
                 htmlFor="gmail-ack-unverified"
                 className="cursor-pointer text-[14px] leading-[1.45] text-warning-text"
               >
-                I verified this manually typed recipient address against the official posting.
+                {t("gmailAckUnverified")}
               </label>
             </div>
           ) : null}
@@ -520,21 +515,21 @@ export function GmailDraftSection({
                 htmlFor="gmail-ack-duplicate"
                 className="cursor-pointer text-[14px] leading-[1.45] text-warning-text"
               >
-                I reviewed the prior draft/contact to this recipient and confirm approving again.
+                {t("gmailAckDuplicate")}
               </label>
             </div>
           ) : null}
 
           <div>
             <label htmlFor="gmail-approval-note" className="block text-[12px] text-text-muted">
-              Approval note (optional, max 300 chars)
+              {t("gmailApprovalNoteLabel")}
             </label>
             <Input
               id="gmail-approval-note"
               value={approvalNote}
               onChange={(e) => setApprovalNote(e.target.value)}
               maxLength={300}
-              placeholder="e.g., Verified recruiter email on company careers FAQ"
+              placeholder={t("gmailApprovalNotePlaceholder")}
               className="mt-1"
             />
           </div>
@@ -545,17 +540,13 @@ export function GmailDraftSection({
             onClick={() => void handleApprove()}
             className="min-h-[44px]"
           >
-            {busy ? "Recording..." : "Approve email payload"}
+            {busy ? t("recordingBtn") : t("gmailApproveBtn")}
           </Button>
         </div>
       ) : null}
 
       {!draft.enable_gmail_send ? (
-        <p className="text-[12px] text-text-muted">
-          Direct Gmail API send is disabled in P2-M6a (OAuth send is deferred to P2-M6b). After
-          opening in Gmail and sending manually, record your submission below using &quot;Mark as
-          applied&quot;.
-        </p>
+        <p className="text-[12px] text-text-muted">{t("gmailDeferredNote")}</p>
       ) : null}
     </section>
   );

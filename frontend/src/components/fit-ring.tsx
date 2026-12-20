@@ -1,3 +1,7 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+
 import { cn } from "@/lib/utils";
 
 export interface FitRingProps {
@@ -10,18 +14,19 @@ export interface FitRingProps {
 function getFitTone(score: number): {
   strokeClass: string;
   textClass: string;
-  label: string;
+  labelKey: "fitHigh" | "fitGood" | "fitLook";
 } {
   if (score >= 75) {
-    return { strokeClass: "stroke-success", textClass: "text-success-text", label: "High fit" };
+    return { strokeClass: "stroke-success", textClass: "text-success-text", labelKey: "fitHigh" };
   }
   if (score >= 50) {
-    return { strokeClass: "stroke-accent", textClass: "text-accent", label: "Good fit" };
+    return { strokeClass: "stroke-accent", textClass: "text-accent", labelKey: "fitGood" };
   }
-  return { strokeClass: "stroke-text-muted", textClass: "text-text-muted", label: "Worth a look" };
+  return { strokeClass: "stroke-text-muted", textClass: "text-text-muted", labelKey: "fitLook" };
 }
 
 export function FitRing({ score, size = "md", showLabel = false, className }: FitRingProps) {
+  const t = useTranslations("matches");
   const clamped = Math.max(0, Math.min(100, Math.round(score)));
   const dim = size === "sm" ? 44 : 56;
   const radius = size === "sm" ? 18 : 23;
@@ -29,6 +34,7 @@ export function FitRing({ score, size = "md", showLabel = false, className }: Fi
   const circumference = 2 * Math.PI * radius;
   const targetOffset = circumference * (1 - clamped / 100);
   const tone = getFitTone(clamped);
+  const label = t(tone.labelKey);
 
   return (
     <div className={cn("inline-flex items-center gap-2.5", className)}>
@@ -36,7 +42,7 @@ export function FitRing({ score, size = "md", showLabel = false, className }: Fi
         className="relative shrink-0"
         style={{ width: dim, height: dim }}
         role="img"
-        aria-label={`Fit score ${clamped} out of 100 (${tone.label})`}
+        aria-label={t("fitScoreAria", { score: clamped, label })}
       >
         <svg width={dim} height={dim} viewBox={`0 0 ${dim} ${dim}`} className="-rotate-90">
           <circle
@@ -72,7 +78,7 @@ export function FitRing({ score, size = "md", showLabel = false, className }: Fi
           {clamped}
         </span>
       </div>
-      {showLabel ? <span className={cn("text-[12px] font-medium", tone.textClass)}>{tone.label}</span> : null}
+      {showLabel ? <span className={cn("text-[12px] font-medium", tone.textClass)}>{label}</span> : null}
     </div>
   );
 }

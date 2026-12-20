@@ -1,5 +1,7 @@
 import { toBcp47Locale } from "@/i18n/config";
 
+export const resolveIntlLocale = toBcp47Locale;
+
 export function formatLocalizedNumber(value: number, locale: string): string {
   return new Intl.NumberFormat(toBcp47Locale(locale), {
     maximumFractionDigits: 0,

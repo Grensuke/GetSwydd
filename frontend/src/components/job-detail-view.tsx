@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { ApplyKitPanel } from "@/components/apply-kit-panel";
@@ -18,8 +19,13 @@ import {
   type MatchDetailPublic,
   type UserJobStatus,
 } from "@/lib/api-client";
+import { formatApiError } from "@/lib/i18n/errors";
 
 export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPublic }) {
+  const t = useTranslations("jobDetail");
+  const tMatches = useTranslations("matches");
+  const tSaved = useTranslations("saved");
+  const tErr = useTranslations("errors");
   const router = useRouter();
   const [detail, setDetail] = useState<MatchDetailPublic>(initialDetail);
   const [busyStatus, setBusyStatus] = useState(false);
@@ -32,11 +38,12 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
     setBusyStatus(false);
 
     if (error || !response.ok) {
-      toast.error(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      toast.error(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
 
-    toast.success("Captured opening deleted.");
+    toast.success(tSaved("deletedCapturedToast"));
     router.push("/matches");
     router.refresh();
   }
@@ -50,7 +57,8 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
     setBusyStatus(false);
 
     if (error || !response.ok || !data) {
-      toast.error(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      toast.error(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
 
@@ -60,10 +68,10 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
       match: prev.match ? { ...prev.match, user_status: data.status } : null,
     }));
 
-    if (nextStatus === "saved") toast.success("Saved to your tracker.");
-    else if (nextStatus === "applied") toast.success("Marked as applied.");
-    else if (nextStatus === "dismissed") toast.success("Opening dismissed.");
-    else toast.success("Updated status.");
+    if (nextStatus === "saved") toast.success(tMatches("savedState"));
+    else if (nextStatus === "applied") toast.success(tMatches("appliedState"));
+    else if (nextStatus === "dismissed") toast.success(tMatches("dismissAction"));
+    else toast.success(tSaved("movedToSavedToast"));
   }
 
   function handleApplyKitStatusSynced(nextStatus: UserJobStatus) {
@@ -80,20 +88,24 @@ export function JobDetailView({ initialDetail }: { initialDetail: MatchDetailPub
         <Button asChild variant="ghost" size="sm" className="min-h-[44px]">
           <Link href="/matches">
             <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-            <span>Back to matches</span>
+            <span>{t("backToMatches")}</span>
           </Link>
         </Button>
 
         <div className="flex flex-wrap items-center gap-2">
           <FlagJobButton jobId={detail.job.id} visibility={detail.job.visibility} />
           <Button asChild variant="ghost" size="sm" className="min-h-[44px]">
-            <Link href="/tracker">Open application tracker</Link>
+            <Link href="/tracker">{t("openTracker")}</Link>
           </Button>
           <Button asChild variant="ghost" size="sm" className="min-h-[44px]">
-            <Link href="/saved">View saved &amp; applied</Link>
+            <Link href="/saved">{t("viewSaved")}</Link>
           </Button>
         </div>
       </div>
+
+      <h1 lang="en" className="sr-only">
+        {detail.job.title} — {detail.job.company}
+      </h1>
 
       <OpportunityDetailPanel
         detail={detail}

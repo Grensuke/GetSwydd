@@ -5,8 +5,10 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useLenis } from "lenis/react";
 import { useReducedMotion } from "motion/react";
+import { useTranslations } from "next-intl";
 import { LogIn } from "lucide-react";
 
+import { LanguageSwitcher } from "@/components/language-switcher";
 import "./hero.css";
 import Heatwave from "./Heatwave";
 import SpecularButton from "./SpecularButton";
@@ -27,10 +29,10 @@ interface TextLineBox {
 }
 
 const NAV_ITEMS = [
-  { href: "#capabilities", label: "Capabilities", hideMobile: true },
-  { href: "#student-journey", label: "How it works", hideMobile: false },
-  { href: "#api-orbit", label: "Sources", hideMobile: true },
-  { href: "#features-faq", label: "FAQ", hideMobile: false },
+  { href: "#capabilities", key: "navCapabilities", hideMobile: true },
+  { href: "#student-journey", key: "navHowItWorks", hideMobile: false },
+  { href: "#api-orbit", key: "navSources", hideMobile: true },
+  { href: "#features-faq", key: "navFaq", hideMobile: false },
 ] as const;
 
 function getEffectiveOpacity(el: HTMLElement, stopAt: HTMLElement): number {
@@ -155,6 +157,8 @@ function drawPaletteChameleonBackdrop(
 }
 
 export function LandingHero() {
+  const t = useTranslations("landing");
+  const tCommon = useTranslations("common");
   const router = useRouter();
   const lenis = useLenis();
   const shouldReduceMotion = useReducedMotion();
@@ -306,6 +310,8 @@ export function LandingHero() {
 
   return (
     <main
+      id="main-content"
+      tabIndex={-1}
       ref={stageRef}
       className={`hero-stage ${chameleonReady ? "hero-stage--chameleon" : ""}`}
     >
@@ -321,9 +327,11 @@ export function LandingHero() {
           spread={tier === "mobile" ? 1.25 : 1.35}
           heat={1}
           speed={1}
-          intro={true}
-          mouseInteraction={true}
-          clickWave={true}
+          intro={tier !== "mobile" && !shouldReduceMotion}
+          paused={tier === "mobile" || Boolean(shouldReduceMotion)}
+          dpr={tier === "mobile" ? 1 : undefined}
+          mouseInteraction={tier !== "mobile"}
+          clickWave={tier !== "mobile"}
           onRender={handleHeatwaveRender}
         />
       </div>
@@ -335,16 +343,16 @@ export function LandingHero() {
         aria-hidden="true"
       />
 
-      {/* Top row: Brand + logo on left, simple landing navbar on right */}
+      {/* Top row: Brand + logo on left, simple landing navbar + language switcher on right */}
       <header className="hero-topbar pointer-events-auto">
         <div className="hero-brand">
-          <span data-chameleon-text className="hero-brand-text">
-            GetSwydd
+          <span data-chameleon-text className="hero-brand-text" lang="en">
+            {tCommon("brandName")}
           </span>
           <Image
             data-chameleon-logo
             src="/Interlocking getSwydd Monogram Logo.png"
-            alt="GetSwydd logo"
+            alt={t("logoAlt")}
             width={1670}
             height={942}
             priority
@@ -353,7 +361,7 @@ export function LandingHero() {
           />
         </div>
 
-        <nav aria-label="Landing navigation" className="hero-nav">
+        <nav aria-label={t("navAriaLabel")} className="hero-nav flex-wrap justify-end">
           {NAV_ITEMS.map((item) => {
             const cls = `hero-nav-link ${item.hideMobile ? "hidden md:inline-flex" : "inline-flex"}`;
             return (
@@ -364,22 +372,25 @@ export function LandingHero() {
                 data-chameleon-text
                 className={cls}
               >
-                {item.label}
+                {t(item.key)}
               </a>
             );
           })}
+          <LanguageSwitcher
+            compact
+            className="ml-1 bg-[#ffffff]/90 text-[#183F60] shadow-xs"
+          />
         </nav>
       </header>
 
       {/* Bottom-left hero copy stack */}
       <div className="hero-bottom-left">
         <h1 data-chameleon-text className="hero-headline-text">
-          {"Evidence-first\njob discovery\nfor students"}
+          {t("heroHeadline")}
         </h1>
 
         <p data-chameleon-text className="hero-subtitle-text">
-          Upload your resume once. GetSwydd pairs line-linked skill proof with official career
-          boards, local semantic ranking, and direct apply links.
+          {t("heroSubtitle")}
         </p>
       </div>
 
@@ -404,8 +415,8 @@ export function LandingHero() {
           proximity={250}
           onClick={handleLoginClick}
         >
-          <LogIn className="h-4 w-4" strokeWidth={1.75} />
-          Get Started
+          <LogIn className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          {t("heroCta")}
         </SpecularButton>
       </div>
     </main>

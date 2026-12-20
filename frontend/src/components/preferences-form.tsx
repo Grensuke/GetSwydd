@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, Bell, Briefcase, MapPin, Plus, Save, X } from "lucide-react";
 import { useState } from "react";
 import { useForm, useWatch, type Resolver } from "react-hook-form";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -64,7 +65,7 @@ export function PreferencesForm({
   timezone = "Asia/Kolkata",
   suggestedGradYear = null,
   enableUnsavedGuard = false,
-  submitLabel = "Save preferences",
+  submitLabel,
   onSaved,
 }: {
   initialPreferences: PreferencesPublic | null;
@@ -74,6 +75,9 @@ export function PreferencesForm({
   submitLabel?: string;
   onSaved?: (updated: PreferencesPublic) => void;
 }) {
+  const t = useTranslations("settings");
+  const tCommon = useTranslations("common");
+  const effectiveSubmitLabel = submitLabel ?? t("prefsSaveBtn");
   const [roleDraft, setRoleDraft] = useState("");
   const [cityDraft, setCityDraft] = useState("");
   const [cityWarning, setCityWarning] = useState<string | null>(null);
@@ -116,7 +120,7 @@ export function PreferencesForm({
     const clean = raw.trim();
     if (!clean) return;
     if (isRemoteKeyword(clean)) {
-      setCityWarning("Use the 'Open to remote' toggle below instead of adding 'Remote' as a city.");
+      setCityWarning(t("prefsCityRemoteWarn"));
       return;
     }
     setCityWarning(null);
@@ -183,7 +187,7 @@ export function PreferencesForm({
     }
 
     form.reset(toFormValues(data));
-    toast.success("Job & notification preferences saved.");
+    toast.success(t("prefsSavedToast"));
     onSaved?.(data);
   }
 
@@ -195,13 +199,11 @@ export function PreferencesForm({
             <div>
               <CardTitle as="h2" className="flex items-center gap-2 text-[18px]">
                 <Briefcase className="h-5 w-5 text-accent" strokeWidth={1.75} />
-                Job matching &amp; digest preferences
+                {t("prefsCardTitle")}
               </CardTitle>
-              <CardDescription className="mt-1">
-                Customize target roles, preferred Indian cities, compensation floors, and digest timing.
-              </CardDescription>
+              <CardDescription className="mt-1">{t("prefsCardDesc")}</CardDescription>
             </div>
-            {form.formState.isDirty ? <Badge variant="accent">Unsaved changes</Badge> : null}
+            {form.formState.isDirty ? <Badge variant="accent">{t("prefsUnsavedBadge")}</Badge> : null}
           </div>
         </CardHeader>
 
@@ -209,7 +211,7 @@ export function PreferencesForm({
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
             {/* Opportunity types */}
             <div className="space-y-2">
-              <p className="text-[14px] font-medium text-text">Opportunity types</p>
+              <p className="text-[14px] font-medium text-text">{t("prefsOppTypes")}</p>
               <div className="flex flex-wrap gap-2">
                 {(["internship", "job"] as const).map((kind) => {
                   const selected = oppTypes.includes(kind);
@@ -226,7 +228,7 @@ export function PreferencesForm({
                           : "border-border bg-surface text-text-muted hover:text-text",
                       )}
                     >
-                      {kind === "internship" ? "Internships" : "Full-time jobs"}
+                      {kind === "internship" ? t("prefsInternships") : t("prefsFullTime")}
                     </button>
                   );
                 })}
@@ -241,13 +243,13 @@ export function PreferencesForm({
             {/* Desired Roles */}
             <div className="space-y-2.5">
               <label htmlFor="pref-role-input" className="block text-[14px] font-medium text-text">
-                Target roles ({desiredRoles.length}/15)
+                {t("prefsTargetRoles", { count: desiredRoles.length })}
               </label>
               <div className="flex gap-2">
                 <Input
                   id="pref-role-input"
                   value={roleDraft}
-                  placeholder="e.g. Backend Engineer Intern"
+                  placeholder={t("prefsRolePlaceholder")}
                   onChange={(e) => setRoleDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
@@ -256,9 +258,9 @@ export function PreferencesForm({
                     }
                   }}
                 />
-                <Button type="button" variant="outline" onClick={() => addRole(roleDraft)}>
+                <Button type="button" variant="outline" onClick={() => addRole(roleDraft)} className="min-h-[44px]">
                   <Plus className="h-4 w-4" strokeWidth={1.75} />
-                  Add
+                  {t("prefsAddBtn")}
                 </Button>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -269,6 +271,7 @@ export function PreferencesForm({
                     <button
                       key={role}
                       type="button"
+                      lang="en"
                       onClick={() => addRole(role)}
                       className="rounded-full border border-border bg-surface-muted px-2.5 py-1 text-[12px] text-text-muted hover:border-accent hover:text-text cursor-pointer"
                     >
@@ -282,12 +285,13 @@ export function PreferencesForm({
                   {desiredRoles.map((role) => (
                     <span
                       key={role}
+                      lang="en"
                       className="inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent-soft px-3 py-1 text-[12px] font-medium text-accent"
                     >
                       {role}
                       <button
                         type="button"
-                        aria-label={`Remove role ${role}`}
+                        aria-label={t("prefsRemoveRoleAria", { role })}
                         onClick={() =>
                           form.setValue(
                             "desired_roles",
@@ -313,7 +317,7 @@ export function PreferencesForm({
                   className="flex items-center gap-1.5 text-[14px] font-medium text-text"
                 >
                   <MapPin className="h-4 w-4 text-accent" strokeWidth={1.75} />
-                  Preferred cities ({locations.length}/15)
+                  {t("prefsCities", { count: locations.length })}
                 </label>
 
                 <button
@@ -328,7 +332,9 @@ export function PreferencesForm({
                       : "border-border bg-surface-muted text-text-muted",
                   )}
                 >
-                  <span>Open to remote: {remoteOk ? "Yes" : "No"}</span>
+                  <span>
+                    {t("prefsRemoteSwitch", { answer: remoteOk ? t("prefsYes") : t("prefsNo") })}
+                  </span>
                 </button>
               </div>
 
@@ -336,7 +342,7 @@ export function PreferencesForm({
                 <Input
                   id="pref-city-input"
                   value={cityDraft}
-                  placeholder="Add city (e.g. Bengaluru, Hyderabad, Pune)"
+                  placeholder={t("prefsCityPlaceholder")}
                   onChange={(e) => {
                     setCityDraft(e.target.value);
                     if (cityWarning) setCityWarning(null);
@@ -348,9 +354,9 @@ export function PreferencesForm({
                     }
                   }}
                 />
-                <Button type="button" variant="outline" onClick={() => addCity(cityDraft)}>
+                <Button type="button" variant="outline" onClick={() => addCity(cityDraft)} className="min-h-[44px]">
                   <Plus className="h-4 w-4" strokeWidth={1.75} />
-                  Add
+                  {t("prefsAddBtn")}
                 </Button>
               </div>
 
@@ -368,6 +374,7 @@ export function PreferencesForm({
                     <button
                       key={city}
                       type="button"
+                      lang="en"
                       onClick={() => addCity(city)}
                       className="rounded-full border border-border bg-surface-muted px-2.5 py-1 text-[12px] text-text-muted hover:border-accent hover:text-text cursor-pointer"
                     >
@@ -382,12 +389,13 @@ export function PreferencesForm({
                   {locations.map((city) => (
                     <span
                       key={city}
+                      lang="en"
                       className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-muted px-3 py-1 text-[12px] font-medium text-text"
                     >
                       {city}
                       <button
                         type="button"
-                        aria-label={`Remove city ${city}`}
+                        aria-label={t("prefsRemoveCityAria", { city })}
                         onClick={() =>
                           form.setValue(
                             "locations",
@@ -409,7 +417,7 @@ export function PreferencesForm({
             <div className="grid items-end gap-4 border-t border-border pt-5 sm:grid-cols-3">
               <div className="space-y-1.5">
                 <label htmlFor="pref-min-stipend" className="block text-[14px] font-medium text-text">
-                  Min monthly stipend (₹)
+                  {t("prefsMinStipend")}
                 </label>
                 <Input
                   id="pref-min-stipend"
@@ -427,7 +435,7 @@ export function PreferencesForm({
 
               <div className="space-y-1.5">
                 <label htmlFor="pref-min-salary" className="block text-[14px] font-medium text-text">
-                  Min annual salary (₹)
+                  {t("prefsMinSalary")}
                 </label>
                 <Input
                   id="pref-min-salary"
@@ -445,7 +453,7 @@ export function PreferencesForm({
 
               <div className="space-y-1.5">
                 <label htmlFor="pref-grad-year" className="block text-[14px] font-medium text-text">
-                  Graduation year
+                  {t("prefsGradYear")}
                 </label>
                 <Input
                   id="pref-grad-year"
@@ -467,13 +475,13 @@ export function PreferencesForm({
               <div className="flex items-center gap-2">
                 <Bell className="h-4 w-4 text-accent" strokeWidth={1.75} />
                 <h3 className="text-[15px] font-semibold text-text">
-                  Alerts, digest &amp; reminder rules
+                  {t("prefsAlertsHeading")}
                 </h3>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <p className="text-[13px] font-medium text-text">Notification channels</p>
+                  <p className="text-[13px] font-medium text-text">{t("prefsChannels")}</p>
                   <div className="flex flex-wrap gap-2">
                     {(["inapp", "email"] as const).map((ch) => {
                       const active = channels.includes(ch);
@@ -490,7 +498,7 @@ export function PreferencesForm({
                               : "border-border bg-surface text-text-muted",
                           )}
                         >
-                          {ch === "inapp" ? "In-app inbox" : "Email digest"}
+                          {ch === "inapp" ? t("prefsInapp") : t("prefsEmailDigest")}
                         </button>
                       );
                     })}
@@ -499,7 +507,7 @@ export function PreferencesForm({
 
                 <div className="space-y-1.5">
                   <label htmlFor="pref-digest-time" className="block text-[13px] font-medium text-text">
-                    Daily digest time ({timezone})
+                    {t("prefsDigestTime", { tz: timezone })}
                   </label>
                   <Input
                     id="pref-digest-time"
@@ -511,7 +519,7 @@ export function PreferencesForm({
               </div>
 
               <div className="space-y-2">
-                <p className="text-[13px] font-medium text-text">Deadline reminders</p>
+                <p className="text-[13px] font-medium text-text">{t("prefsReminders")}</p>
                 <div className="flex flex-wrap gap-2">
                   {REMINDER_DAY_OPTIONS.map((day) => {
                     const active = reminderDays.includes(day);
@@ -528,7 +536,7 @@ export function PreferencesForm({
                             : "border-border bg-surface text-text-muted",
                         )}
                       >
-                        T-{day} {day === 1 ? "day" : "days"}
+                        {t("prefsReminderDay", { days: day })}
                       </button>
                     );
                   })}
@@ -538,7 +546,7 @@ export function PreferencesForm({
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label htmlFor="pref-quiet-start" className="block text-[13px] font-medium text-text">
-                    Quiet hours start (optional)
+                    {t("prefsQuietStart")}
                   </label>
                   <Input
                     id="pref-quiet-start"
@@ -549,7 +557,7 @@ export function PreferencesForm({
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor="pref-quiet-end" className="block text-[13px] font-medium text-text">
-                    Quiet hours end (optional)
+                    {t("prefsQuietEnd")}
                   </label>
                   <Input
                     id="pref-quiet-end"
@@ -578,7 +586,7 @@ export function PreferencesForm({
 
             <Button type="submit" disabled={saving} className="min-h-[44px]">
               <Save className="h-4 w-4" strokeWidth={1.75} />
-              {saving ? "Saving..." : submitLabel}
+              {saving ? tCommon("saving") : effectiveSubmitLabel}
             </Button>
           </form>
         </CardContent>

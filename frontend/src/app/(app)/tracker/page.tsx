@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 
 import { SessionUnavailable } from "@/components/session-unavailable";
 import { TrackerWorkspace } from "@/components/tracker-workspace";
@@ -9,10 +10,11 @@ import {
 } from "@/lib/server-auth";
 
 export default async function TrackerPage() {
-  const [{ user, needsRefresh, temporaryError }, boardState, analyticsState] = await Promise.all([
+  const [{ user, needsRefresh, temporaryError }, boardState, analyticsState, t] = await Promise.all([
     getServerSession(),
     getServerTrackerData(),
     getServerTrackerAnalytics(),
+    getTranslations("tracker"),
   ]);
 
   if (temporaryError) {
@@ -30,9 +32,7 @@ export default async function TrackerPage() {
       initialBoard={boardState.data}
       initialAnalytics={analyticsState.data}
       initialErrorMessage={
-        boardState.errorStatus
-          ? "Could not load your application tracker right now. Click Retry to reload."
-          : null
+        boardState.errorStatus ? t("serverLoadError") : null
       }
     />
   );

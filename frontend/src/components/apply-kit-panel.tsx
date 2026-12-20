@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -36,11 +37,11 @@ export interface ApplyKitPanelProps {
   onUserStatusSynced?: (nextStatus: UserJobStatus) => void;
 }
 
-const CATEGORY_LABELS: Record<ApplyChecklistItem["category"], string> = {
-  profile: "Confirmed profile",
-  contact_and_logistics: "Contact & application logistics",
-  links: "Links & portfolio",
-  custom_qa: "Reusable custom Q&A (encrypted, zero-AI)",
+const CATEGORY_KEY_MAP: Record<ApplyChecklistItem["category"], "catProfile" | "catContact" | "catLinks" | "catCustomQa"> = {
+  profile: "catProfile",
+  contact_and_logistics: "catContact",
+  links: "catLinks",
+  custom_qa: "catCustomQa",
 };
 
 const CATEGORY_ORDER: ApplyChecklistItem["category"][] = [
@@ -51,6 +52,9 @@ const CATEGORY_ORDER: ApplyChecklistItem["category"][] = [
 ];
 
 export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps) {
+  const t = useTranslations("applyKit");
+  const tCommon = useTranslations("common");
+  const locale = useLocale();
   const [kit, setKit] = useState<ApplyKitResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -118,12 +122,12 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
       if (!checkedKeys.includes(item.key)) {
         setCheckedKeys((prev) => [...prev, item.key]);
       }
-      toast.success(`Copied ${item.label}.`);
+      toast.success(t("copiedItemToast", { label: item.label }));
       setTimeout(() => {
         setCopiedKey((curr) => (curr === item.key ? null : curr));
       }, 2000);
     } catch {
-      toast.error("Clipboard copy was blocked by your browser.");
+      toast.error(t("clipboardBlockedToast"));
     }
   }
 
@@ -152,13 +156,13 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
     }
     setKit(data);
     syncFormFromKit(data);
-    toast.success(nextStatus === "awaiting_approval" ? "Apply Kit marked ready for review." : "Checklist draft saved.");
+    toast.success(nextStatus === "awaiting_approval" ? t("readyReviewToast") : t("draftSavedToast"));
   }
 
   async function handleMarkApplied() {
     if (!kit) return;
     if (!confirmedReview) {
-      setActionError("Tick the confirmation box first to verify you reviewed and submitted.");
+      setActionError(t("tickConfirmError"));
       return;
     }
     setBusyAction(true);
@@ -185,7 +189,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
     syncFormFromKit(data);
     setSubmissionNote("");
     onUserStatusSynced?.("applied");
-    toast.success("Application marked as applied and approval log recorded.");
+    toast.success(t("markedAppliedToast"));
   }
 
   async function handleUndoApplied() {
@@ -207,7 +211,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
     setKit(data);
     syncFormFromKit(data);
     onUserStatusSynced?.("saved");
-    toast.success("Application reverted to draft and undo event appended.");
+    toast.success(t("undoneAppliedToast"));
   }
 
   const safeApplyHref = getSafeExternalUrl(kit?.apply_url);
@@ -221,28 +225,25 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
           <div>
             <CardTitle as="h2" className="flex items-center gap-2 text-[20px]">
               <ClipboardCheck className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />
-              <span>Apply Kit checklist</span>
+              <span>{t("sectionTitle")}</span>
             </CardTitle>
-            <CardDescription className="mt-1">
-              Copy verified profile and encrypted Apply Kit fields directly into the official
-              application form, then confirm manually. Zero AI calls are used here.
-            </CardDescription>
+            <CardDescription className="mt-1">{t("sectionSubtitle")}</CardDescription>
           </div>
           <Badge variant={isSubmitted ? "success" : appStatus === "awaiting_approval" ? "warning" : "neutral"}>
             {isSubmitted
-              ? "Applied"
+              ? t("statusApplied")
               : appStatus === "awaiting_approval"
-                ? "Ready for review"
+                ? t("statusReady")
                 : appStatus === "draft"
-                  ? "Draft"
-                  : "Not started"}
+                  ? t("statusDraft")
+                  : t("statusNotStarted")}
           </Badge>
         </div>
       </CardHeader>
 
       <CardContent className="space-y-5">
         {loading ? (
-          <div className="space-y-3" aria-label="Loading apply kit">
+          <div className="space-y-3" aria-label={t("loadingAria")}>
             <Skeleton className="h-12 w-full" />
             <Skeleton className="h-28 w-full" />
             <Skeleton className="h-20 w-full" />
@@ -260,9 +261,11 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 <span>
-                  Encrypted fields ({(kit.undecipherable_fields ?? []).join(", ")}) could not be decrypted.{" "}
+                  {t("encryptedFieldsErr", {
+                    fields: (kit.undecipherable_fields ?? []).join(", "),
+                  })}{" "}
                   <Link href="/settings#application-answers" className="font-medium underline">
-                    Re-enter in Settings
+                    {t("reenterSettings")}
                   </Link>
                   .
                 </span>
@@ -272,38 +275,33 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
             {/* Apply destination strip */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-border bg-bg p-3.5">
               <div className="space-y-0.5 text-[14px]">
-                <div className="font-medium text-text">
+                <div lang="en" className="font-medium text-text">
                   {kit.job_title} &middot; {kit.company}
                 </div>
                 <div className="text-[12px] text-text-muted">
-                  Guided submission tier &middot; Review &amp; submit manually on the official page
+                  {t("guidedSubmissionMeta")}
                 </div>
               </div>
               {safeApplyHref ? (
                 <Button asChild variant="outline" size="sm" className="min-h-[44px]">
                   <a href={safeApplyHref} target="_blank" rel="noopener noreferrer">
-                    <span>Open official apply page</span>
+                    <span>{t("openOfficialPage")}</span>
                     <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   </a>
                 </Button>
               ) : (
-                <span className="text-[12px] text-text-muted">
-                  No apply link saved &mdash; submit directly where you found this opening.
-                </span>
+                <span className="text-[12px] text-text-muted">{t("noApplyLinkSaved")}</span>
               )}
             </div>
 
             {!kit.answers_configured ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-border bg-surface-subtle p-3 text-[14px]">
-                <span className="text-text-muted">
-                  Add your phone, mailing address, notice period, and custom Q&amp;A once to reuse
-                  them across every job.
-                </span>
+                <span className="text-text-muted">{t("answersBannerText")}</span>
                 <Link
                   href="/settings#application-answers"
                   className="font-medium text-accent underline underline-offset-2"
                 >
-                  Configure in Settings
+                  {t("configureInSettings")}
                 </Link>
               </div>
             ) : null}
@@ -316,7 +314,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                 return (
                   <section key={category} className="space-y-2">
                     <h3 className="text-[14px] font-semibold text-text">
-                      {CATEGORY_LABELS[category]}
+                      {t(CATEGORY_KEY_MAP[category])}
                     </h3>
                     <div className="divide-y divide-border rounded-[10px] border border-border bg-bg">
                       {group.map((item) => {
@@ -334,7 +332,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                                 disabled={isSubmitted || item.is_missing}
                                 onCheckedChange={(val) => handleToggleChecked(item.key, val === true)}
                                 className="mt-1"
-                                aria-label={`Mark ${item.label} copied`}
+                                aria-label={t("markCopiedAria", { label: item.label })}
                               />
                               <div className="min-w-0 flex-1">
                                 <label
@@ -346,7 +344,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                                     <Lock
                                       className="h-3 w-3 text-accent"
                                       strokeWidth={1.75}
-                                      aria-label="Encrypted sensitive field"
+                                      aria-label={t("encryptedSensitiveAria")}
                                     />
                                   ) : null}
                                 </label>
@@ -356,16 +354,16 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                                   </p>
                                 ) : (
                                   <p className="mt-0.5 text-[12px] text-text-muted">
-                                    Not filled yet &mdash;{" "}
+                                    {t("notFilledYet")}{" "}
                                     {item.fix_path ? (
                                       <Link
                                         href={item.fix_path}
                                         className="font-medium text-accent underline underline-offset-2"
                                       >
-                                        Add details
+                                        {t("addDetails")}
                                       </Link>
                                     ) : (
-                                      "optional"
+                                      tCommon("optional")
                                     )}
                                   </p>
                                 )}
@@ -378,7 +376,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                                 variant="outline"
                                 size="sm"
                                 onClick={() => void handleCopy(item)}
-                                aria-label={`Copy ${item.label}`}
+                                aria-label={t("copyAria", { label: item.label })}
                                 className="min-h-[44px] shrink-0"
                               >
                                 {isCopied ? (
@@ -386,7 +384,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                                 ) : (
                                   <Copy className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                                 )}
-                                <span>{isCopied ? "Copied" : "Copy"}</span>
+                                <span>{isCopied ? t("copiedBtn") : t("copyBtn")}</span>
                               </Button>
                             ) : null}
                           </div>
@@ -401,7 +399,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
             {/* Student Cover Note */}
             <div className="space-y-2 border-t border-border pt-4">
               <label htmlFor="apply-cover-note" className="block text-[14px] font-medium text-text">
-                Personal application note (optional, never sent to AI)
+                {t("coverNoteLabel")}
               </label>
               <textarea
                 id="apply-cover-note"
@@ -410,7 +408,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                 value={coverNote}
                 onChange={(e) => setCoverNote(e.target.value)}
                 maxLength={4000}
-                placeholder="Write or paste a tailored introduction before submitting on the official site."
+                placeholder={t("coverNotePlaceholder")}
                 className="w-full rounded-[8px] border border-border bg-bg px-3 py-2 text-[14px] text-text placeholder:text-text-muted disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
               {!isSubmitted ? (
@@ -423,7 +421,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                     onClick={() => void handleSaveDraft("draft")}
                     className="min-h-[44px]"
                   >
-                    Save draft
+                    {t("saveDraftBtn")}
                   </Button>
                   <Button
                     type="button"
@@ -433,7 +431,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                     onClick={() => void handleSaveDraft("awaiting_approval")}
                     className="min-h-[44px]"
                   >
-                    Mark ready for review
+                    {t("markReadyBtn")}
                   </Button>
                 </div>
               ) : null}
@@ -471,20 +469,19 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                     htmlFor="apply-confirm-review"
                     className="cursor-pointer text-[14px] leading-[1.45] text-text"
                   >
-                    I reviewed my details, submitted my application on the official page, and want to
-                    record confirmation ({kit.required_consent_version}).
+                    {t("confirmReviewText", { version: kit.required_consent_version })}
                   </label>
                 </div>
 
                 <div>
                   <label htmlFor="apply-submit-note" className="block text-[12px] text-text-muted">
-                    Submission note (optional, max 300 chars)
+                    {t("submissionNoteLabel")}
                   </label>
                   <Input
                     id="apply-submit-note"
                     value={submissionNote}
                     onChange={(e) => setSubmissionNote(e.target.value)}
-                    placeholder="e.g., Submitted via Greenhouse portal with resume v3"
+                    placeholder={t("submissionNotePlaceholder")}
                     maxLength={300}
                     className="mt-1"
                   />
@@ -497,7 +494,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                   className="min-h-[44px]"
                 >
                   <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span>{busyAction ? "Recording..." : "Mark as applied"}</span>
+                  <span>{busyAction ? t("recordingBtn") : t("markSubmittedBtn")}</span>
                 </Button>
               </div>
             ) : (
@@ -505,7 +502,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-[14px] font-semibold text-success-text">
                     <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                    <span>Recorded as applied</span>
+                    <span>{t("recordedAppliedBadge")}</span>
                   </div>
                   <Button
                     type="button"
@@ -516,20 +513,20 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                     className="min-h-[44px]"
                   >
                     <RotateCcw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                    <span>Undo mark as applied</span>
+                    <span>{t("undoAppliedBtn")}</span>
                   </Button>
                 </div>
 
                 {showUndoForm ? (
                   <div className="space-y-2 rounded-[8px] border border-border bg-surface p-3">
                     <label htmlFor="apply-undo-reason" className="block text-[12px] text-text-muted">
-                      Reason (appends a new undo event to the approval log; history is preserved)
+                      {t("undoReasonLabel")}
                     </label>
                     <Input
                       id="apply-undo-reason"
                       value={undoReason}
                       onChange={(e) => setUndoReason(e.target.value)}
-                      placeholder="e.g., Need to update portfolio link before finishing submission"
+                      placeholder={t("undoReasonPlaceholder")}
                       maxLength={300}
                     />
                     <div className="flex gap-2">
@@ -540,7 +537,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                         onClick={() => void handleUndoApplied()}
                         className="min-h-[44px]"
                       >
-                        Confirm undo
+                        {t("confirmUndoBtn")}
                       </Button>
                       <Button
                         type="button"
@@ -550,7 +547,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                         onClick={() => setShowUndoForm(false)}
                         className="min-h-[44px]"
                       >
-                        Cancel
+                        {tCommon("cancel")}
                       </Button>
                     </div>
                   </div>
@@ -563,7 +560,7 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
               <section className="space-y-2 border-t border-border pt-4">
                 <h3 className="flex items-center gap-1.5 text-[14px] font-semibold text-text">
                   <History className="h-4 w-4 text-text-muted" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Approval &amp; confirmation log (append-only)</span>
+                  <span>{t("approvalLogHeading")}</span>
                 </h3>
                 <ul className="space-y-2 text-[12px] text-text-muted">
                   {(kit.approval_logs ?? []).map((lg) => (
@@ -574,22 +571,22 @@ export function ApplyKitPanel({ jobId, onUserStatusSynced }: ApplyKitPanelProps)
                       <div className="flex flex-wrap items-center justify-between gap-2 text-text">
                         <span className="font-medium">
                           {lg.event_type === "manual_applied_confirmation"
-                            ? "Marked as applied"
+                            ? t("eventMarkedApplied")
                             : lg.event_type === "manual_applied_undone"
-                              ? "Mark-as-applied undone"
+                              ? t("eventUndoneApplied")
                               : lg.event_type === "gmail_send_approved"
-                                ? "Email draft approved (not sent yet)"
+                                ? t("eventGmailApproved")
                                 : lg.event_type === "gmail_send_succeeded"
-                                  ? "Sent via Gmail"
+                                  ? t("eventGmailSent")
                                   : lg.event_type === "gmail_send_failed"
-                                    ? "Gmail send failed"
+                                    ? t("eventGmailFailed")
                                     : lg.event_type}
                         </span>
-                        <span>{formatTimestampIst(lg.approved_at)}</span>
+                        <span>{formatTimestampIst(lg.approved_at, locale)}</span>
                       </div>
                       <div className="mt-1 font-mono text-[12px] text-text-muted">
-                        HMAC: {lg.payload_hmac_sha256.slice(0, 16)}&hellip; &middot; Consent:{" "}
-                        {lg.explicit_consent_version}
+                        HMAC: {lg.payload_hmac_sha256.slice(0, 16)}&hellip; &middot;{" "}
+                        {t("consentPrefix", { version: lg.explicit_consent_version })}
                       </div>
                       {lg.note ? <p className="mt-1 text-text">{lg.note}</p> : null}
                     </li>

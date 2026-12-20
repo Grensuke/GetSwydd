@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 
 import { OnboardingStepper } from "@/components/onboarding-stepper";
 import { SessionUnavailable } from "@/components/session-unavailable";
@@ -21,22 +22,20 @@ export default async function OnboardingPage() {
     redirect("/login");
   }
 
-  const [{ resumes, activeDetail }, profileWorkspace, preferences] = await Promise.all([
+  const [{ resumes, activeDetail }, profileWorkspace, preferences, t] = await Promise.all([
     getServerResumesState(),
     getServerProfileWorkspace(),
     getServerPreferences(),
+    getTranslations("onboardingPage"),
   ]);
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
-          Resume upload &amp; onboarding
+          {t("pageTitle")}
         </h1>
-        <p className="mt-1 text-[16px] text-text-muted">
-          Upload your PDF or Word (.docx) resume, inspect extracted skills, confirm your profile, and
-          set matching preferences.
-        </p>
+        <p className="mt-1 text-[16px] text-text-muted">{t("pageSubtitle")}</p>
       </div>
       <OnboardingStepper
         initialResumes={resumes}

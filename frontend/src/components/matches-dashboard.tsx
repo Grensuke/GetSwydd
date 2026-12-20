@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import {
   type CSSProperties,
   type FormEvent,
@@ -36,7 +37,7 @@ import {
   type MatchListResponse,
   type MatchRunPublic,
 } from "@/lib/api-client";
-import { SEARCH_STRINGS } from "@/lib/i18n/search-strings";
+import { formatApiError } from "@/lib/i18n/errors";
 import { formatPriorityMeta, formatTimestampIst } from "@/lib/job-format";
 
 export interface MatchesDashboardProps {
@@ -58,11 +59,11 @@ const TERMINAL_RUN_STATUSES = new Set<MatchRunPublic["status"]>([
 
 const GRAINIENT_COLORS = ["#ffffff", "#b9e3df", "#65bed0", "#277ea3", "#183f60"];
 
-function getTimeGreeting(): string {
+function getTimeGreetingPeriod(): "morning" | "afternoon" | "evening" {
   const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 17) return "Good afternoon";
-  return "Good evening";
+  if (hour < 12) return "morning";
+  if (hour < 17) return "afternoon";
+  return "evening";
 }
 
 function subscribeNoop(): () => void {
@@ -155,8 +156,23 @@ export function MatchesDashboard({
   initialMatches,
   initialErrorMessage = null,
 }: MatchesDashboardProps) {
+  const t = useTranslations("dashboard");
+  const tSearch = useTranslations("search");
+  const tCommon = useTranslations("common");
+  const tErr = useTranslations("errors");
+  const locale = useLocale();
   const router = useRouter();
-  const greeting = useSyncExternalStore(subscribeNoop, getTimeGreeting, () => "Good morning");
+  const greetingPeriod = useSyncExternalStore(
+    subscribeNoop,
+    getTimeGreetingPeriod,
+    () => "morning" as const,
+  );
+  const greeting =
+    greetingPeriod === "morning"
+      ? t("greetingMorning")
+      : greetingPeriod === "afternoon"
+        ? t("greetingAfternoon")
+        : t("greetingEvening");
   const [feed, setFeed] = useState<MatchListResponse | null>(initialMatches);
   const [feedError, setFeedError] = useState<string | null>(initialErrorMessage);
   const [searchQuery, setSearchQuery] = useState("");
@@ -208,7 +224,7 @@ export function MatchesDashboard({
       }
     }
 
-    const sidebar = document.querySelector('aside[aria-label="Primary navigation"]');
+    const sidebar = document.querySelector("aside");
     const observer = sidebar ? new MutationObserver(() => syncBadgeFromDom()) : null;
     if (sidebar && observer) {
       observer.observe(sidebar, { childList: true, subtree: true, characterData: true });
@@ -260,7 +276,8 @@ export function MatchesDashboard({
     if (!isMountedRef.current) return;
 
     if (error || !response.ok || !data) {
-      setFeedError(extractApiError(error, response.status).message);
+      const parsed = extractApiError(error, response.status);
+      setFeedError(tErr(formatApiError(parsed.code, response.status)));
       return;
     }
 
@@ -268,7 +285,7 @@ export function MatchesDashboard({
     if (data.latest_run) {
       setRefreshRun(data.latest_run);
     }
-  }, []);
+  }, [tErr]);
 
   const waitAndPollRun = useCallback(
     async (runId: string) => {
@@ -280,7 +297,7 @@ export function MatchesDashboard({
 
         if (error || !response.ok || !data) {
           setIsRefreshing(false);
-          toast.error("Unable to check match refresh status. Please reload in a moment.", {
+          toast.error(t("refreshFailedToast"), {
             id: "match-refresh",
           });
           return;
@@ -291,18 +308,21 @@ export function MatchesDashboard({
           setIsRefreshing(false);
           await fetchMatches();
           if (data.status === "failed") {
-            toast.error(data.error_message || "Match refresh failed. Existing matches were kept.", {
+            toast.error(data.error_message || t("refreshFailedFallback"), {
               id: "match-refresh",
             });
           } else if (data.status === "skipped_locked") {
-            toast.success("A match refresh is already running in the background.", {
+            toast.success(t("refreshRunningToast"), {
               id: "match-refresh",
             });
           } else {
             toast.success(
               data.llm_unavailable_reason
-                ? `Updated ${data.passed_filter} matches (${data.llm_unavailable_reason}).`
-                : `Refreshed ${data.passed_filter} matching openings.`,
+                ? t("refreshUpdatedDegraded", {
+                    count: data.passed_filter,
+                    reason: data.llm_unavailable_reason,
+                  })
+                : t("refreshDoneToast", { count: data.passed_filter }),
               { id: "match-refresh" },
             );
           }
@@ -314,7 +334,7 @@ export function MatchesDashboard({
         });
       }
     },
-    [fetchMatches],
+    [fetchMatches, t],
   );
 
   useEffect(() => {
@@ -334,11 +354,12 @@ export function MatchesDashboard({
 
     if (error || !response.ok || !data) {
       setIsRefreshing(false);
-      toast.error(extractApiError(error, response.status).message, { id: "match-refresh" });
+      const parsed = extractApiError(error, response.status);
+      toast.error(tErr(formatApiError(parsed.code, response.status)), { id: "match-refresh" });
       return;
     }
 
-    toast.loading("Refreshing your matches in the background...", { id: "match-refresh" });
+    toast.loading(t("refreshBackgroundToast"), { id: "match-refresh" });
     await waitAndPollRun(data.run_id);
   }
 
@@ -374,7 +395,7 @@ export function MatchesDashboard({
     [rawItems],
   );
 
-  const lastRunStamp = formatTimestampIst(refreshRun?.finished_at ?? refreshRun?.started_at);
+  const lastRunStamp = formatTimestampIst(refreshRun?.finished_at ?? refreshRun?.started_at, locale);
 
   // Subtle non-counter entrance for greeting & bento tiles
   useEffect(() => {
@@ -424,15 +445,15 @@ export function MatchesDashboard({
 
   const alertsSublabel =
     unreadCount !== null && unreadCount > 0
-      ? `${unreadCount > 99 ? "99+" : unreadCount} unread`
-      : "Deadlines and new matches";
+      ? t("tileAlertsUnread", { count: unreadCount })
+      : t("tileAlertsDefault");
   const alertsBadge =
     unreadCount !== null && unreadCount > 0 ? (unreadCount > 99 ? "99+" : String(unreadCount)) : null;
 
   return (
     <section
       ref={heroContainerRef}
-      aria-label="Pool overview dashboard"
+      aria-label={t("poolOverviewAria")}
       className="relative isolate flex flex-col justify-between gap-2.5 overflow-hidden rounded-[var(--dash-radius)] border border-border/80 bg-surface p-[var(--dash-pad)] shadow-[var(--shadow-float)] md:h-full md:min-h-0"
     >
       {/* Grainient WebGL2 shader inheriting panel radius cleanly without edge halo */}
@@ -460,7 +481,7 @@ export function MatchesDashboard({
             className="glass flex h-12 w-full items-center gap-2 rounded-full pl-4 pr-1.5 transition-[border-color,box-shadow] duration-200 focus-within:border-white/60 focus-within:shadow-[0_0_0_3px_rgba(255,255,255,0.22),0_18px_36px_-10px_rgba(4,18,32,0.55)] lg:col-start-2 lg:row-start-1 lg:w-[410px] lg:max-w-full lg:justify-self-end"
           >
             <label htmlFor="dashboard-pool-search" className="sr-only">
-              {SEARCH_STRINGS.searchFormLabel}
+              {tSearch("searchFormLabel")}
             </label>
             <Search className="h-4 w-4 shrink-0 text-white/90" strokeWidth={2} aria-hidden="true" />
             <input
@@ -469,7 +490,7 @@ export function MatchesDashboard({
               type="search"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder={SEARCH_STRINGS.searchInputPlaceholder}
+              placeholder={tSearch("searchInputPlaceholder")}
               maxLength={400}
               className="w-full min-w-0 appearance-none bg-transparent text-[13.5px] text-white placeholder:text-white/80 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
             />
@@ -478,14 +499,14 @@ export function MatchesDashboard({
               disabled={!searchQuery.trim()}
               className="glass-btn glass-btn-primary min-h-[34px] shrink-0 px-3.5 py-1 text-[12px]"
             >
-              {SEARCH_STRINGS.searchSubmitButton}
+              {tSearch("searchSubmitButton")}
             </button>
           </form>
 
           {/* Hero number + Stat strip */}
           <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-1 xl:flex-row xl:flex-wrap xl:items-end xl:gap-8">
             <div className="shrink-0">
-              <p className="text-[13px] font-medium text-white/90">All Pool matches</p>
+              <p className="text-[13px] font-medium text-white/90">{t("allPoolMatches")}</p>
               <div
                 data-testid="hero-all-pool-matches"
                 className="font-display-ext num-hero mt-1.5 text-white"
@@ -495,13 +516,13 @@ export function MatchesDashboard({
             </div>
 
             <div className="glass grid w-fit max-w-full grid-cols-2 rounded-[var(--tile-radius)] sm:flex sm:items-stretch sm:divide-x sm:divide-white/15">
-              <HeroStat label="AI reviewed">
+              <HeroStat label={t("aiReviewed")}>
                 <CssCounter value={aiReviewedCount} ariaLabel={String(aiReviewedCount)} />
               </HeroStat>
-              <HeroStat label="Apply soon">
+              <HeroStat label={t("applySoon")}>
                 <CssCounter value={applySoonCount} ariaLabel={String(applySoonCount)} />
               </HeroStat>
-              <HeroStat label="Top fit">
+              <HeroStat label={t("topFit")}>
                 {topScore !== null ? (
                   <span className="inline-flex items-baseline">
                     <CssCounter value={topScore} ariaLabel={`${topScore}%`} />
@@ -510,10 +531,10 @@ export function MatchesDashboard({
                     </span>
                   </span>
                 ) : (
-                  <span aria-label="No top fit score">-</span>
+                  <span aria-label={t("noTopFit")}>-</span>
                 )}
               </HeroStat>
-              <HeroStat label="Saved">
+              <HeroStat label={t("saved")}>
                 <CssCounter value={savedCount} ariaLabel={String(savedCount)} />
               </HeroStat>
             </div>
@@ -528,14 +549,14 @@ export function MatchesDashboard({
               className="font-display-ext text-[22px] leading-tight tracking-[-0.02em] text-white sm:text-[28px]"
               style={{ fontWeight: 700 }}
             >
-              {greeting}, {firstName}
+              {greeting}, <span lang="en">{firstName}</span>
             </h1>
             <p data-gsap-hero-text className="mt-1 text-[13.5px] text-white/90 sm:text-[14px]">
               {hasConfirmedProfile
-                ? `${allPoolCount} matching ${allPoolCount === 1 ? "opening is" : "openings are"} in your pool${lastRunStamp ? ` · updated ${lastRunStamp} IST` : ""}.`
+                ? `${t("subtitleConfirmed", { count: allPoolCount })}${lastRunStamp ? t("subtitleUpdatedSuffix", { stamp: lastRunStamp }) : "."}`
                 : hasDraftProfile
-                  ? "Confirm your extracted resume profile to start live pool matching."
-                  : "Upload a PDF or DOCX resume to unlock personalized pool matching."}
+                  ? t("subtitleDraft")
+                  : t("subtitleUpload")}
             </p>
           </div>
 
@@ -552,21 +573,21 @@ export function MatchesDashboard({
                 ) : (
                   <RefreshCw className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
                 )}
-                <span>{isRefreshing ? "Refreshing matches..." : "Refresh matches"}</span>
+                <span>{isRefreshing ? t("refreshingMatches") : t("refreshMatches")}</span>
               </button>
             ) : (
               <Link
                 href={hasDraftProfile ? "/profile" : "/onboarding"}
                 className="glass-btn glass-btn-primary"
               >
-                <span>{hasDraftProfile ? "Review & confirm profile" : "Upload resume"}</span>
+                <span>{hasDraftProfile ? t("reviewConfirmProfile") : t("uploadResumeBtn")}</span>
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
               </Link>
             )}
 
             <Link href="/capture" className="glass-btn">
               <FilePlus2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-              <span>Add opening</span>
+              <span>{t("addOpening")}</span>
             </Link>
           </div>
         </div>
@@ -584,7 +605,7 @@ export function MatchesDashboard({
               <span>{feedError}</span>
             </div>
             <button type="button" onClick={() => void fetchMatches()} className="glass-btn shrink-0">
-              Try again
+              {tCommon("tryAgain")}
             </button>
           </div>
         ) : null}
@@ -592,15 +613,15 @@ export function MatchesDashboard({
         <div className="grid grid-cols-1 gap-4 md:h-full md:max-h-[min(39vh,420px)] md:min-h-[208px] md:grid-cols-12 md:grid-rows-2">
           <BentoTile
             href="/matches"
-            title="Job listings"
-            sublabel={`${allPoolCount} matching openings`}
+            title={t("tileJobsTitle")}
+            sublabel={t("tileJobsSub", { count: allPoolCount })}
             icon={<Briefcase className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />}
             className="md:col-span-7 md:row-span-2"
           />
 
           <BentoTile
             href="/notifications"
-            title="Alerts"
+            title={t("tileAlertsTitle")}
             sublabel={alertsSublabel}
             badge={alertsBadge}
             icon={<Bell className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />}
@@ -609,8 +630,12 @@ export function MatchesDashboard({
 
           <BentoTile
             href="/onboarding"
-            title="Upload resume"
-            sublabel={activeResumeFilename ? `Current: ${activeResumeFilename}` : "Add your resume"}
+            title={t("tileUploadTitle")}
+            sublabel={
+              activeResumeFilename
+                ? t("tileUploadCurrent", { filename: activeResumeFilename })
+                : t("tileUploadEmpty")
+            }
             icon={<FileUp className="h-6 w-6" strokeWidth={1.75} aria-hidden="true" />}
             className="md:col-span-5"
           />

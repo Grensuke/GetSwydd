@@ -18,6 +18,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   Suspense,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -26,38 +27,30 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
+import { useLocale, useTranslations } from "next-intl";
 import * as z from "zod";
 
 import Heatwave from "@/app/(marketing)/Heatwave";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { PasswordInput } from "@/components/password-input";
 import { validateResumeSelection } from "@/components/resume-upload-dropzone";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { apiClient, extractApiError, uploadResumeFile } from "@/lib/api-client";
+import { mapApiErrorToKey } from "@/lib/i18n/errors";
 import { sanitizeNextPath } from "@/lib/redirect";
 
-const signupSchema = z
-  .object({
-    full_name: z.string().trim().min(2, "Please enter your full name."),
-    email: z.email("Please enter a valid email address."),
-    role_type: z.enum(["student", "professional"]),
-    password: z.string().min(8, "Password must be at least 8 characters."),
-    confirm_password: z.string().min(1, "Please confirm your password."),
-    timezone: z.string().min(1),
-    consent_accepted: z.boolean().refine((val) => val === true, {
-      message: "Please agree to the Privacy & Data Notice to continue.",
-    }),
-    terms_accepted: z.boolean().refine((val) => val === true, {
-      message: "Please accept the Terms & Policy to continue.",
-    }),
-  })
-  .refine((data) => data.password === data.confirm_password, {
-    path: ["confirm_password"],
-    message: "Passwords do not match.",
-  });
-
-type SignupValues = z.infer<typeof signupSchema>;
+type SignupValues = {
+  full_name: string;
+  email: string;
+  role_type: "student" | "professional";
+  password: string;
+  confirm_password: string;
+  timezone: string;
+  consent_accepted: boolean;
+  terms_accepted: boolean;
+};
 type ViewportTier = "mobile" | "desktop";
 type OnboardingStep = 0 | 1 | 2 | 3;
 
@@ -95,6 +88,10 @@ function NextPathSync({ onChange }: { onChange: (nextPath: string) => void }) {
 }
 
 export default function SignupPage() {
+  const t = useTranslations("auth");
+  const tCommon = useTranslations("common");
+  const tErr = useTranslations("errors");
+  const locale = useLocale();
   const router = useRouter();
   const shouldReduceMotion = useReducedMotion();
   const [nextPath, setNextPath] = useState("/dashboard");
@@ -106,11 +103,35 @@ export default function SignupPage() {
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [resumeError, setResumeError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
-  const [submitLabel, setSubmitLabel] = useState("Next");
+  const [submitLabel, setSubmitLabel] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const stepPanelRef = useRef<HTMLDivElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
+
+  const signupSchema = useMemo(
+    () =>
+      z
+        .object({
+          full_name: z.string().trim().min(2, t("signupErrName")),
+          email: z.email(t("signupErrEmail")),
+          role_type: z.enum(["student", "professional"]),
+          password: z.string().min(8, t("signupErrPasswordLen")),
+          confirm_password: z.string().min(1, t("signupErrPasswordConfirm")),
+          timezone: z.string().min(1),
+          consent_accepted: z.boolean().refine((val) => val === true, {
+            message: t("signupErrPrivacy"),
+          }),
+          terms_accepted: z.boolean().refine((val) => val === true, {
+            message: t("signupErrTerms"),
+          }),
+        })
+        .refine((data) => data.password === data.confirm_password, {
+          path: ["confirm_password"],
+          message: t("signupErrPasswordMatch"),
+        }),
+    [t],
+  );
 
   useEffect(() => {
     const update = () => {
@@ -238,7 +259,8 @@ export default function SignupPage() {
     setServerError(null);
 
     if (!accountCreated) {
-      setSubmitLabel("Creating account...");
+      setSubmitLabel(t("signupCreating"));
+      const uiLanguage = locale === "te" || locale === "hi" ? locale : "en";
       const { error, response } = await apiClient.POST("/api/v1/auth/signup", {
         body: {
           full_name: values.full_name,
@@ -246,11 +268,13 @@ export default function SignupPage() {
           password: values.password,
           timezone: values.timezone,
           consent_accepted: values.consent_accepted,
+          ui_language: uiLanguage,
         },
       });
       if (error) {
-        setSubmitLabel("Next");
-        setServerError(extractApiError(error, response.status).message);
+        setSubmitLabel(null);
+        const parsed = extractApiError(error, response.status);
+        setServerError(tErr(mapApiErrorToKey(parsed.code, response.status)));
         return;
       }
       setAccountCreated(true);
@@ -276,12 +300,12 @@ export default function SignupPage() {
     }
 
     if (resumeFile) {
-      setSubmitLabel("Uploading resume...");
+      setSubmitLabel(t("signupUploadingResume"));
       const uploadRes = await uploadResumeFile(resumeFile);
       if (uploadRes.error) {
-        setSubmitLabel("Next");
+        setSubmitLabel(null);
         setServerError(
-          `Your account was created, but uploading your resume failed: ${uploadRes.error.message}`,
+          t("signupResumeUploadFailed", { reason: uploadRes.error.message }),
         );
         return;
       }
@@ -299,6 +323,8 @@ export default function SignupPage() {
 
   return (
     <main
+      id="main-content"
+      tabIndex={-1}
       style={FORM_LIGHT_TOKENS}
       className="relative isolate flex min-h-[100dvh] w-full items-center justify-center overflow-hidden bg-[#ffffff] px-4 py-6 text-[#111111] sm:px-8 sm:py-10"
     >
@@ -365,10 +391,10 @@ export default function SignupPage() {
               {step === 0 ? (
                 <Link
                   href="/"
-                  className="inline-flex min-h-[36px] items-center gap-1.5 text-[13px] font-medium text-[#111111]/80 transition-colors hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 text-[13px] font-medium text-[#111111]/80 transition-colors hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Back</span>
+                  <span>{t("back")}</span>
                 </Link>
               ) : (
                 <button
@@ -377,14 +403,15 @@ export default function SignupPage() {
                     setServerError(null);
                     setStep((prev) => (prev > 0 ? ((prev - 1) as OnboardingStep) : 0));
                   }}
-                  className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 text-[13px] font-medium text-[#111111]/80 transition-colors hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60]"
+                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 text-[13px] font-medium text-[#111111]/80 transition-colors hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Back</span>
+                  <span>{t("back")}</span>
                 </button>
               )}
 
-              <div className="flex items-center gap-3 text-[12px]">
+              <div className="flex flex-wrap items-center gap-2.5 text-[12px]">
+                <LanguageSwitcher compact />
                 <span className="font-mono text-[#111111]/70">
                   0{step + 1} / 0{TOTAL_STEPS}
                 </span>
@@ -392,14 +419,14 @@ export default function SignupPage() {
                   href="/login"
                   className="font-medium text-[#183F60] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60]"
                 >
-                  Log in
+                  {t("loginLink")}
                 </Link>
               </div>
             </div>
 
             <div
               role="progressbar"
-              aria-label="Onboarding progress"
+              aria-label={t("signupProgressLabel")}
               aria-valuemin={1}
               aria-valuemax={TOTAL_STEPS}
               aria-valuenow={step + 1}
@@ -428,7 +455,7 @@ export default function SignupPage() {
                         href="/onboarding"
                         className="font-medium text-[#183F60] underline underline-offset-2"
                       >
-                        Continue to onboarding
+                        {t("signupContinueOnboarding")}
                       </Link>
                     </div>
                   ) : null}
@@ -442,22 +469,19 @@ export default function SignupPage() {
                       data-gsap-welcome
                       className="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-[#183F60]"
                     >
-                      ( ONBOARDING )
+                      {t("signupEyebrow")}
                     </p>
                     <h1
                       data-gsap-welcome
-                      className="font-sans text-[clamp(1.9rem,3.3vw,2.6rem)] font-bold leading-[1.04] tracking-[-0.03em] text-[#000000]"
+                      className="font-sans text-[clamp(1.9rem,3.3vw,2.6rem)] font-bold leading-[1.12] tracking-[-0.03em] text-[#000000]"
                     >
-                      Welcome to
-                      <br />
-                      GetSwydd
+                      {t("signupStep1Welcome")}
                     </h1>
                     <p
                       data-gsap-welcome
                       className="max-w-sm text-[14px] leading-relaxed text-[#111111]/70"
                     >
-                      Build an evidence-verified profile, match against official career boards, and
-                      keep full control over every application.
+                      {t("signupStep1Sub")}
                     </p>
                     <div data-gsap-welcome className="pt-2">
                       <Button
@@ -465,7 +489,7 @@ export default function SignupPage() {
                         onClick={() => void handleNextStep()}
                         className="h-11 w-full rounded-[10px] bg-[#111111] text-[14px] font-medium text-[#ffffff] hover:bg-[#183F60]"
                       >
-                        <span>Next</span>
+                        <span>{tCommon("next")}</span>
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
                       </Button>
                     </div>
@@ -475,9 +499,11 @@ export default function SignupPage() {
                 {step === 1 ? (
                   <div className="space-y-4">
                     <div>
-                      <p className="text-[13px] font-medium text-[#111111]/65">Step 2 of 4</p>
-                      <h1 className="mt-1 font-sans text-[clamp(1.65rem,2.8vw,2.15rem)] font-bold leading-[1.06] tracking-[-0.03em] text-[#000000]">
-                        Tell us about you
+                      <p className="text-[13px] font-medium text-[#111111]/65">
+                        {t("stepCounter", { current: 2, total: TOTAL_STEPS })}
+                      </p>
+                      <h1 className="mt-1 font-sans text-[clamp(1.65rem,2.8vw,2.15rem)] font-bold leading-[1.12] tracking-[-0.03em] text-[#000000]">
+                        {t("signupStep2Heading")}
                       </h1>
                     </div>
 
@@ -487,12 +513,12 @@ export default function SignupPage() {
                           htmlFor="signup-name"
                           className="mb-1 block text-[12px] font-medium text-[#111111]/75"
                         >
-                          Full name
+                          {t("signupNameLabel")}
                         </label>
                         <Input
                           id="signup-name"
                           autoComplete="name"
-                          placeholder="Aarav Sharma"
+                          placeholder={t("signupNamePlaceholder")}
                           hasError={Boolean(errors.full_name)}
                           onKeyDown={handleStepKeyDown}
                           className="h-11 rounded-[10px] border-transparent bg-[#f1f3f5] px-4 text-[14px] text-[#111111] placeholder:text-[#111111]/45 focus-visible:border-[#183F60]/40 focus-visible:bg-[#ffffff]"
@@ -510,13 +536,13 @@ export default function SignupPage() {
                           htmlFor="signup-email"
                           className="mb-1 block text-[12px] font-medium text-[#111111]/75"
                         >
-                          Email
+                          {t("signupEmailLabel")}
                         </label>
                         <Input
                           id="signup-email"
                           type="email"
                           autoComplete="email"
-                          placeholder="aarav@college.edu.in"
+                          placeholder={t("signupEmailPlaceholder")}
                           hasError={Boolean(errors.email)}
                           onKeyDown={handleStepKeyDown}
                           className="h-11 rounded-[10px] border-transparent bg-[#f1f3f5] px-4 text-[14px] text-[#111111] placeholder:text-[#111111]/45 focus-visible:border-[#183F60]/40 focus-visible:bg-[#ffffff]"
@@ -531,25 +557,25 @@ export default function SignupPage() {
 
                       <div>
                         <span className="mb-1.5 block text-[12px] font-medium text-[#111111]/75">
-                          Current status
+                          {t("signupRoleLabel")}
                         </span>
                         <div
                           role="radiogroup"
-                          aria-label="Current status"
+                          aria-label={t("signupRoleLabel")}
                           className="grid grid-cols-2 gap-2.5"
                         >
                           {(
                             [
                               {
                                 value: "student",
-                                label: "Student",
-                                hint: "Internships & fresher roles",
+                                label: t("signupStudent"),
+                                hint: t("signupStudentHint"),
                                 Icon: GraduationCap,
                               },
                               {
                                 value: "professional",
-                                label: "Working professional",
-                                hint: "Full-time openings",
+                                label: t("signupProfessional"),
+                                hint: t("signupProfHint"),
                                 Icon: Briefcase,
                               },
                             ] as const
@@ -564,7 +590,7 @@ export default function SignupPage() {
                                 onClick={() =>
                                   form.setValue("role_type", value, { shouldValidate: true })
                                 }
-                                className={`flex cursor-pointer flex-col items-start rounded-[10px] border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60] ${
+                                className={`flex min-h-[44px] cursor-pointer flex-col items-start rounded-[10px] border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#183F60] ${
                                   selected
                                     ? "border-[#183F60] bg-[#eaf4e6]/70 text-[#183F60]"
                                     : "border-[#111111]/12 bg-[#f1f3f5]/70 text-[#111111] hover:border-[#183F60]/40"
@@ -589,7 +615,7 @@ export default function SignupPage() {
                       onClick={() => void handleNextStep()}
                       className="h-11 w-full rounded-[10px] bg-[#111111] text-[14px] font-medium text-[#ffffff] hover:bg-[#183F60]"
                     >
-                      <span>Next</span>
+                      <span>{tCommon("next")}</span>
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </Button>
                   </div>
@@ -598,9 +624,11 @@ export default function SignupPage() {
                 {step === 2 ? (
                   <div className="space-y-4">
                     <div>
-                      <p className="text-[13px] font-medium text-[#111111]/65">Step 3 of 4</p>
-                      <h1 className="mt-1 font-sans text-[clamp(1.65rem,2.8vw,2.15rem)] font-bold leading-[1.06] tracking-[-0.03em] text-[#000000]">
-                        Create your password
+                      <p className="text-[13px] font-medium text-[#111111]/65">
+                        {t("stepCounter", { current: 3, total: TOTAL_STEPS })}
+                      </p>
+                      <h1 className="mt-1 font-sans text-[clamp(1.65rem,2.8vw,2.15rem)] font-bold leading-[1.12] tracking-[-0.03em] text-[#000000]">
+                        {t("signupStep3Heading")}
                       </h1>
                     </div>
 
@@ -610,12 +638,12 @@ export default function SignupPage() {
                           htmlFor="signup-password"
                           className="mb-1 block text-[12px] font-medium text-[#111111]/75"
                         >
-                          Create password
+                          {t("signupPasswordLabel")}
                         </label>
                         <PasswordInput
                           id="signup-password"
                           autoComplete="new-password"
-                          placeholder="At least 8 characters"
+                          placeholder={t("signupPasswordPlaceholder")}
                           hasError={Boolean(errors.password)}
                           onKeyDown={handleStepKeyDown}
                           className="h-11 rounded-[10px] border-transparent bg-[#f1f3f5] px-4 text-[14px] text-[#111111] placeholder:text-[#111111]/45 focus-visible:border-[#183F60]/40 focus-visible:bg-[#ffffff]"
@@ -633,12 +661,12 @@ export default function SignupPage() {
                           htmlFor="signup-confirm-password"
                           className="mb-1 block text-[12px] font-medium text-[#111111]/75"
                         >
-                          Confirm password
+                          {t("signupConfirmLabel")}
                         </label>
                         <PasswordInput
                           id="signup-confirm-password"
                           autoComplete="new-password"
-                          placeholder="Re-enter your password"
+                          placeholder={t("signupConfirmPlaceholder")}
                           hasError={Boolean(errors.confirm_password)}
                           onKeyDown={handleStepKeyDown}
                           className="h-11 rounded-[10px] border-transparent bg-[#f1f3f5] px-4 text-[14px] text-[#111111] placeholder:text-[#111111]/45 focus-visible:border-[#183F60]/40 focus-visible:bg-[#ffffff]"
@@ -657,7 +685,7 @@ export default function SignupPage() {
                       onClick={() => void handleNextStep()}
                       className="h-11 w-full rounded-[10px] bg-[#111111] text-[14px] font-medium text-[#ffffff] hover:bg-[#183F60]"
                     >
-                      <span>Next</span>
+                      <span>{tCommon("next")}</span>
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </Button>
                   </div>
@@ -666,9 +694,11 @@ export default function SignupPage() {
                 {step === 3 ? (
                   <div className="space-y-4">
                     <div>
-                      <p className="text-[13px] font-medium text-[#111111]/65">Step 4 of 4</p>
-                      <h1 className="mt-1 font-sans text-[clamp(1.65rem,2.8vw,2.15rem)] font-bold leading-[1.06] tracking-[-0.03em] text-[#000000]">
-                        Upload resume &amp; confirm
+                      <p className="text-[13px] font-medium text-[#111111]/65">
+                        {t("stepCounter", { current: 4, total: TOTAL_STEPS })}
+                      </p>
+                      <h1 className="mt-1 font-sans text-[clamp(1.65rem,2.8vw,2.15rem)] font-bold leading-[1.12] tracking-[-0.03em] text-[#000000]">
+                        {t("signupStep4Heading")}
                       </h1>
                     </div>
 
@@ -693,7 +723,7 @@ export default function SignupPage() {
                         accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                         onChange={handleFileChange}
                         className="sr-only"
-                        aria-label="Upload resume (optional)"
+                        aria-label={t("signupStep3Title")}
                       />
 
                       {resumeFile ? (
@@ -708,7 +738,7 @@ export default function SignupPage() {
                                 {resumeFile.name}
                               </p>
                               <p className="text-[11px] text-[#111111]/60">
-                                {formatFileSize(resumeFile.size)} &middot; Ready to upload
+                                {t("signupResumeReady", { size: formatFileSize(resumeFile.size) })}
                               </p>
                             </div>
                           </div>
@@ -718,8 +748,8 @@ export default function SignupPage() {
                               setResumeFile(null);
                               setResumeError(null);
                             }}
-                            aria-label="Remove selected resume"
-                            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#111111]/65 hover:bg-[#111111]/10 hover:text-[#111111]"
+                            aria-label={t("signupRemoveFile")}
+                            className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#111111]/65 hover:bg-[#111111]/10 hover:text-[#111111]"
                           >
                             <X className="h-4 w-4" aria-hidden="true" />
                           </button>
@@ -733,10 +763,10 @@ export default function SignupPage() {
                             />
                             <div>
                               <p className="text-[13px] font-semibold text-[#111111]">
-                                Upload resume (optional)
+                                {t("signupStep3Title")}
                               </p>
                               <p className="text-[11px] text-[#111111]/65">
-                                PDF or DOCX up to 5 MB &mdash; or add it later.
+                                {t("signupResumeHint")}
                               </p>
                             </div>
                           </div>
@@ -745,9 +775,9 @@ export default function SignupPage() {
                             variant="outline"
                             size="sm"
                             onClick={() => fileInputRef.current?.click()}
-                            className="min-h-[36px] shrink-0 border-[#183F60]/25 bg-[#ffffff] text-[#111111] hover:bg-[#eaf4e6]"
+                            className="min-h-[44px] shrink-0 border-[#183F60]/25 bg-[#ffffff] text-[#111111] hover:bg-[#eaf4e6]"
                           >
-                            Choose file
+                            {t("signupChooseFile")}
                           </Button>
                         </div>
                       )}
@@ -777,16 +807,18 @@ export default function SignupPage() {
                                 htmlFor="signup-privacy-consent"
                                 className="cursor-pointer text-[12px] leading-snug text-[#111111]/85"
                               >
-                                I agree to the{" "}
-                                <Link
-                                  href="/privacy"
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="font-semibold text-[#183F60] underline underline-offset-2"
-                                >
-                                  Privacy &amp; Data Notice
-                                </Link>{" "}
-                                covering Groq and Google Gemini processing, plus 30-day retention.
+                                {t.rich("signupPrivacyRich", {
+                                  privacyLink: (chunks) => (
+                                    <Link
+                                      href="/privacy"
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="font-semibold text-[#183F60] underline underline-offset-2"
+                                    >
+                                      {chunks}
+                                    </Link>
+                                  ),
+                                })}
                               </label>
                             </div>
                             {errors.consent_accepted ? (
@@ -814,16 +846,18 @@ export default function SignupPage() {
                                 htmlFor="signup-terms-consent"
                                 className="cursor-pointer text-[12px] leading-snug text-[#111111]/85"
                               >
-                                I accept the{" "}
-                                <Link
-                                  href="/terms"
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="font-semibold text-[#183F60] underline underline-offset-2"
-                                >
-                                  Terms &amp; Policy
-                                </Link>{" "}
-                                and understand GetSwydd never auto-submits applications.
+                                {t.rich("signupTermsRich", {
+                                  termsLink: (chunks) => (
+                                    <Link
+                                      href="/terms"
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="font-semibold text-[#183F60] underline underline-offset-2"
+                                    >
+                                      {chunks}
+                                    </Link>
+                                  ),
+                                })}
                               </label>
                             </div>
                             {errors.terms_accepted ? (
@@ -841,7 +875,7 @@ export default function SignupPage() {
                       disabled={isSubmitting}
                       className="h-11 w-full rounded-[10px] bg-[#111111] text-[14px] font-medium text-[#ffffff] hover:bg-[#183F60]"
                     >
-                      <span>{isSubmitting ? submitLabel : "Next"}</span>
+                      <span>{isSubmitting ? (submitLabel ?? t("signupCreating")) : tCommon("next")}</span>
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </Button>
                   </div>
@@ -854,19 +888,19 @@ export default function SignupPage() {
           <div className="flex items-center gap-3 pt-2">
             <Image
               src="/Interlocking getSwydd Monogram Logo.png"
-              alt="GetSwydd logo"
+              alt={tCommon("brandName")}
               width={1670}
               height={942}
               priority
               className="h-auto w-9 shrink-0 select-none brightness-0"
             />
-            <span className="text-[20px] font-bold tracking-[-0.04em] text-[#000000]">
-              GetSwydd
+            <span lang="en" className="text-[20px] font-bold tracking-[-0.04em] text-[#000000]">
+              {tCommon("brandName")}
             </span>
             <span className="hidden border-l border-[#000000]/15 pl-3 text-[11px] leading-[1.3] text-[#000000]/65 sm:inline-block">
-              Verified Roles.
+              {t("brandSloganLine1")}
               <br />
-              Built for Your Future.
+              {t("brandSloganLine2")}
             </span>
           </div>
         </section>

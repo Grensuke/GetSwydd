@@ -1,15 +1,17 @@
 "use client";
 
 import { CheckCircle2, Clock, FileText, Trash2 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 
 import type { ProfileVersionItem } from "@/lib/api-client";
+import { resolveIntlLocale } from "@/lib/i18n/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
-function formatVersionDate(iso: string): string {
+function formatVersionDate(iso: string, locale: string): string {
   try {
-    return new Intl.DateTimeFormat("en-IN", {
+    return new Intl.DateTimeFormat(resolveIntlLocale(locale), {
       day: "numeric",
       month: "short",
       year: "numeric",
@@ -38,19 +40,20 @@ export function VersionHistoryDialog({
   onActivateVersion: (version: ProfileVersionItem) => void;
   onDeleteVersion: (version: ProfileVersionItem) => void;
 }) {
+  const t = useTranslations("profile");
+  const tOnboarding = useTranslations("onboardingPage");
+  const tCommon = useTranslations("common");
+  const locale = useLocale();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl">
-        <DialogTitle>Profile version history</DialogTitle>
-        <DialogDescription>
-          Switching to an older version atomically updates both your active matching profile and its
-          linked source resume.
-        </DialogDescription>
+        <DialogTitle>{t("historyTitle")}</DialogTitle>
+        <DialogDescription>{t("historyDesc")}</DialogDescription>
 
         <div className="mt-4 max-h-[380px] space-y-2.5 overflow-y-auto pr-1">
           {versions.length === 0 ? (
             <p className="rounded-[8px] border border-border bg-surface-muted p-4 text-[14px] text-text-muted">
-              No profile versions available yet.
+              {t("historyEmpty")}
             </p>
           ) : (
             versions.map((ver) => {
@@ -69,17 +72,17 @@ export function VersionHistoryDialog({
                       {ver.is_active ? (
                         <Badge variant="success">
                           <CheckCircle2 className="h-3 w-3" strokeWidth={1.75} />
-                          Active · Confirmed
+                          {t("confirmedBadge")}
                         </Badge>
                       ) : ver.confirmed_by_user ? (
-                        <Badge variant="neutral">Confirmed · Archived</Badge>
+                        <Badge variant="neutral">{t("historyConfirmedArchived")}</Badge>
                       ) : (
                         <Badge variant="warning">
                           <Clock className="h-3 w-3" strokeWidth={1.75} />
-                          Unconfirmed draft
+                          {t("draftBadge")}
                         </Badge>
                       )}
-                      {isCurrentViewing ? <Badge variant="accent">Viewing</Badge> : null}
+                      {isCurrentViewing ? <Badge variant="accent">{tOnboarding("viewingBtn")}</Badge> : null}
                     </div>
                     <p className="flex items-center gap-1.5 truncate text-[13px] text-text">
                       <FileText className="h-3.5 w-3.5 shrink-0 text-text-muted" strokeWidth={1.75} />
@@ -89,7 +92,10 @@ export function VersionHistoryDialog({
                       </span>
                     </p>
                     <p className="text-[12px] text-text-muted">
-                      {ver.skill_count} skills · Updated {formatVersionDate(ver.updated_at)}
+                      {t("historySkillUpdated", {
+                        count: ver.skill_count,
+                        date: formatVersionDate(ver.updated_at, locale),
+                      })}
                     </p>
                   </div>
 
@@ -103,10 +109,10 @@ export function VersionHistoryDialog({
                         onClick={() => onActivateVersion(ver)}
                       >
                         {isBusy
-                          ? "Activating..."
+                          ? t("activatingBtn")
                           : ver.confirmed_by_user
-                            ? "Activate this version"
-                            : "Confirm & activate"}
+                            ? t("activateVersionBtn")
+                            : t("confirmActivateBtn")}
                       </Button>
                     ) : null}
 
@@ -117,19 +123,19 @@ export function VersionHistoryDialog({
                       disabled={ver.is_active || busyProfileId !== null}
                       title={
                         ver.is_active
-                          ? "Active profile cannot be deleted"
-                          : `Delete profile v${ver.version_number}`
+                          ? t("activeCannotDelete", { version: ver.version_number })
+                          : t("deleteVersionConfirm", { version: ver.version_number })
                       }
                       aria-label={
                         ver.is_active
-                          ? `Active profile v${ver.version_number} cannot be deleted`
-                          : `Delete version v${ver.version_number}`
+                          ? t("activeCannotDelete", { version: ver.version_number })
+                          : t("deleteVersionAria", { version: ver.version_number })
                       }
                       onClick={() => onDeleteVersion(ver)}
                       className="text-danger-text hover:bg-danger-soft disabled:text-text-muted disabled:hover:bg-transparent"
                     >
                       <Trash2 className="h-4 w-4" strokeWidth={1.75} />
-                      Delete
+                      {tCommon("delete")}
                     </Button>
                   </div>
                 </div>

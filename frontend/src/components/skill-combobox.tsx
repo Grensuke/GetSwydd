@@ -2,6 +2,7 @@
 
 import { Plus } from "lucide-react";
 import { useMemo, useState, type KeyboardEvent } from "react";
+import { useTranslations } from "next-intl";
 
 import type { SkillCategory, SkillTaxonomyItem } from "@/lib/api-client";
 import { SKILL_CATEGORY_LABELS } from "@/lib/schemas/profile";
@@ -21,6 +22,7 @@ export function SkillCombobox({
     normalized_name: string | null;
   }) => void;
 }) {
+  const t = useTranslations("profile");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
 
@@ -97,8 +99,8 @@ export function SkillCombobox({
         <Input
           type="text"
           value={query}
-          aria-label="Add skill from taxonomy or custom"
-          placeholder="Search skills (e.g. FastAPI, React, pgvector)..."
+          aria-label={t("skillSearchAria")}
+          placeholder={t("skillSearchPh")}
           onFocus={() => setOpen(true)}
           onBlur={() => {
             window.setTimeout(() => setOpen(false), 160);
@@ -130,7 +132,7 @@ export function SkillCombobox({
             className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-[8px] border border-border bg-surface-muted px-3.5 text-[14px] font-medium text-text hover:bg-border/40 cursor-pointer"
           >
             <Plus className="h-4 w-4" strokeWidth={1.75} />
-            Add {exactMatch ? exactMatch.canonical_name : `"${trimmed}"`}
+            {t("addSelectedSkillBtn", { name: exactMatch ? exactMatch.canonical_name : `"${trimmed}"` })}
           </button>
         ) : null}
       </div>
@@ -138,7 +140,7 @@ export function SkillCombobox({
       {open && (suggestions.length > 0 || trimmed) ? (
         <ul
           role="listbox"
-          aria-label="Skill taxonomy suggestions"
+          aria-label={t("skillSuggestionsAria")}
           className="absolute z-30 mt-1.5 max-h-60 w-full overflow-y-auto rounded-[10px] border border-border bg-surface p-1 shadow-[var(--shadow-float)]"
         >
           {suggestions.map((item) => {
@@ -161,7 +163,7 @@ export function SkillCombobox({
                 >
                   <span className="truncate font-medium">{item.canonical_name}</span>
                   <span className="ml-2 shrink-0 text-[12px] text-text-muted">
-                    {alreadyAdded ? "Added" : SKILL_CATEGORY_LABELS[item.category]}
+                    {alreadyAdded ? t("skillAddedState") : SKILL_CATEGORY_LABELS[item.category]}
                   </span>
                 </button>
               </li>
@@ -182,8 +184,8 @@ export function SkillCombobox({
                 }
                 className="flex w-full items-center justify-between rounded-[8px] border-t border-border px-3 py-2 text-left text-[14px] text-accent hover:bg-accent-soft cursor-pointer"
               >
-                <span>Add custom skill &ldquo;{trimmed}&rdquo;</span>
-                <span className="text-[12px]">Custom</span>
+                <span>{t("addCustomSkillBtn", { name: trimmed })}</span>
+                <span className="text-[12px]">{t("customBadge")}</span>
               </button>
             </li>
           ) : null}

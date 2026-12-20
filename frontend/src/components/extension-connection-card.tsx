@@ -2,6 +2,7 @@
 
 import { Check, Copy, KeyRound, Plus, Puzzle, RefreshCw, ShieldOff } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +17,9 @@ import {
 import { formatTimestampIst } from "@/lib/job-format";
 
 export function ExtensionConnectionCard() {
+  const t = useTranslations("applyKit");
+  const tCommon = useTranslations("common");
+  const locale = useLocale();
   const [tokens, setTokens] = useState<ExtensionTokenPublic[]>([]);
   const [maxTokens, setMaxTokens] = useState<number>(5);
   const [loading, setLoading] = useState(true);
@@ -89,7 +93,7 @@ export function ExtensionConnectionCard() {
 
     setPairingInfo(data);
     setCopiedPairing(false);
-    toast.success("Pairing code created (expires in 5 minutes).");
+    toast.success(t("extPairingReadyToast"));
   }
 
   async function handleCreateTokenManual() {
@@ -116,7 +120,7 @@ export function ExtensionConnectionCard() {
     setRevealedToken(data.raw_token);
     setCopied(false);
     setTokens((prev) => [data.token, ...prev]);
-    toast.success("Extension token created. Copy it once into the Chrome extension.");
+    toast.success(t("extTokenCreatedToast"));
   }
 
   async function handleCopyPairing() {
@@ -124,9 +128,9 @@ export function ExtensionConnectionCard() {
     try {
       await navigator.clipboard.writeText(pairingInfo.pairing_code);
       setCopiedPairing(true);
-      toast.success("Pairing code copied.");
+      toast.success(t("extPairingCopiedToast"));
     } catch {
-      toast.error("Copy failed. Read and enter the 8-character code manually.");
+      toast.error(t("extPairingCopyFailToast"));
     }
   }
 
@@ -144,7 +148,7 @@ export function ExtensionConnectionCard() {
     }
 
     setTokens((prev) => prev.map((item) => (item.id === tokenId ? data : item)));
-    toast.success("Extension token revoked.");
+    toast.success(t("extTokenRevokedToast"));
   }
 
   async function handleCopy() {
@@ -152,9 +156,9 @@ export function ExtensionConnectionCard() {
     try {
       await navigator.clipboard.writeText(revealedToken);
       setCopied(true);
-      toast.success("Token copied to clipboard.");
+      toast.success(t("extCopiedToast"));
     } catch {
-      toast.error("Copy failed. Select and copy the token manually.");
+      toast.error(t("extTokenCopyFailToast"));
     }
   }
 
@@ -166,20 +170,13 @@ export function ExtensionConnectionCard() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Puzzle className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />
-            <CardTitle as="h2" className="text-[18px]">Chrome extension connection</CardTitle>
+            <CardTitle as="h2" className="text-[18px]">{t("extTitle")}</CardTitle>
           </div>
           <Badge variant={activeCount > 0 ? "success" : "neutral"}>
-            {activeCount > 0 ? `${activeCount} active` : "Not connected"}
+            {activeCount > 0 ? t("extConnectedCount", { count: activeCount }) : t("extNotConnected")}
           </Badge>
         </div>
-        <CardDescription>
-          Pair the GetSwydd Chrome extension using a single-use 8-character code (expires in 5
-          minutes). Tokens default to capture-only (<span className="font-mono">capture:write</span>,{" "}
-          14 days); optionally enable <span className="font-mono">apply:read</span> &amp;{" "}
-          <span className="font-mono">apply:confirm</span> (strictly 7 days) for direct
-          Greenhouse, Lever &amp; Unstop Apply Kit autofill. All extension tokens revoke
-          automatically on password reset.
-        </CardDescription>
+        <CardDescription>{t("extDescription")}</CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-5">
@@ -187,7 +184,7 @@ export function ExtensionConnectionCard() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <div className="flex-1 space-y-1.5">
               <label htmlFor="ext-token-label" className="block text-[14px] font-medium text-text">
-                Device label
+                {t("extDeviceLabel")}
               </label>
               <Input
                 id="ext-token-label"
@@ -206,7 +203,7 @@ export function ExtensionConnectionCard() {
               className="min-h-[44px] shrink-0"
             >
               <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-              {creating ? "Generating..." : "Create pairing code"}
+              {creating ? t("extGeneratingBtn") : t("extCreateCode")}
             </Button>
           </div>
 
@@ -220,33 +217,26 @@ export function ExtensionConnectionCard() {
                 data-testid="toggle-apply-kit-scopes"
               />
               <span className="min-w-0 break-words">
-                <span className="font-medium">Enable Apply Kit autofill scopes</span>{" "}
-                <span className="text-text-muted">
-                  (<span className="font-mono">apply:read</span> &amp;{" "}
-                  <span className="font-mono">apply:confirm</span>) &mdash; 7-day strict lifetime.
-                  Works on direct Greenhouse, Lever &amp; Unstop pages; cross-origin embedded{" "}
-                  <span className="font-mono">#grnhse_iframe</span> portals stay manual-only under
-                  least-privilege <span className="font-mono">activeTab</span>.
-                </span>
+                <span className="font-medium">{t("extEnableApplyKit")}</span>{" "}
+                <span className="text-text-muted">{t("extEnableApplyKitDesc")}</span>
               </span>
             </label>
 
             <p className="sm:pl-6 text-[12px] text-text-muted">
-              {enableApplyKit
-                ? "Apply Kit tokens strictly expire after 7 days (30/90-day Apply tokens disabled)."
-                : "Capture-only tokens use capture:write and expire after 14 days."}
+              {enableApplyKit ? t("extLifetimeApplyKit") : t("extLifetimeCaptureOnly")}
             </p>
           </div>
         </form>
 
         <details className="rounded-[8px] border border-border px-3 py-2 text-[12px] text-text-muted">
           <summary className="cursor-pointer font-medium text-text">
-            Manual token fallback (optional)
+            {t("extManualFallback")}
           </summary>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <span>
-              Prefer pairing above. If needed, mint a raw <span className="font-mono">gsw_ext_</span>{" "}
-              token once ({enableApplyKit ? "7d Apply Kit" : "14d capture-only"}).
+              {t("extManualDesc", {
+                expiry: enableApplyKit ? t("extExpiryApplyKit") : t("extExpiryCaptureOnly"),
+              })}
             </span>
             <Button
               type="button"
@@ -256,14 +246,14 @@ export function ExtensionConnectionCard() {
               onClick={() => void handleCreateTokenManual()}
               className="min-h-[36px]"
             >
-              Create extension token
+              {t("extManualCreateBtn")}
             </Button>
           </div>
         </details>
 
         {activeCount >= maxTokens ? (
           <p className="text-[12px] text-text-muted">
-            Maximum of {maxTokens} active tokens reached. Revoke an unused token to create another.
+            {t("extMaxReached", { max: maxTokens })}
           </p>
         ) : null}
 
@@ -281,11 +271,10 @@ export function ExtensionConnectionCard() {
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
                 <p className="text-[14px] font-semibold text-text">
-                  Enter this 8-character pairing code in the extension
+                  {t("extEnterCodeHeading")}
                 </p>
                 <p className="text-[12px] text-text-muted">
-                  Single-use, expires in 5 minutes (issues a {pairingInfo.token_expires_days}-day
-                  token once exchanged).
+                  {t("extEnterCodeSub", { days: pairingInfo.token_expires_days })}
                 </p>
               </div>
               <Button
@@ -295,7 +284,7 @@ export function ExtensionConnectionCard() {
                 onClick={() => setPairingInfo(null)}
                 className="min-h-[36px]"
               >
-                Dismiss
+                {tCommon("dismiss")}
               </Button>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -311,12 +300,12 @@ export function ExtensionConnectionCard() {
                 {copiedPairing ? (
                   <>
                     <Check className="h-4 w-4 text-success-text" aria-hidden="true" />
-                    <span>Copied</span>
+                    <span>{t("copiedBtn")}</span>
                   </>
                 ) : (
                   <>
                     <Copy className="h-4 w-4" aria-hidden="true" />
-                    <span>Copy code</span>
+                    <span>{t("extCopyCodeBtn")}</span>
                   </>
                 )}
               </Button>
@@ -332,11 +321,9 @@ export function ExtensionConnectionCard() {
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
                 <p className="text-[14px] font-semibold text-text">
-                  Copy your extension token now
+                  {t("extCopyTokenHeading")}
                 </p>
-                <p className="text-[12px] text-text-muted">
-                  Shown only once. Paste it into the GetSwydd Chrome extension popup to connect.
-                </p>
+                <p className="text-[12px] text-text-muted">{t("extCopyTokenSub")}</p>
               </div>
               <Button
                 type="button"
@@ -345,7 +332,7 @@ export function ExtensionConnectionCard() {
                 onClick={() => setRevealedToken(null)}
                 className="min-h-[36px]"
               >
-                Dismiss
+                {tCommon("dismiss")}
               </Button>
             </div>
 
@@ -362,12 +349,12 @@ export function ExtensionConnectionCard() {
                 {copied ? (
                   <>
                     <Check className="h-4 w-4 text-success-text" aria-hidden="true" />
-                    <span>Copied</span>
+                    <span>{t("copiedBtn")}</span>
                   </>
                 ) : (
                   <>
                     <Copy className="h-4 w-4" aria-hidden="true" />
-                    <span>Copy token</span>
+                    <span>{t("extCopyTokenBtn")}</span>
                   </>
                 )}
               </Button>
@@ -377,14 +364,14 @@ export function ExtensionConnectionCard() {
 
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-[14px] font-semibold text-text">Issued tokens</h3>
+            <h3 className="text-[14px] font-semibold text-text">{t("extIssuedTokensHeading")}</h3>
             <span className="text-[12px] text-text-muted">
-              {activeCount} / {maxTokens} active
+              {t("extActiveRatio", { active: activeCount, max: maxTokens })}
             </span>
           </div>
 
           {loading ? (
-            <div className="space-y-2" aria-label="Loading extension tokens">
+            <div className="space-y-2" aria-label={t("extLoadingAria")}>
               <div className="h-14 animate-pulse rounded-[8px] bg-surface-muted" />
             </div>
           ) : loadError ? (
@@ -405,13 +392,12 @@ export function ExtensionConnectionCard() {
                 className="min-h-[36px]"
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                Retry
+                {tCommon("tryAgain")}
               </Button>
             </div>
           ) : tokens.length === 0 ? (
             <p className="rounded-[8px] border border-dashed border-border px-3 py-4 text-[14px] text-text-muted">
-              No extension tokens issued yet. Create one above to save openings from any tab you are
-              viewing.
+              {t("extEmptyTokens")}
             </p>
           ) : (
             <ul className="divide-y divide-border rounded-[8px] border border-border">
@@ -429,15 +415,21 @@ export function ExtensionConnectionCard() {
                         {tok.token_prefix}...
                       </code>
                       <Badge variant={tok.is_active ? "success" : "neutral"}>
-                        {tok.revoked_at ? "Revoked" : tok.is_active ? "Active" : "Expired"}
+                        {tok.revoked_at
+                          ? t("extStatusRevoked")
+                          : tok.is_active
+                            ? t("extStatusActive")
+                            : t("extStatusExpired")}
                       </Badge>
                     </div>
                     <p className="text-[12px] text-text-muted">
-                      Scope: <span className="font-mono">{tok.scopes.join(", ")}</span> · Created{" "}
-                      {formatTimestampIst(tok.created_at)}
+                      {t("extScopeCreated", {
+                        scopes: tok.scopes.join(", "),
+                        created: formatTimestampIst(tok.created_at, locale) ?? "-",
+                      })}
                       {tok.last_used_at
-                        ? ` · Last used ${formatTimestampIst(tok.last_used_at)}`
-                        : " · Never used"}
+                        ? t("extLastUsed", { when: formatTimestampIst(tok.last_used_at, locale) ?? "-" })
+                        : t("extNeverUsed")}
                     </p>
                   </div>
 
@@ -447,12 +439,12 @@ export function ExtensionConnectionCard() {
                       variant="ghost"
                       size="sm"
                       disabled={revokingId === tok.id}
-                      aria-label={`Disconnect & revoke ${tok.name}`}
+                      aria-label={t("extDisconnectAria", { name: tok.name })}
                       onClick={() => void handleRevoke(tok.id)}
                       className="min-h-[44px] self-start text-danger-text hover:bg-danger-soft sm:min-h-[36px] sm:self-center"
                     >
                       <ShieldOff className="h-4 w-4" aria-hidden="true" />
-                      <span>{revokingId === tok.id ? "Revoking..." : "Disconnect & revoke"}</span>
+                      <span>{revokingId === tok.id ? t("extRevokingBtn") : t("extDisconnectBtn")}</span>
                     </Button>
                   ) : null}
                 </li>

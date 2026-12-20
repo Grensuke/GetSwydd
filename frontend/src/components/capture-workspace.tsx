@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { SkillChip } from "@/components/skill-chip";
@@ -29,6 +30,7 @@ import {
   type CaptureDuplicateMatch,
   type CapturePreviewResponse,
 } from "@/lib/api-client";
+import { resolveIntlLocale } from "@/lib/i18n/format";
 
 const MIN_TEXT_CHARS = 80;
 const MAX_TEXT_CHARS = 15_000;
@@ -96,6 +98,9 @@ function parseOptionalInt(raw: string): number | null {
 }
 
 export function CaptureWorkspace() {
+  const t = useTranslations("capture");
+  const tCommon = useTranslations("common");
+  const locale = useLocale();
   const [pastedText, setPastedText] = useState("");
   const [applyUrlInput, setApplyUrlInput] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -116,7 +121,7 @@ export function CaptureWorkspace() {
     setSavedResult(null);
 
     if (pastedText.trim().length < MIN_TEXT_CHARS) {
-      setErrorMessage(`Please paste at least ${MIN_TEXT_CHARS} characters of the posting text.`);
+      setErrorMessage(t("minCharsError", { count: MIN_TEXT_CHARS }));
       return;
     }
 
@@ -180,7 +185,7 @@ export function CaptureWorkspace() {
     }
 
     setSavedResult(data);
-    toast.success(data.message);
+    toast.success(data.message || t("savedToast"));
   }
 
   function handleReset() {
@@ -203,23 +208,20 @@ export function CaptureWorkspace() {
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="accent">
               <Lock className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
-              <span>Private to you</span>
+              <span>{t("privateBadge")}</span>
             </Badge>
-            <Badge variant="neutral">Paste text capture</Badge>
+            <Badge variant="neutral">{t("pasteBadge")}</Badge>
           </div>
           <h1 className="mt-2 text-[24px] font-semibold tracking-[-0.02em] text-text sm:text-[30px]">
-            Add an opening manually
+            {t("pageTitle")}
           </h1>
-          <p className="mt-1 text-[16px] text-text-muted">
-            Paste job details from Unstop or a company careers page to match against your skills
-            and track deadlines privately. GetSwydd never visits or scrapes the link you paste.
-          </p>
+          <p className="mt-1 text-[16px] text-text-muted">{t("pageSubtitle")}</p>
         </div>
 
         <Button asChild variant="outline" className="min-h-[44px] shrink-0">
           <Link href="/dashboard">
             <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-            <span>Back to dashboard</span>
+            <span>{t("backToDashboard")}</span>
           </Link>
         </Button>
       </div>
@@ -246,14 +248,14 @@ export function CaptureWorkspace() {
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" strokeWidth={1.75} aria-hidden="true" />
             <div>
               <p className="font-medium">{duplicateBanner.message}</p>
-              <p className="text-text-muted">
+              <p className="text-text-muted" lang="en">
                 {duplicateBanner.title} — {duplicateBanner.company}
               </p>
             </div>
           </div>
           <Button asChild variant="outline" size="sm" className="min-h-[44px] sm:min-h-[36px] shrink-0">
             <Link href={`/jobs/${duplicateBanner.job_id}`}>
-              <span>Open existing role</span>
+              <span>{t("openExistingRole")}</span>
               <ArrowRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </Link>
           </Button>
@@ -267,7 +269,7 @@ export function CaptureWorkspace() {
             <div className="flex items-center gap-2 text-success-text">
               <CheckCircle2 className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
               <CardTitle className="text-[18px]">
-                {savedResult.already_existed ? "Existing opening linked" : "Added to your workspace"}
+                {savedResult.already_existed ? t("existingLinkedTitle") : t("addedWorkspaceTitle")}
               </CardTitle>
             </div>
             <CardDescription>{savedResult.message}</CardDescription>
@@ -275,17 +277,16 @@ export function CaptureWorkspace() {
           <CardContent className="space-y-4">
             <div className="rounded-[8px] border border-border bg-surface-muted p-4 text-[14px]">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-text">{savedResult.title}</span>
-                <span className="text-text-muted">at {savedResult.company}</span>
+                <span lang="en" className="font-semibold text-text">{savedResult.title}</span>
+                <span lang="en" className="text-text-muted">{savedResult.company}</span>
                 <Badge variant="neutral">{savedResult.source_label}</Badge>
               </div>
               <p className="mt-2 text-text-muted">
                 {savedResult.already_existed
-                  ? "We linked the matching role already in your feed instead of creating a duplicate."
+                  ? t("existingLinkedBody")
                   : savedResult.matched_immediately
-                    ? "Scored and ranked against your confirmed profile on your dashboard."
-                    : savedResult.filter_rejection_message ||
-                      "Saved privately. Confirm your profile or review saved openings anytime."}
+                    ? t("matchedNowBody")
+                    : savedResult.filter_rejection_message || t("savedPrivateBody")}
               </p>
               {!savedResult.already_existed &&
               !savedResult.matched_immediately &&
@@ -297,16 +298,16 @@ export function CaptureWorkspace() {
                 >
                   <span>
                     {savedResult.filter_rejection_action === "profile"
-                      ? "Confirm your resume profile to unlock matching for this role:"
-                      : "Want to see openings like this in your main feed?"}
+                      ? t("unlockProfileHint")
+                      : t("relaxPrefsHint")}
                   </span>
                   <Link
                     href={savedResult.filter_rejection_action === "profile" ? "/profile" : "/settings"}
                     className="font-semibold underline hover:opacity-85"
                   >
                     {savedResult.filter_rejection_action === "profile"
-                      ? "Confirm profile"
-                      : "Update preferences"}
+                      ? t("confirmProfileLink")
+                      : t("updatePrefsLink")}
                   </Link>
                 </div>
               ) : null}
@@ -315,18 +316,18 @@ export function CaptureWorkspace() {
             <div className="flex flex-wrap items-center gap-2">
               <Button asChild variant="primary" className="min-h-[44px]">
                 <Link href={`/jobs/${savedResult.job_id}`}>
-                  <span>View opening details</span>
+                  <span>{t("viewOpeningBtn")}</span>
                   <ArrowRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 </Link>
               </Button>
               <Button asChild variant="outline" className="min-h-[44px]">
-                <Link href="/matches">Browse pool listings</Link>
+                <Link href="/matches">{t("browsePoolBtn")}</Link>
               </Button>
               <Button asChild variant="ghost" className="min-h-[44px]">
-                <Link href="/dashboard">Dashboard</Link>
+                <Link href="/dashboard">{t("dashboardBtn")}</Link>
               </Button>
               <Button type="button" variant="ghost" onClick={handleReset} className="min-h-[44px]">
-                Add another opening
+                {t("addAnotherBtn")}
               </Button>
             </div>
           </CardContent>
@@ -339,22 +340,22 @@ export function CaptureWorkspace() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-[18px]">
               <FilePlus2 className="h-5 w-5 text-accent" strokeWidth={1.75} aria-hidden="true" />
-              <span>Step 1 · Paste job text</span>
+              <span>{t("step1Title")}</span>
             </CardTitle>
-            <CardDescription>
-              Copy the role description, skills, stipend, and deadline text from the listing. HTML
-              tags and personal emails/phone numbers are stripped automatically.
-            </CardDescription>
+            <CardDescription>{t("step1Desc")}</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handlePreviewSubmit} className="space-y-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="capture-pasted-text" className="text-[14px] font-medium text-text">
-                    Posting text <span className="text-danger-text">*</span>
+                    {t("postingTextLabel")} <span className="text-danger-text">*</span>
                   </label>
                   <span className="tabular-mono text-[12px] text-text-muted">
-                    {charCount.toLocaleString("en-IN")} / {MAX_TEXT_CHARS.toLocaleString("en-IN")} chars
+                    {t("charsCounter", {
+                      count: charCount.toLocaleString(resolveIntlLocale(locale)),
+                      max: MAX_TEXT_CHARS.toLocaleString(resolveIntlLocale(locale)),
+                    })}
                   </span>
                 </div>
                 <Textarea
@@ -362,19 +363,19 @@ export function CaptureWorkspace() {
                   rows={10}
                   maxLength={MAX_TEXT_CHARS}
                   required
-                  placeholder="Role: Backend Engineering Intern&#10;Company: KaveriCloud&#10;Location: Bengaluru (Hybrid)&#10;Skills: Python, FastAPI, PostgreSQL&#10;Stipend: Rs 30,000/month&#10;Deadline: 2026-12-28"
+                  placeholder={t("postingPlaceholder")}
                   value={pastedText}
                   onChange={(e) => setPastedText(e.target.value)}
                 />
                 <p className="text-[12px] text-text-muted">
-                  Minimum {MIN_TEXT_CHARS} characters. Direct capture from Internshala, Naukri, or
-                  LinkedIn job listings is blocked by GetSwydd&apos;s source policy.
+                  {t("postingHint", { min: MIN_TEXT_CHARS })}
                 </p>
               </div>
 
               <div className="space-y-2">
                 <label htmlFor="capture-apply-url" className="text-[14px] font-medium text-text">
-                  Apply link <span className="text-text-muted font-normal">(optional)</span>
+                  {t("applyLinkLabel")}{" "}
+                  <span className="text-text-muted font-normal">({tCommon("optional")})</span>
                 </label>
                 <Input
                   id="capture-apply-url"
@@ -383,9 +384,7 @@ export function CaptureWorkspace() {
                   value={applyUrlInput}
                   onChange={(e) => setApplyUrlInput(e.target.value)}
                 />
-                <p className="text-[12px] text-text-muted">
-                  Stored privately for your own Apply button. Leave blank if you only have text.
-                </p>
+                <p className="text-[12px] text-text-muted">{t("applyLinkHint")}</p>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
@@ -395,7 +394,7 @@ export function CaptureWorkspace() {
                   ) : (
                     <Sparkles className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   )}
-                  <span>{previewLoading ? "Extracting fields..." : "Extract & preview fields"}</span>
+                  <span>{previewLoading ? t("extractingBtn") : t("extractPreviewBtn")}</span>
                 </Button>
               </div>
             </form>
@@ -409,15 +408,15 @@ export function CaptureWorkspace() {
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-[18px]">Step 2 · Review &amp; edit details</CardTitle>
+                <CardTitle className="text-[18px]">{t("step2Title")}</CardTitle>
                 <Badge variant="neutral">{preview.source_label}</Badge>
                 {preview.used_llm ? (
                   <Badge variant="accent">
                     <Sparkles className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
-                    <span>AI pre-filled</span>
+                    <span>{t("aiPrefilledBadge")}</span>
                   </Badge>
                 ) : (
-                  <Badge variant="neutral">Text parsed</Badge>
+                  <Badge variant="neutral">{t("textParsedBadge")}</Badge>
                 )}
               </div>
 
@@ -432,16 +431,11 @@ export function CaptureWorkspace() {
                 className="min-h-[44px] sm:min-h-[36px]"
               >
                 <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                <span>Edit pasted text</span>
+                <span>{t("editPastedBtn")}</span>
               </Button>
             </div>
             <CardDescription>
-              Check the extracted fields below. Any deadline you confirm here enables deadline
-              reminders in your GetSwydd inbox. Remaining saves today:{" "}
-              <span className="tabular-mono font-medium text-text">
-                {preview.captures_remaining_today}
-              </span>
-              .
+              {t("step2Desc", { remaining: preview.captures_remaining_today })}
             </CardDescription>
           </CardHeader>
 
@@ -460,7 +454,7 @@ export function CaptureWorkspace() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label htmlFor="edit-title" className="text-[14px] font-medium text-text">
-                    Role title <span className="text-danger-text">*</span>
+                    {t("roleTitleLabel")} <span className="text-danger-text">*</span>
                   </label>
                   <Input
                     id="edit-title"
@@ -472,7 +466,7 @@ export function CaptureWorkspace() {
 
                 <div className="space-y-1.5">
                   <label htmlFor="edit-company" className="text-[14px] font-medium text-text">
-                    Company <span className="text-danger-text">*</span>
+                    {t("companyLabel")} <span className="text-danger-text">*</span>
                   </label>
                   <Input
                     id="edit-company"
@@ -486,7 +480,7 @@ export function CaptureWorkspace() {
               <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <label htmlFor="edit-location" className="text-[14px] font-medium text-text">
-                    City / location
+                    {t("cityLabel")}
                   </label>
                   <Input
                     id="edit-location"
@@ -498,7 +492,7 @@ export function CaptureWorkspace() {
 
                 <div className="space-y-1.5">
                   <label htmlFor="edit-opp-type" className="text-[14px] font-medium text-text">
-                    Opportunity type
+                    {t("oppTypeLabel")}
                   </label>
                   <select
                     id="edit-opp-type"
@@ -512,14 +506,14 @@ export function CaptureWorkspace() {
                     }
                     className="flex h-11 w-full rounded-[8px] border border-border bg-surface px-3 text-[14px] text-text focus-visible:border-accent"
                   >
-                    <option value="internship">Internship</option>
-                    <option value="job">Entry role</option>
+                    <option value="internship">{t("typeInternship")}</option>
+                    <option value="job">{t("typeEntryRole")}</option>
                   </select>
                 </div>
 
                 <div className="space-y-1.5">
                   <label htmlFor="edit-deadline" className="text-[14px] font-medium text-text">
-                    Application deadline
+                    {t("deadlineLabel")}
                   </label>
                   <Input
                     id="edit-deadline"
@@ -538,7 +532,7 @@ export function CaptureWorkspace() {
                     onChange={(e) => setForm({ ...form, is_remote: e.target.checked })}
                     className="h-4 w-4 rounded border-border accent-accent"
                   />
-                  <span>Remote OK</span>
+                  <span>{t("remoteOkLabel")}</span>
                 </label>
 
                 <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-[14px] text-text">
@@ -548,13 +542,14 @@ export function CaptureWorkspace() {
                     onChange={(e) => setForm({ ...form, auto_save: e.target.checked })}
                     className="h-4 w-4 rounded border-border accent-accent"
                   />
-                  <span>Also bookmark in Saved tracker</span>
+                  <span>{t("autoSaveLabel")}</span>
                 </label>
               </div>
 
               <div className="space-y-1.5">
                 <label htmlFor="edit-apply-url" className="text-[14px] font-medium text-text">
-                  Apply link <span className="text-text-muted font-normal">(optional)</span>
+                  {t("applyLinkLabel")}{" "}
+                  <span className="text-text-muted font-normal">({tCommon("optional")})</span>
                 </label>
                 <div className="flex items-center gap-2">
                   <Input
@@ -568,7 +563,7 @@ export function CaptureWorkspace() {
                     <Button asChild variant="outline" size="sm" className="min-h-[44px] shrink-0">
                       <a href={form.apply_url.trim()} target="_blank" rel="noopener noreferrer">
                         <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                        <span className="sr-only">Open link</span>
+                        <span className="sr-only">{tCommon("openLink")}</span>
                       </a>
                     </Button>
                   ) : null}
@@ -578,7 +573,7 @@ export function CaptureWorkspace() {
               <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <label htmlFor="edit-comp-period" className="text-[14px] font-medium text-text">
-                    Pay period
+                    {t("payPeriodLabel")}
                   </label>
                   <select
                     id="edit-comp-period"
@@ -591,16 +586,16 @@ export function CaptureWorkspace() {
                     }
                     className="flex h-11 w-full rounded-[8px] border border-border bg-surface px-3 text-[14px] text-text focus-visible:border-accent"
                   >
-                    <option value="monthly">Monthly stipend</option>
-                    <option value="annual">Annual CTC</option>
-                    <option value="hourly">Hourly</option>
-                    <option value="unknown">Unstated</option>
+                    <option value="monthly">{t("periodMonthly")}</option>
+                    <option value="annual">{t("periodAnnual")}</option>
+                    <option value="hourly">{t("periodHourly")}</option>
+                    <option value="unknown">{t("periodUnstated")}</option>
                   </select>
                 </div>
 
                 <div className="space-y-1.5">
                   <label htmlFor="edit-comp-min" className="text-[14px] font-medium text-text">
-                    Min ({form.currency || "INR"})
+                    {t("minAmountLabel", { currency: form.currency || "INR" })}
                   </label>
                   <Input
                     id="edit-comp-min"
@@ -614,7 +609,7 @@ export function CaptureWorkspace() {
 
                 <div className="space-y-1.5">
                   <label htmlFor="edit-comp-max" className="text-[14px] font-medium text-text">
-                    Max ({form.currency || "INR"})
+                    {t("maxAmountLabel", { currency: form.currency || "INR" })}
                   </label>
                   <Input
                     id="edit-comp-max"
@@ -629,7 +624,7 @@ export function CaptureWorkspace() {
 
               <div className="space-y-2">
                 <label htmlFor="edit-skills" className="text-[14px] font-medium text-text">
-                  Required skills (comma-separated)
+                  {t("skillsCsvLabel")}
                 </label>
                 <Input
                   id="edit-skills"
@@ -648,7 +643,7 @@ export function CaptureWorkspace() {
 
               <div className="space-y-1.5">
                 <label htmlFor="edit-description" className="text-[14px] font-medium text-text">
-                  Plain-text description
+                  {t("descriptionLabel")}
                 </label>
                 <Textarea
                   id="edit-description"
@@ -667,11 +662,11 @@ export function CaptureWorkspace() {
                   ) : (
                     <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   )}
-                  <span>{confirmLoading ? "Saving..." : "Save & match opening"}</span>
+                  <span>{confirmLoading ? t("savingOpeningBtn") : t("saveMatchBtn")}</span>
                 </Button>
 
                 <Button type="button" variant="outline" onClick={handleReset} className="min-h-[44px]">
-                  Start over
+                  {t("startOverBtn")}
                 </Button>
               </div>
             </form>
