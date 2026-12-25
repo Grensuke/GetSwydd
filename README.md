@@ -1,14 +1,30 @@
 # GetSwydd
 
-**Find opportunities that fit your real resume. Apply without inventing a single word.**
+[![CI](https://github.com/Grensuke/GetSwydd/actions/workflows/ci.yml/badge.svg)](https://github.com/Grensuke/GetSwydd/actions/workflows/ci.yml)
+![FastAPI](https://img.shields.io/badge/API-FastAPI-087F72)
+![Next.js](https://img.shields.io/badge/Web-Next.js-202124)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-336791)
 
-GetSwydd is an AI-assisted internship and job workspace built for students in India. Upload your resume once, and GetSwydd builds a profile you can verify, finds opportunities you are actually eligible for, explains every match, warns you before deadlines, tailors your resume and cover letter from facts you confirmed, and helps you apply and track every application, in English, Telugu or Hindi. It is currently free for students.
+**Find internships that fit your experience. Tailor each application using facts you can verify.**
+
+GetSwydd helps students in India search for jobs, compare requirements with a confirmed resume and track applications in English, Telugu or Hindi. Its Chrome extension can fill supported forms. **You review the fields and submit the application yourself.**
+
+[Quick start](#quick-start) · [Architecture](#architecture) · [Measured quality](#measured-quality) · [Limitations](#limitations-and-roadmap) · [Team](#team-and-credits)
 
 ![GetSwydd dashboard](docs/screenshots/01-dashboard.jpg)
 
-**Contents:** [Why](#why-getswydd) · [How it works](#how-it-works) · [Features](#features) · [Trust by design](#trust-by-design) · [Architecture](#architecture) · [Sources](#data-sources-and-compliance) · [Quality](#measured-quality) · [Quick start](#quick-start) · [Configuration](#configuration) · [Testing](#testing) · [Project structure](#project-structure) · [User feedback](#user-feedback) · [Roadmap](#limitations-and-roadmap) · [Team](#team-and-credits)
+## Try a search
 
----
+> Remote backend internship in Bengaluru, stipend above ₹15,000.
+
+Check the parsed filters, open a ranked opportunity and compare its requirements with the evidence in your profile. When you tailor a resume, review each proposed line against its source before exporting.
+
+| Engineering question | Where to look |
+| --- | --- |
+| How are opportunities ranked? | [Eligibility filters](backend/app/matching/filters.py) and [hybrid scoring](backend/app/matching/scoring.py) |
+| How are generated claims checked? | [Fact selection](backend/app/tailoring/selector.py) and [verification](backend/app/tailoring/verifier.py) |
+| How does the extension request form data? | [Apply Kit API](backend/app/api/extension_apply_kit.py) |
+| What has been evaluated? | [Synthetic evaluation suites](backend/evals/) and [milestone reports](docs/checkpoints/) |
 
 ## Why GetSwydd
 
@@ -25,7 +41,7 @@ GetSwydd addresses all five in one workflow, built on three principles:
 | Principle | What it means in practice |
 |---|---|
 | **Grounded** | The AI proposes, ordinary code verifies. Every extracted skill, every deadline and every generated line has to be backed by evidence, or it is dropped. |
-| **Private** | Embeddings run on our own server, the LLM provider runs with zero data retention, and sensitive fields are encrypted and never put in a prompt. |
+| **Private** | Embeddings run on our own server, provider retention depends on account settings, and sensitive fields are encrypted and never put in a prompt. |
 | **Human in control** | Nothing is submitted, sent or marked without the student's explicit approval. GetSwydd prepares, the student decides. |
 
 ---
@@ -121,7 +137,7 @@ The model is never trusted. It proposes, and code verifies.
 
 - **No invented claims.** Skills are verified against the resume, deadlines against the posting, and generated lines against confirmed facts. An independent audit scans exported documents for any skill missing from the profile.
 - **Local embeddings.** Resumes and jobs are embedded on our own server, so no resume text goes to an embedding vendor.
-- **Zero data retention** is enabled with the LLM provider, and the free-tier Gemini fallback is blocked for real user data in code.
+- **Provider settings.** Enable and verify zero data retention in the Groq console before processing real resumes. The router blocks the free-tier Gemini fallback for real user data.
 - **Sensitive fields are walled off.** Phone and address are encrypted with a per-user binding and are never placed in a prompt or a vector.
 - **The student approves.** The extension never submits a form, and nothing is sent or marked without a click.
 - **Source terms are respected.** Each source has an entry in a policy file, and the pipeline refuses any method that is not listed.
@@ -133,20 +149,20 @@ See [docs/privacy.md](docs/privacy.md) and [docs/decisions.md](docs/decisions.md
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
   subgraph Client
-    UI["Next.js web app<br/>EN / Telugu / Hindi"]
-    EXT["Chrome MV3 extension<br/>Save + Autofill"]
+    UI["Next.js web app · EN / Telugu / Hindi"]
+    EXT["Chrome MV3 extension · Save + Autofill"]
   end
   subgraph Server
-    API["FastAPI backend<br/>roles, validation, rate limits, audit"]
-    W["Scheduler worker<br/>daily 06:00 IST pipeline"]
+    API["FastAPI backend · roles, validation, rate limits, audit"]
+    W["Scheduler worker · daily 06:00 IST pipeline"]
   end
   DB[("PostgreSQL + pgvector")]
-  EMB["Local embeddings<br/>bge-small-en-v1.5 (ONNX, CPU)"]
-  LLM["Groq LLM<br/>zero data retention"]
-  SRC["Job sources<br/>Adzuna, Greenhouse, Lever, CSV"]
-  MAIL["SMTP email<br/>Mailpit in development"]
+  EMB["Local embeddings · bge-small-en-v1.5 (ONNX, CPU)"]
+  LLM["Groq LLM"]
+  SRC["Job sources · Adzuna, Greenhouse, Lever, CSV"]
+  MAIL["SMTP email · Mailpit in development"]
 
   UI -->|"cookie + CSRF"| API
   EXT -->|"scoped, expiring token"| API
@@ -167,7 +183,7 @@ flowchart LR
 | Frontend | Next.js (React, TypeScript), Tailwind, message files for English, Telugu and Hindi |
 | Backend | Python, FastAPI, SQLAlchemy, Alembic, slowapi rate limiting |
 | Database | PostgreSQL 16 with `pgvector` (384-dimension vectors, HNSW index) |
-| AI | Groq `gpt-oss-20b` with zero data retention; local `BAAI/bge-small-en-v1.5` through `fastembed` |
+| AI | Groq `gpt-oss-20b` with provider retention controls and local `BAAI/bge-small-en-v1.5` through `fastembed` |
 | Extension | WXT, Chrome Manifest V3 |
 | Documents | `python-docx`, `reportlab` |
 | Quality | pytest, Vitest, Playwright, axe-core, Lighthouse, offline evaluation suites |
@@ -190,7 +206,7 @@ Details and reasoning are in [docs/sources.md](docs/sources.md).
 
 ## Measured quality
 
-Numbers come from the evaluation suites and checkpoints in [docs/checkpoints](docs/checkpoints/). Evaluations use synthetic data, so treat them as engineering evidence, not user-outcome claims.
+These are recorded results from the evaluation suites and checkpoints in [docs/checkpoints](docs/checkpoints/). Evaluations use synthetic data, so treat them as engineering evidence, not user-outcome claims.
 
 | Area | Result |
 |---|---|
@@ -209,40 +225,57 @@ Numbers come from the evaluation suites and checkpoints in [docs/checkpoints](do
 
 ## Quick start
 
-Prerequisite: **Docker** with Docker Compose (for PostgreSQL + `pgvector` and Mailpit), **Python 3.12+**, and **Node.js 24+**.
+Install Docker with Compose, Python 3.12+, uv, Node.js 24+ and npm. Docker runs PostgreSQL with pgvector and the Mailpit development inbox. The API, worker and web client run on the host.
 
 ```bash
-git clone <repo-url> && cd GetSwydd
-cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
-docker compose up -d postgres mailpit
+git clone https://github.com/Grensuke/GetSwydd.git
+cd GetSwydd
+cp .env.example .env
+# Windows PowerShell alternative
+# Copy-Item .env.example .env
 ```
 
-See [Running without Docker for the app](#running-without-docker-for-the-app) below to start the backend API, worker, frontend web app, and browser extension.
+Review [configuration](#configuration) before starting services. Use synthetic data for the walkthrough. Keep credentials in the local environment.
 
-| Service | URL |
-|---|---|
-| Web app | http://localhost:3000 |
-| API docs | http://localhost:8000/api/docs |
-| Email inbox (development) | http://localhost:8025 |
-
-**Demo accounts** (synthetic data only):
-
-No default credentials are hardcoded or auto-seeded in the repository yet. To try the app locally with synthetic data:
-
-| Role | Email | Password | How to create / populate |
-|---|---|---|---|
-| Candidate | Any synthetic address (e.g. `student.demo@example.edu`) | Chosen at signup | Register at `http://localhost:3000/signup`, verify via Mailpit (`http://localhost:8025`), and upload `frontend/tests/.fixtures/sample-resume.pdf`. Seed sample roles & alerts with `cd backend && uv run python -m app.cli ingest --source manual_csv`, `uv run python -m app.cli match`, and `uv run python -m app.cli seed-dev-notifications --email student.demo@example.edu`. |
-| Admin | Configured via `ADMIN_EMAIL` (e.g. `admin@example.edu`) | Configured via `ADMIN_PASSWORD` or `--password` | Seed an admin user with `cd backend && uv run python -m app.cli seed-admin --email admin@example.edu --password <strong-password>` and sign in at `http://localhost:3000/login` to access `/admin` moderation queues and zero-PII audit logs (`HW-R4`). |
-
-### Running without Docker for the app
+### 1. Start services and prepare the database
 
 ```bash
 docker compose up -d postgres mailpit
-cd backend && uv sync --all-groups && uv run alembic upgrade head && uv run python -m app.cli serve
-cd backend && uv run python -m app.scheduler.worker        # worker (second terminal)
-cd frontend && npm ci && npm run dev                        # web app (third terminal)
-cd extension && npm ci && npm run build                     # load extension/.output/chrome-mv3 in chrome://extensions
+cd backend
+uv sync --all-groups
+uv run alembic upgrade head
+uv run python -m tests.fixtures.resume_builders --out ../frontend/tests/.fixtures
+uv run python -m app.cli serve
 ```
+
+The [fixture builder](backend/tests/fixtures/resume_builders.py) generates the sample resume used below. Leave the API running. Check [API docs](http://localhost:8000/api/docs) before continuing.
+
+### 2. Start the worker and web client
+
+Run each command in a **separate terminal** starting at the repository root.
+
+| Process | Command |
+| --- | --- |
+| Background worker | `cd backend && uv run python -m app.scheduler.worker` |
+| Web client | `cd frontend && npm ci && npm run dev` |
+| Optional Chrome extension build | `cd extension && npm ci && npm run build` |
+
+For the extension, enable Developer mode at `chrome://extensions` and load `extension/.output/chrome-mv3` as an unpacked extension. Check the permitted extension origin in your configuration.
+
+### 3. Walk through a sample application
+
+1. [Register a test account](http://localhost:3000/signup) using a synthetic address such as `student.demo@example.edu`. Open [Mailpit](http://localhost:8025) to complete email verification.
+2. Upload `frontend/tests/.fixtures/sample-resume.pdf` and check the extracted profile. Confirm the facts and choose your preferences.
+3. To import a local job list, create `backend/jobs.csv` with at least the columns `title,company,apply_url` and a valid application URL for each role. See the [CSV adapter](backend/app/jobs/sources/manual_csv.py) for optional fields.
+4. From `backend/`, run the commands below. Substitute your test account email if it differs.
+
+```bash
+uv run python -m app.cli ingest --source manual_csv --csv jobs.csv
+uv run python -m app.cli match
+uv run python -m app.cli seed-dev-notifications --email student.demo@example.edu
+```
+
+Open the [web app](http://localhost:3000) and review the matches and alerts. There are no pre-seeded accounts. To test moderation in a development environment, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` locally, run `uv run python -m app.cli seed-admin` from `backend/` and sign in at [the login page](http://localhost:3000/login).
 
 ---
 
@@ -262,7 +295,7 @@ Copy `.env.example` to `.env`. The essential variables:
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | Job API credentials |
 | `SMTP_HOST`, `SMTP_PORT`, `EMAIL_FROM` | Email delivery (Mailpit locally) |
 | `ALLOWED_ORIGINS`, `EXTENSION_ALLOWED_ORIGINS` | CORS and the exact extension origin |
-| `TAILOR_USE_FAKE_IN_DEV` | Use the offline fake LLM so local testing never spends quota |
+| `TAILOR_USE_FAKE_IN_DEV` | Use the fake model for local tailoring tests |
 | `ENABLE_GMAIL_SEND` | Keep `false`: the app only opens a prefilled Gmail draft |
 
 All other settings have safe defaults and comments in `.env.example`. Secrets are read only from `.env`, which is git-ignored.
@@ -273,9 +306,10 @@ All other settings have safe defaults and comments in `.env.example`. Secrets ar
 
 | Command | What it runs |
 |---|---|
-| `make test` | Backend unit and Postgres integration tests, frontend Vitest, extension tests |
+| `make test` | Backend pytest and frontend Vitest |
+| `cd extension && npm test` | Extension Vitest suite |
 | `make lint` | `ruff`, `mypy`, `eslint`, `tsc` |
-| `make eval` | Offline evaluations: extraction, deadlines, matching, search, tailoring, autofill |
+| `make eval` | Synthetic resume extraction evaluation. See [other evaluation modules](backend/evals/) for task-specific checks. |
 | `make ui-check` | Playwright visual and accessibility tests, plus a Lighthouse mobile audit |
 | `cd backend && uv run pytest --cov=app --cov-report=term-missing` | Coverage report |
 | `cd backend && uv run python scripts/perf_search.py --concurrency 20 --rounds 3` | Search load test |
@@ -325,8 +359,6 @@ Testers agreed to take part, and no real personal data is stored in this reposit
 
 ## Limitations and roadmap
 
-We prefer to be clear about where the product stands.
-
 - **Demo-ready, not yet launch-ready.** Free-tier AI quotas support roughly 7 to 8 active students a day. Public launch needs a custom domain, production email (SPF, DKIM, DMARC), hosting, paid AI capacity and per-request CSP nonces.
 - **The keyword score is a proxy** and only rises when a student really has the skills.
 - **Voice cues depend on the device** having Telugu or Hindi voices.
@@ -351,7 +383,7 @@ We prefer to be clear about where the product stands.
 
 **Credits.** Job data from public Greenhouse and Lever boards and **Jobs by Adzuna**. Embeddings by `BAAI/bge-small-en-v1.5` (MIT license).
 
-**Documentation:** [Decisions](docs/decisions.md) · [Data model](docs/data-model.md) · [Privacy](docs/privacy.md) · [Sources](docs/sources.md) · [Prompt registry](docs/prompts.md) · [Design system](docs/design-system.md) · [Demo script](docs/demo-script.md) · [Standing rules](AGENTS.md)
+**Documentation:** [Decisions](docs/decisions.md) · [Data model](docs/data-model.md) · [Privacy](docs/privacy.md) · [Sources](docs/sources.md) · [Prompt registry](docs/prompts.md) · [Design system](docs/design-system.md) · [Earlier demo script](docs/demo-script.md) (predates the [tailoring update](docs/checkpoints/HW-R2-grounded-tailoring.md)) · [Standing rules](AGENTS.md)
 
 ---
 
@@ -366,4 +398,4 @@ GetSwydd was extended during HackWithAditya 2026 (Team Shadow Garden, HWA26-VLAU
 | R3 Application tracker | [Feature 7](#7-application-tracker) · [checkpoint](docs/checkpoints/HW-R3-R4-tracker-admin.md) |
 | R4 Role-based access and protection of resumes | [Feature 10](#10-security-roles-and-your-data) · [checkpoint](docs/checkpoints/HW-R3-R4-tracker-admin.md) |
 | R5 Telugu, Hindi and accessibility | [Feature 9](#9-multilingual-and-accessible) · [checkpoint](docs/checkpoints/HW-R5-i18n-accessibility.md) |
-| NFR Performance, tests, one-command setup | [Quick start](#quick-start) · [Testing](#testing) · [Measured quality](#measured-quality) |
+| NFR Performance, tests and setup | [Quick start](#quick-start) · [Testing](#testing) · [Measured quality](#measured-quality) |
