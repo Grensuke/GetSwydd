@@ -1,0 +1,2 @@
+title,company,apply_url,location,country,opportunity_type,stipend_min,currency,description
+Backend Engineering Intern,Demo Campus Labs,https://example.org/jobs/backend-intern,"Bengaluru, India",India,internship,18000,INR,"Work with Python, FastAPI and PostgreSQL on a student project. Write regression tests using pytest."
