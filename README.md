@@ -99,7 +99,7 @@ The model is never trusted. It proposes, and code verifies.
 
 ### 6. Apply Kit and browser extension
 - **Apply Kit** per job: the official link, a checklist of likely form fields with copy buttons, and reusable answers (notice period, CGPA, links, availability). Phone and mailing address are **encrypted at rest**.
-- **Chrome extension (Manifest V3, `activeTab` only, no host permissions).**
+- **Chrome extension (Manifest V3).** The [manifest configuration](extension/wxt.config.ts) requests `activeTab`, `scripting` and `storage` with no persistent host permissions.
   - *Save to GetSwydd* reads the page you are viewing, one click at a time, and previews the result before saving. It is the way to bring in opportunities from platforms such as Unstop, and the saved listing stays private to you.
   - *Autofill* fills application forms (Greenhouse, Lever and Unstop apply pages) in **your own logged-in browser**. You review every field and press Submit yourself. Cross-origin embedded forms are filled only when the browser allows it, and otherwise you are guided manually.
   - Pairing uses a short one-time code, tokens expire, and a password reset disconnects the extension.
@@ -225,7 +225,7 @@ These are recorded results from the evaluation suites and checkpoints in [docs/c
 
 ## Quick start
 
-Install Docker with Compose, Python 3.12+, uv, Node.js 24+ and npm. Docker runs PostgreSQL with pgvector and the Mailpit development inbox. The API, worker and web client run on the host.
+Install Docker with Compose, Python 3.12 or 3.13, uv, Node.js 24.x and npm 11+. These versions follow the [backend requirements](backend/pyproject.toml) and [frontend engines](frontend/package.json). Docker runs PostgreSQL with pgvector and the Mailpit development inbox. The API, worker and web client run on the host.
 
 ```bash
 git clone https://github.com/Grensuke/GetSwydd.git
@@ -235,7 +235,22 @@ cp .env.example .env
 # Copy-Item .env.example .env
 ```
 
-Review [configuration](#configuration) before starting services. Use synthetic data for the walkthrough. Keep credentials in the local environment.
+### Choose a development mode
+
+Use a fresh local database and synthetic data for this walkthrough. Keep credentials in your local `.env`.
+
+**For a demo without model keys**, edit the following entries in the root `.env` before starting the API or worker. Leave the fallback value empty.
+
+```dotenv
+APP_ENV=development
+LLM_PRIMARY_PROVIDER=fake
+LLM_FALLBACK_PROVIDER=
+EMBEDDING_PROVIDER=fake
+```
+
+This uses the [test client](backend/app/llm/fake_client.py) for predictable responses and vectors. Use it to check the workflow. Its scores cannot measure live model quality. The worker can still contact configured job sources.
+
+**For live inference**, keep the provider settings from `.env.example`, supply the relevant keys from [Configuration](#configuration) and run `uv run python -m app.cli fetch-embedding-model` from `backend/` after dependency installation. The default local embedding configuration expects the model in its cache. Restart the API and worker after changing settings.
 
 ### 1. Start services and prepare the database
 
@@ -244,11 +259,14 @@ docker compose up -d postgres mailpit
 cd backend
 uv sync --all-groups
 uv run alembic upgrade head
+uv run python -m app.cli check-db
+uv run python -m app.cli seed-taxonomy
+uv run python -m app.cli info
 uv run python -m tests.fixtures.resume_builders --out ../frontend/tests/.fixtures
 uv run python -m app.cli serve
 ```
 
-The [fixture builder](backend/tests/fixtures/resume_builders.py) generates the sample resume used below. Leave the API running. Check [API docs](http://localhost:8000/api/docs) before continuing.
+Look for `pgvector=True` in the database check. In demo mode the provider summary should show `primary=fake` and `fallback=disabled`. The [fixture builder](backend/tests/fixtures/resume_builders.py) generates the sample resume used below. Leave the API running. Check [API docs](http://localhost:8000/api/docs) before continuing.
 
 ### 2. Start the worker and web client
 
@@ -266,14 +284,19 @@ For the extension, enable Developer mode at `chrome://extensions` and load `exte
 
 1. [Register a test account](http://localhost:3000/signup) using a synthetic address such as `student.demo@example.edu`. Open [Mailpit](http://localhost:8025) to complete email verification.
 2. Upload `frontend/tests/.fixtures/sample-resume.pdf` and check the extracted profile. Confirm the facts and choose your preferences.
-3. To import a local job list, create `backend/jobs.csv` with at least the columns `title,company,apply_url` and a valid application URL for each role. See the [CSV adapter](backend/app/jobs/sources/manual_csv.py) for optional fields.
+3. Use the [one-row example](backend/examples/jobs.csv) for a fictional backend internship in Bengaluru. Its URL is a placeholder. Set your preferences to allow this type of role and location. For your own CSV, include `title,company,apply_url` and review the [optional fields](backend/app/jobs/sources/manual_csv.py).
 4. From `backend/`, run the commands below. Substitute your test account email if it differs.
 
 ```bash
-uv run python -m app.cli ingest --source manual_csv --csv jobs.csv
-uv run python -m app.cli match
+uv run python -m app.cli ingest --source manual_csv --csv examples/jobs.csv
+uv run python -m app.cli backfill-deterministic-skills
+uv run python -m app.cli match --include-test-users --skip-llm
 uv run python -m app.cli seed-dev-notifications --email student.demo@example.edu
 ```
+
+On a fresh database the first import should report one insertion. Repeat the import immediately to check that it reports one unchanged row and no second insertion.
+
+The [match command](backend/app/cli.py) skips `example.edu` and `example.com` accounts by default in development. `--include-test-users` includes those accounts in the run across confirmed profiles. `--skip-llm` uses deterministic scoring. If no match appears, check profile confirmation and eligibility filters. Seeded alerts are separate fixtures and do not confirm a match.
 
 Open the [web app](http://localhost:3000) and review the matches and alerts. There are no pre-seeded accounts. To test moderation in a development environment, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` locally, run `uv run python -m app.cli seed-admin` from `backend/` and sign in at [the login page](http://localhost:3000/login).
 
@@ -298,11 +321,29 @@ Copy `.env.example` to `.env`. The essential variables:
 | `TAILOR_USE_FAKE_IN_DEV` | Use the fake model for local tailoring tests |
 | `ENABLE_GMAIL_SEND` | Keep `false`: the app only opens a prefilled Gmail draft |
 
-All other settings have safe defaults and comments in `.env.example`. Secrets are read only from `.env`, which is git-ignored.
+See [.env.example](.env.example) for additional options. The [settings loader](backend/app/core/config.py) accepts environment variables and local dotenv files. Keep secrets out of version control.
 
 ---
 
 ## Testing
+
+### Focused checks for search, matching and generated claims
+
+From `backend/`, run the following unit tests before starting the full integration suite.
+
+```bash
+uv run pytest -q tests/unit/test_hw_r1_search_parser.py tests/unit/test_m7_matching_unit.py tests/unit/test_hw_r2_ats_and_verifier.py
+```
+
+| Behaviour | Regression to watch for |
+| --- | --- |
+| [Search parsing](backend/tests/unit/test_hw_r1_search_parser.py) | Ordinary words interpreted as skills or unmasked contact text reaching the model |
+| [Matching](backend/tests/unit/test_m7_matching_unit.py) | A missing embedding receiving an invented neutral score |
+| [Tailoring](backend/tests/unit/test_hw_r2_ats_and_verifier.py) | An uncited skill or a repeated keyword improving the result |
+
+### Full checks
+
+Run these commands from the repository root. Use a disposable `TEST_DATABASE_URL` ending in `_test` for integration tests. The [test fixtures](backend/tests/conftest.py) drop and recreate tables. For `make ui-check`, start the local services and install Chromium with `npx playwright install chromium` from `frontend/` first. Set `PLAYWRIGHT_BASE_URL=http://localhost:3000` in the shell running Make so Playwright and [Lighthouse](frontend/scripts/lighthouse-audit.mjs) target the same web server.
 
 | Command | What it runs |
 |---|---|
@@ -313,8 +354,6 @@ All other settings have safe defaults and comments in `.env.example`. Secrets ar
 | `make ui-check` | Playwright visual and accessibility tests, plus a Lighthouse mobile audit |
 | `cd backend && uv run pytest --cov=app --cov-report=term-missing` | Coverage report |
 | `cd backend && uv run python scripts/perf_search.py --concurrency 20 --rounds 3` | Search load test |
-
-Integration tests run only against a separate `*_test` database and refuse to touch the development database.
 
 ---
 
